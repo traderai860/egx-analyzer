@@ -274,7 +274,7 @@ def _chat_call(messages, context, only=None):
     fm = [{"role": "user" if m.get("role") == "user" else "assistant", "content": str(m.get("content", ""))[:4000]} for m in messages[-8:]]
     if fm and fm[-1]["role"] == "user":
         fm[-1]["content"] = ctxt + "\n\nسؤالي:\n" + fm[-1]["content"]
-    t, name = _free_call(CHAT_SYSTEM, fm, tried, only=only if only and not only in CHAT_MODELS else None)
+    t, name = _free_call(CHAT_SYSTEM, fm, tried, only=only if only and only in [x[0] for x in _free_providers()] else None)
     if t:
         return {"text": t, "model": name + " (احتياطي مجاني)", "tried": tried}
     raise HTTPException(502, "فشل كل النماذج: " + " | ".join(tried))
