@@ -60,7 +60,7 @@ function build(){
  for(const[id,nm,b,col]of BODIES){if(!cfg.on[id])continue;
   for(const geo of[true,false]){if(geo&&!cfg.geo)continue;if(!geo&&(!cfg.helio||b===9))continue;
    const l0=lon(t0,b,geo),n=kmax-kmin+1,P=new Float64Array(n),dir=anchor.kind==='H'?-1:1;
-   if(cfg.wrap){for(let k=kmin;k<=kmax;k++){const l=lon(t0+k*step,b,geo);P[k-kmin]=anchor.p+dir*u*(((l-l0)%360+360)%360)}}
+   if(cfg.wrap){for(let k=kmin;k<=kmax;k++){const l=lon(t0+k*step,b,geo);P[k-kmin]=anchor.p+u*(((l-l0+540)%360+360)%360-180)}}
    else{let cum=0,prev=l0;P[-kmin]=anchor.p;
    for(let k=1;k<=kmax;k++){const l=lon(t0+k*step,b,geo);let d=l-prev;d=((d+540)%360+360)%360-180;cum+=d;prev=l;P[k-kmin]=anchor.p+dir*u*cum}
    cum=0;prev=l0;
@@ -72,7 +72,7 @@ function drawGann(c){
  if(!S.tgl.gann||!S.bars.length||!anchor)return;
  const G=build(),W=paneW(),H=paneH(),vr=ts().getVisibleLogicalRange();if(!vr)return;
  const ta=l2t(vr.from),tb=l2t(vr.to);
- {const la=vr.from+(vr.to-vr.from)*.25,lb=vr.from+(vr.to-vr.from)*.75,xa=ts().logicalToCoordinate(la),xb=ts().logicalToCoordinate(lb);XL=(xa==null||xb==null)?null:{la,xa,k:(xb-xa)/(lb-la)}}
+ {const la=Math.round(vr.from),lb=Math.max(la+1,Math.round(vr.to)),xa=ts().logicalToCoordinate(la),xb=ts().logicalToCoordinate(lb);XL=(xa==null||xb==null)?null:{la,xa,k:(xb-xa)/(lb-la)}}
  if(!XL)return;
  c.save();c.beginPath();c.rect(0,0,W,H);c.clip();
  const ax=gX(anchor.t),ay=Y(anchor.p);
@@ -113,7 +113,7 @@ box.innerHTML=`<div class="hd"><span>🪐 Gann الكواكب</span><button clas
 <div><button class="gb" id="ghi">آخر قمة</button><button class="gb" id="glo">آخر قاع</button><button class="gb" id="gclr">مسح</button></div>
 <div class="disc" id="ginfo" style="margin:4px 0"></div>
 <div class="chips" id="gchips"></div>
-<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label> <label><input type="checkbox" id="gwrap"> لفّ 360° (مثل السكريبت)</label></div>
+<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label> <label><input type="checkbox" id="gwrap"> لفّ ±180° حول النقطة</label></div>
 <div style="margin:4px 0">وحدة السعر لكل درجة: <input type="number" id="gunit" step="any" min="0" placeholder="تلقائي"></div>
 <div style="margin:4px 0">أيام المستقبل: <input type="number" id="gdays" min="5" max="365"></div>
 <table id="gpanelTbl"></table></div>`;
