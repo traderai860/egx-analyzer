@@ -67,29 +67,31 @@ function build(){
    for(let k=-1;k>=kmin;k--){const l=lon(t0+k*step,b,geo);let d=l-prev;d=((d+540)%360+360)%360-180;cum+=d;prev=l;P[k-kmin]=anchor.p+dir*u*cum}}
    tracks.push({id,nm,col,geo,P,kmin,kmax,lonNow:lon(tl,b,geo)})}}
  cache={key,t0,step,u,tracks,tl};return cache}
-const gx=(c,t)=>X(t);
+let XL=null;const gX=t=>XL?XL.xa+(t2l(t)-XL.la)*XL.k:null;
 function drawGann(c){
  if(!S.tgl.gann||!S.bars.length||!anchor)return;
  const G=build(),W=paneW(),H=paneH(),vr=ts().getVisibleLogicalRange();if(!vr)return;
  const ta=l2t(vr.from),tb=l2t(vr.to);
+ {const la=vr.from+(vr.to-vr.from)*.25,lb=vr.from+(vr.to-vr.from)*.75,xa=ts().logicalToCoordinate(la),xb=ts().logicalToCoordinate(lb);XL=(xa==null||xb==null)?null:{la,xa,k:(xb-xa)/(lb-la)}}
+ if(!XL)return;
  c.save();c.beginPath();c.rect(0,0,W,H);c.clip();
- const ax=X(anchor.t),ay=Y(anchor.p);
+ const ax=gX(anchor.t),ay=Y(anchor.p);
  c.setLineDash([2,4]);c.strokeStyle='rgba(255,255,255,.35)';c.lineWidth=1;if(ay!=null){c.beginPath();c.moveTo(0,ay);c.lineTo(W,ay);c.stroke()}
  c.setLineDash([]);
  for(const tr of G.tracks){
   const i0=Math.max(tr.kmin,Math.floor((ta-G.t0)/G.step)-1),i1=Math.min(tr.kmax,Math.ceil((tb-G.t0)/G.step)+1);
   c.strokeStyle=tr.col;c.globalAlpha=tr.geo?1:.55;c.lineWidth=tr.geo?1.6:1.4;c.beginPath();let pen=false;
   const tl=G.tl;let futStart=false;
-  for(let k=i0;k<=i1;k++){const t=G.t0+k*G.step,x=X(t),y=Y(tr.P[k-tr.kmin]);if(x==null||y==null||!isFinite(y)||Math.abs(y)>1e6){pen=false;continue}
+  for(let k=i0;k<=i1;k++){const t=G.t0+k*G.step,x=gX(t),y=Y(tr.P[k-tr.kmin]);if(x==null||y==null||!isFinite(y)||Math.abs(y)>1e6){pen=false;continue}
    if(cfg.wrap&&k>i0&&Math.abs(tr.P[k-tr.kmin]-tr.P[k-1-tr.kmin])>180*G.u){pen=false}
    if(!pen){c.moveTo(x,y);pen=true}else c.lineTo(x,y)}
   c.stroke();
   /* future part dashed overlay marker: thicker dots at end */
-  if(cfg.labels&&cfg.fut){const k=Math.min(tr.kmax,Math.round((G.tl+cfg.days*86400-G.t0)/G.step));const x=X(G.t0+k*G.step),y=Y(tr.P[k-tr.kmin]);
+  if(cfg.labels&&cfg.fut){const k=Math.min(tr.kmax,Math.round((G.tl+cfg.days*86400-G.t0)/G.step));const x=gX(G.t0+k*G.step),y=Y(tr.P[k-tr.kmin]);
    if(x!=null&&y!=null){c.globalAlpha=1;c.font='11px system-ui';const txt=tr.nm+(tr.geo?'':' (H) ')+' '+tr.P[k-tr.kmin].toFixed(2);c.fillStyle=tr.col;const w=c.measureText(txt).width;c.fillText(txt,Math.min(x+4,W-w-2),y-3)}}
   c.globalAlpha=1}
  /* separator for "now" */
- const nx=X(G.tl);if(nx!=null){c.strokeStyle='rgba(255,255,255,.25)';c.setLineDash([4,4]);c.beginPath();c.moveTo(nx,0);c.lineTo(nx,H);c.stroke();c.setLineDash([])}
+ const nx=gX(G.tl);if(nx!=null){c.strokeStyle='rgba(255,255,255,.25)';c.setLineDash([4,4]);c.beginPath();c.moveTo(nx,0);c.lineTo(nx,H);c.stroke();c.setLineDash([])}
  if(ax!=null&&ay!=null){c.fillStyle='#fff';c.strokeStyle='#2962ff';c.lineWidth=2;c.beginPath();c.arc(ax,ay,5,0,7);c.fill();c.stroke();c.fillStyle='#fff';c.font='12px system-ui';c.fillText('⚓ '+anchor.p.toFixed(2)+(anchor.kind==='H'?' قمة':' قاع'),Math.min(Math.max(ax+8,2),W-110),ay+(anchor.kind==='H'?-10:18))}
  c.restore();updPanel(G)}
 function updPanel(G){const el=$('gpanelTbl');if(!el)return;
