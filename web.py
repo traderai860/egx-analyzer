@@ -1,7 +1,7 @@
 """موقع ويب لتحليل البورصة المصرية. يستخدم نفس منطق التحليل بتاع البوت وبيانات TradingView."""
 import asyncio, time, math
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 try:
@@ -184,6 +184,73 @@ async def scan(direction: str = "long", limit: int = 10):
             res.append({"symbol": sym, "name": a["name"], "score": r["score"], "entry": r["entry"],
                         "stop_loss": r["stop_loss"], "target1": r["target1"], "rr1": r["rr1"]})
     return sorted(res, key=lambda x: -abs(x["score"]))[:limit]
+
+
+# ---------- شات AI يشوف المؤشرات ----------
+import os, requests as _rq
+CHAT_MODELS = [m for m in dict.fromkeys([
+    os.environ.get("GEMINI_CHAT_MODEL", ""),
+    "gemini-3-pro-preview", "gemini-2.5-pro", "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]) if m]
+CHAT_SYSTEM = (
+    "انت محلل فني خبير في البورصة المصرية (EGX) جوه موقع للشارت. بتكلم المستخدم بالمصري الواضح وبشكل مختصر ومنظم. "
+    "هتستلم مع كل رسالة لقطة من الشارت (السهم، الفريم، آخر الشموع، SMA/EMA/RSI، توصية النظام، التحليل الزمني، "
+    "وحالة مؤشر Gann الكواكب: نقطة الارتكاز ووحدة السعر وأسعار كل كوكب الحالية والمستقبلية). "
+    "اعتمد على الأرقام اللي في اللقطة بس، ولو رقم مش موجود قول إنه مش موجود ومتخترعوش. "
+    "ربط بين المؤشرات (اتجاه، زخم، دعم ومقاومة، خطوط الكواكب القريبة من السعر) وادي سيناريوهات واضحة مع مستويات دخول ووقف وأهداف لما يكون منطقي، "
+    "ووضح إن تحويل الدرجات لسعر في Gann أسلوب تجريبي مش دليل علمي. التحليل للمعلومات فقط وليس نصيحة مالية، قولها في سطر واحد في الآخر.")
+
+
+def _chat_call(messages, context):
+    key = bot.GEMINI_API_KEY
+    if not key:
+        raise HTTPException(503, "مفتاح Gemini غير مفعّل")
+    import json as _j
+    contents = []
+    for i, m in enumerate(messages[-14:]):
+        role = "user" if m.get("role") == "user" else "model"
+        txt = str(m.get("content", ""))[:6000]
+        if role == "user" and i == len(messages[-14:]) - 1:
+            txt = "لقطة الشارت الحالية (JSON):\n" + _j.dumps(context, ensure_ascii=False)[:30000] + "\n\nسؤالي:\n" + txt
+        contents.append({"role": role, "parts": [{"text": txt}]})
+    while contents and contents[0]["role"] != "user":
+        contents.pop(0)
+    body = {"contents": contents, "systemInstruction": {"parts": [{"text": CHAT_SYSTEM}]},
+            "generationConfig": {"temperature": 0.5, "maxOutputTokens": 8192}}
+    tried = []
+    for model in CHAT_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            r = _rq.post(url, json=body, timeout=110, headers={"x-goog-api-key": key})
+        except Exception as e:
+            tried.append(f"{model}: {type(e).__name__}"); continue
+        if r.status_code == 200:
+            parts = (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+            if text:
+                return {"text": text, "model": model, "tried": tried}
+            tried.append(f"{model}: empty"); continue
+        tried.append(f"{model}: {r.status_code} {r.text[:120]}")
+    raise HTTPException(502, "فشل كل النماذج: " + " | ".join(tried))
+
+
+@app.post("/api/chat")
+async def chat(req: Request):
+    j = await req.json()
+    msgs = j.get("messages") or []
+    if not msgs:
+        raise HTTPException(400, "no messages")
+    return await asyncio.to_thread(_chat_call, msgs, j.get("context") or {})
+
+
+@app.get("/api/models")
+async def models():
+    key = bot.GEMINI_API_KEY
+    if not key:
+        return {"error": "no key"}
+    def go():
+        r = _rq.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", headers={"x-goog-api-key": key}, timeout=30)
+        return [m["name"].split("/")[-1] for m in r.json().get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
+    return {"chat_order": CHAT_MODELS, "available": await asyncio.to_thread(go)}
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

@@ -153,5 +153,10 @@ render=function(){baseRender();drawGann(ctx)};
 let lastSym=null;
 setInterval(()=>{if(S.sym!==lastSym){lastSym=S.sym;loadAnchor();syncUI();dirty=true}},300);
 syncUI();
-window.__gann={lon,build:()=>anchor&&build(),setAnchor,cfg};
+function state(){if(!anchor)return{enabled:!!S.tgl.gann,anchor:null,note:'لسه مفيش نقطة ارتكاز محددة'};
+ const G=build(),out=[];const k0=Math.round((G.tl-G.t0)/G.step);
+ for(const tr of G.tracks){const at=d=>{const k=Math.max(tr.kmin,Math.min(tr.kmax,k0+Math.round(d*86400/G.step)));return +tr.P[k-tr.kmin].toFixed(2)};
+  out.push({body:tr.nm,frame:tr.geo?'geo':'helio',longitude_deg:+tr.lonNow.toFixed(1),price_now:at(0),price_in_10d:at(10),price_in_30d:at(30),price_in_60d:at(Math.min(60,cfg.days))})}
+ return{enabled:!!S.tgl.gann,anchor:{kind:anchor.kind==='H'?'swing_high':'swing_low',price:anchor.p,time:new Date(anchor.t*1000).toISOString()},price_per_degree:+G.u.toPrecision(3),mode:cfg.wrap?'wrapped_180':'continuous',bodies:out}}
+window.__gann={state,lon,build:()=>anchor&&build(),setAnchor,cfg};
 })();
