@@ -103,3 +103,43 @@ def get_history(symbol: str, bars: int = 250) -> Optional[pd.DataFrame]:
     except Exception as e:
         log.warning("yfinance fallback failed: %s", e)
         return None
+
+
+def fetch_tv_bars(symbol: str, interval: str = "1D", bars: int = 1000) -> Optional[list]:
+    """شموع خام بتوقيت يونكس (ثواني UTC) لأي إطار: 5 15 30 60 240 1D 1W."""
+    import websocket
+    ws = None
+    try:
+        ws = websocket.create_connection(
+            WS_URL, timeout=20, origin="https://www.tradingview.com")
+        cs = _sid("cs_")
+        ws.send(_msg("set_auth_token", ["unauthorized_user_token"]))
+        ws.send(_msg("chart_create_session", [cs, ""]))
+        ws.send(_msg("resolve_symbol", [cs, "sds_sym_1",
+                 "=" + json.dumps({"symbol": tv_symbol(symbol), "adjustment": "splits"})]))
+        ws.send(_msg("create_series", [cs, "s1", "s1", "sds_sym_1", interval, bars, ""]))
+        raw = ""
+        while True:
+            chunk = ws.recv()
+            raw += chunk
+            if chunk.startswith("~m~") and re.match(r"~m~\d+~m~~h~\d+", chunk):
+                ws.send(chunk)
+            if "series_completed" in chunk or "symbol_error" in chunk or "critical_error" in chunk:
+                break
+        m = re.search(r'"s":(\[\{.*?\}\])', raw, re.S)
+        if not m:
+            return None
+        out = []
+        for r in json.loads(m.group(1)):
+            v = r["v"]
+            out.append({"time": int(v[0]), "open": v[1], "high": v[2], "low": v[3],
+                        "close": v[4], "value": v[5] if len(v) > 5 else 0})
+        out.sort(key=lambda x: x["time"])
+        return out or None
+    except Exception as e:
+        log.warning("TradingView bars failed for %s %s: %s", symbol, interval, e)
+        return None
+    finally:
+        if ws:
+            try: ws.close()
+            except Exception: pass

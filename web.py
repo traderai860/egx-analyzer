@@ -123,6 +123,51 @@ async def time_api(symbol: str):
     return _clean(await asyncio.to_thread(time_analysis.analyze, df))
 
 
+_bars_cache: dict = {}
+TF_MAP = {"5": ("5", 2500), "15": ("15", 2500), "30": ("30", 2500), "60": ("60", 2500),
+          "240": ("240", 2000), "D": ("1D", 1500), "W": ("1W", 800)}
+
+
+@app.get("/api/bars/{symbol}")
+async def bars(symbol: str, tf: str = "D"):
+    if tf not in TF_MAP:
+        raise HTTPException(400, "إطار غير مدعوم")
+    sym = symbol.upper().replace(".CA", "")
+    key = (sym, tf)
+    hit = _bars_cache.get(key)
+    if hit and time.time() - hit[0] < 45:
+        return hit[1]
+    iv, n = TF_MAP[tf]
+    data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
+    if not data:
+        raise HTTPException(404, f"لا توجد بيانات لـ {sym} على إطار {tf}")
+    out = {"symbol": sym, "tf": tf, "bars": data}
+    _bars_cache[key] = (time.time(), out)
+    return out
+
+
+_quotes_cache = [0, {}]
+
+
+@app.get("/api/quotes")
+async def quotes():
+    """سعر وتغير لكل أسهم EGX لقائمة المتابعة (من ماسح TradingView، تأخير حوالي 15 دقيقة)."""
+    if _quotes_cache[1] and time.time() - _quotes_cache[0] < 60:
+        return _quotes_cache[1]
+    def _get():
+        import requests
+        r = requests.post(tv_data.SCAN_URL, json={"columns": ["name", "close", "change"], "range": [0, 1000]},
+                          timeout=20, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"})
+        r.raise_for_status()
+        return {d["s"].split(":")[1]: {"c": d["d"][1], "ch": d["d"][2]} for d in r.json().get("data", [])}
+    try:
+        out = _clean(await asyncio.to_thread(_get))
+        _quotes_cache[0], _quotes_cache[1] = time.time(), out
+        return out
+    except Exception:
+        return _quotes_cache[1]
+
+
 @app.get("/api/scan")
 async def scan(direction: str = "long", limit: int = 10):
     snap = await snapshot()
