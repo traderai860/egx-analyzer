@@ -72,6 +72,21 @@ def fetch_tv_snapshot(symbols: list) -> dict:
     return {d["s"].split(":")[1]: dict(zip(cols, d["d"])) for d in r.json().get("data", [])}
 
 
+def fetch_tv_all_stocks() -> list:
+    """كل أسهم البورصة المصرية من ماسح TradingView (حوالي 300 سهم)."""
+    r = requests.post(SCAN_URL, json={
+        "columns": ["name", "description", "type"], "range": [0, 1000]}, timeout=20)
+    r.raise_for_status()
+    out = []
+    for d in r.json().get("data", []):
+        name, desc, typ = d["d"]
+        sym = d["s"].split(":")[1]
+        if typ != "stock" or "-" in sym:
+            continue  # استبعاد الحقوق والأدوات المؤقتة
+        out.append({"symbol": sym, "name_en": desc or sym})
+    return out
+
+
 def get_history(symbol: str, bars: int = 250) -> Optional[pd.DataFrame]:
     df = fetch_tv_history(symbol, bars)
     if df is not None and len(df) >= 30:

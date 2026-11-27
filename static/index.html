@@ -39,7 +39,7 @@ tr.sel{cursor:pointer}tr.sel:hover{background:#262b36}
 <select id="dir"><option value="long">أفضل شراء</option><option value="short">أفضل بيع</option></select>
 <button onclick="scan()">مسح</button></header>
 <div class="wrap">
-<div id="side"><h3>⭐ قائمة المتابعة</h3><div id="wlist"></div></div>
+<div id="side"><h3>⭐ كل أسهم البورصة المصرية</h3><input id="wfilter" placeholder="فلتر بالرمز أو الاسم..." oninput="wfil()" style="width:92%;margin:6px 4%;font-size:13px"><div id="wlist"></div></div>
 <div id="center">
 <div id="toolbar">
 <button class="tgl on" data-i="sma20" onclick="tgl(this)">SMA 20</button>
@@ -73,6 +73,7 @@ fetch('/api/stocks').then(r=>r.json()).then(l=>{
  $('wlist').innerHTML=l.map(s=>`<div class="wl" data-s="${s.symbol}" onclick="go('${s.symbol}')">${s.symbol}<small>${s.name}</small></div>`).join('');
 });
 
+function wfil(){const q=$('wfilter').value.trim().toUpperCase();document.querySelectorAll('.wl').forEach(e=>{e.style.display=!q||e.dataset.s.includes(q)||e.textContent.includes(q)?'':'none'})}
 function tgl(b){state.tgl[b.dataset.i]=!state.tgl[b.dataset.i];b.classList.toggle('on');if(state.data)renderChart();}
 
 const sma=(a,n)=>a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((x,y)=>x+y,0)/n);
