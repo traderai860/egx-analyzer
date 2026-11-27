@@ -190,7 +190,7 @@ async def scan(direction: str = "long", limit: int = 10):
 import os, requests as _rq
 CHAT_MODELS = [m for m in dict.fromkeys([
     os.environ.get("GEMINI_CHAT_MODEL", ""),
-    "gemini-3.1-pro-preview", "gemini-pro-latest", "gemini-2.5-pro", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-flash"]) if m]
+    "gemini-3.5-flash", "gemini-3-flash-preview", "gemma-4-31b-it", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview"]) if m]
 CHAT_SYSTEM = (
     "انت محلل فني خبير في البورصة المصرية (EGX) جوه موقع للشارت. بتكلم المستخدم بالمصري الواضح وبشكل مختصر ومنظم. "
     "هتستلم مع كل رسالة لقطة من الشارت (السهم، الفريم، آخر الشموع، SMA/EMA/RSI، توصية النظام، التحليل الزمني، "
