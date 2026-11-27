@@ -8,7 +8,7 @@ try:
     from dotenv import load_dotenv; load_dotenv()
 except ImportError:
     pass
-import bot, tv_data
+import bot, tv_data, time_analysis
 
 app = FastAPI(title="EGX Analyzer")
 STATIC = Path(__file__).parent / "static"
@@ -79,6 +79,15 @@ async def snapshot():
     for i in range(0, len(syms), 100):
         out.update(await asyncio.to_thread(tv_data.fetch_tv_snapshot, syms[i:i + 100]))
     return _clean(out)
+
+
+@app.get("/api/time/{symbol}")
+async def time_api(symbol: str):
+    sym = symbol.upper().replace(".CA", "") + ".CA"
+    df = await asyncio.to_thread(bot.fetch_data, sym)
+    if df is None:
+        raise HTTPException(404, f"لا توجد بيانات لـ {sym}")
+    return _clean(await asyncio.to_thread(time_analysis.analyze, df))
 
 
 @app.get("/api/scan")

@@ -23,7 +23,9 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;text-align:right;bor
 <button onclick="scan()">مسح</button></header>
 <main>
 <div class="card" id="res" hidden><h2 id="title"></h2><div id="chart"></div><div class="grid" id="grid"></div>
-<h3>الأسباب</h3><ul id="reasons"></ul><h3>🤖 تحليل AI</h3><div id="ai" style="white-space:pre-wrap;line-height:1.7">...</div></div>
+<h3>الأسباب</h3><ul id="reasons"></ul>
+<h3>⏱️ التحليل الزمني</h3><div id="timebox">...</div>
+<h3>🤖 تحليل AI</h3><div id="ai" style="white-space:pre-wrap;line-height:1.7">...</div></div>
 <div class="card" id="scanbox" hidden><h3>نتيجة المسح</h3><table id="tbl"></table></div>
 <p class="disc">البيانات من TradingView (واجهة غير رسمية). للمعلومات فقط وليست نصيحة مالية.</p>
 </main>
@@ -43,8 +45,25 @@ async function go(s){s=(s||$('sym').value).trim().toUpperCase();if(!s)return;
  const cs=chart.addCandlestickSeries();cs.setData(a.candles.map(({time,open,high,low,close})=>({time,open,high,low,close})));
  [['entry','#58a6ff'],['stop_loss','#f85149'],['target1','#3fb950']].forEach(([k,col])=>c[k]&&cs.createPriceLine({price:c[k],color:col,lineWidth:1,title:k}));
  chart.timeScale().fitContent();
+ $('timebox').innerHTML='جاري التحليل الزمني...';
+ fetch('/api/time/'+s).then(r=>r.json()).then(renderTime).catch(()=>$('timebox').textContent='تعذر تحميل التحليل الزمني');
  $('ai').textContent='جاري التحليل بالـ AI...';
  fetch('/api/ai/'+s).then(r=>r.json()).then(j=>$('ai').textContent=j.text).catch(()=>$('ai').textContent='تعذر تحميل تحليل الـ AI');}
+const sgn=x=>`<span class="${x==='إيجابي'?'long':'short'}">${x==='إيجابي'?'🟢':'🔴'} ${x}</span>`;
+function renderTime(t){if(t.error){$('timebox').textContent=t.error;return}
+ const s=t.stats,cl=t.current_leg;
+ let h=`<div class="grid">
+  <div><div class="k">الفاصل الحالي</div><div class="v">${sgn(cl.sign)}</div></div>
+  <div><div class="k">منذ</div><div class="v" style="font-size:14px">${cl.since}<br>${cl.last_pivot}</div></div>
+  <div><div class="k">التغير منذ آخر نقطة</div><div class="v">${cl.change_pct}%</div></div>
+  <div><div class="k">متوسط الفاصل الإيجابي</div><div class="v">${s.avg_up_sessions??'-'} جلسة</div></div>
+  <div><div class="k">متوسط الفاصل السلبي</div><div class="v">${s.avg_down_sessions??'-'} جلسة</div></div></div>`;
+ h+='<h4>الفواصل الأخيرة</h4><table><tr><th>من</th><th>إلى</th><th>جلسات</th><th>التغير</th><th>التقييم</th></tr>'
+  +t.intervals.map(x=>`<tr><td>${x.from}</td><td>${x.to}</td><td>${x.sessions}</td><td>${x.pct_change}%</td><td>${sgn(x.sign)}</td></tr>`).join('')+'</table>';
+ if(t.projections&&t.projections.length){h+='<h4>الفواصل المتوقعة القادمة (احتمالية)</h4><table><tr><th>تاريخ متوقع</th><th>نقطة</th><th>بعد</th><th>التقييم المتوقع</th></tr>'
+  +t.projections.map(p=>`<tr><td>${p.expected_date}${p.approximate?' ~':''}${p.due?' (حان موعده تقريباً)':''}</td><td>${p.expected_pivot}</td><td>${p.in_sessions} جلسة</td><td>${sgn(p.sign)}</td></tr>`).join('')+'</table>'}
+ if(t.fib_marks&&t.fib_marks.length){h+=`<p class="disc">مواعيد فيبوناتشي زمنية من آخر نقطة انعكاس (مناطق مراقبة لتغير الحركة): ${t.fib_marks.map(m=>m.date+' ('+m.sessions+' جلسة)').join(' - ')}</p>`}
+ h+=`<p class="disc">${t.note}</p>`;$('timebox').innerHTML=h}
 async function scan(){$('scanbox').hidden=false;$('tbl').innerHTML='<tr><td>جاري المسح...</td></tr>';
  const r=await (await fetch('/api/scan?direction='+$('dir').value)).json();
  $('tbl').innerHTML='<tr><th>سهم</th><th>نقاط</th><th>دخول</th><th>وقف</th><th>هدف</th><th>RR</th></tr>'+r.map(x=>`<tr onclick="go('${x.symbol}')"><td>${x.symbol}</td><td>${x.score}</td><td>${f(x.entry)}</td><td>${f(x.stop_loss)}</td><td>${f(x.target1)}</td><td>${f(x.rr1)}</td></tr>`).join('')}
