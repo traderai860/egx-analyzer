@@ -186,7 +186,7 @@ function updLegend(b){const last=S.bars[S.bars.length-1];b=b||last;if(!b){$('leg
  const nm=(S.stocks.find(s=>s.symbol===S.sym)||{}).name||'';
  $('legend').innerHTML=`<div class="t">${nm} · ${TFL[S.tf]} · EGX <span style="color:${S.live?'#26a69a':'#787b86'}">●</span></div>
  <div class="o">O <span class="${cl}">${f(b.open)}</span> H <span class="${cl}">${f(b.high)}</span> L <span class="${cl}">${f(b.low)}</span> C <span class="${cl}">${f(b.close)}</span> <span class="${cl}">${ch>=0?'+':''}${f(ch)} (${pc>=0?'+':''}${pc.toFixed(2)}%)</span></div>`}
-chart.subscribeCrosshairMove(p=>{if(!p||!p.time){updLegend(null);return}const d=p.seriesData.get(cs);if(d){const b=S.bars.find(x=>x.time===p.time);if(b)updLegend(b)}});
+chart.subscribeCrosshairMove(p=>{S.cx=(p&&p.point)?p.point.x:null;S.cy=(p&&p.point)?p.point.y:null;S.notime=!!(p&&p.point&&!p.time);dirty=true;if(!p||!p.time){updLegend(null);return}const d=p.seriesData.get(cs);if(d){const b=S.bars.find(x=>x.time===p.time);if(b)updLegend(b)}});
 
 async function loadBars(keep){
  const sym=S.sym,tf=S.tf;$('status').textContent='جاري تحميل الشموع...';
@@ -378,6 +378,11 @@ function drawTime(c){const t=S.time;if(!S.tgl.time||!t||t.error||!S.bars.length)
 
 function render(){const c=ctx;c.setTransform(DPR,0,0,DPR,0,0);c.direction='ltr';c.clearRect(0,0,OW,OH);if(!S.bars.length)return;
  drawTime(c);
+ if(S.notime&&S.cx!=null&&S.cx>=0&&S.cx<paneW()){const t=toT(S.cx);if(t!=null){
+  c.save();c.strokeStyle='#758696';c.setLineDash([3,3]);c.lineWidth=1;c.beginPath();c.moveTo(S.cx,0);c.lineTo(S.cx,paneH());c.stroke();c.restore();
+  const txt=INTRA(S.tf)?fmtT(t,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}):fmtT(t,{day:'numeric',month:'short',year:'numeric'});
+  c.font='12px system-ui';const w=c.measureText(txt).width+16,lx=Math.min(Math.max(S.cx-w/2,0),paneW()-w);
+  c.fillStyle='#363a45';c.fillRect(lx,paneH()+1,w,ts().height()-2);c.fillStyle='#fff';c.fillText(txt,lx+8,paneH()+ts().height()/2+4)}}
  if(D.hidden)return;
  c.save();c.beginPath();c.rect(0,0,paneW(),paneH());c.clip();
  D.list.forEach(d=>drawOne(c,d,d.id===D.sel));
