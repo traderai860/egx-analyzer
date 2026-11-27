@@ -1,0 +1,89 @@
+"""جلب بيانات من TradingView (واجهة غير رسمية) + fallback على yfinance."""
+import json, random, re, string, logging
+from typing import Optional
+import pandas as pd
+import requests
+
+log = logging.getLogger(__name__)
+WS_URL = "wss://data.tradingview.com/socket.io/websocket"
+SCAN_URL = "https://scanner.tradingview.com/egypt/scan"
+
+
+def _sid(prefix):
+    return prefix + "".join(random.choices(string.ascii_lowercase, k=12))
+
+
+def _msg(name, params):
+    s = json.dumps({"m": name, "p": params}, separators=(",", ":"))
+    return f"~m~{len(s)}~m~{s}"
+
+
+def tv_symbol(symbol: str) -> str:
+    s = symbol.upper().replace(".CA", "")
+    return s if ":" in s else f"EGX:{s}"
+
+
+def fetch_tv_history(symbol: str, bars: int = 250, interval: str = "1D") -> Optional[pd.DataFrame]:
+    import websocket
+    ws = None
+    try:
+        ws = websocket.create_connection(
+            WS_URL, timeout=15, origin="https://www.tradingview.com")
+        cs = _sid("cs_")
+        ws.send(_msg("set_auth_token", ["unauthorized_user_token"]))
+        ws.send(_msg("chart_create_session", [cs, ""]))
+        ws.send(_msg("resolve_symbol", [cs, "sds_sym_1",
+                 "=" + json.dumps({"symbol": tv_symbol(symbol), "adjustment": "splits"})]))
+        ws.send(_msg("create_series", [cs, "s1", "s1", "sds_sym_1", interval, bars, ""]))
+        raw = ""
+        while True:
+            chunk = ws.recv()
+            raw += chunk
+            if chunk.startswith("~m~") and re.match(r"~m~\d+~m~~h~\d+", chunk):
+                ws.send(chunk)  # heartbeat
+            if "series_completed" in chunk or "symbol_error" in chunk or "critical_error" in chunk:
+                break
+        m = re.search(r'"s":(\[\{.*?\}\])', raw, re.S)
+        if not m:
+            return None
+        rows = json.loads(m.group(1))
+        data = [{"Date": pd.to_datetime(r["v"][0], unit="s").normalize(),
+                 "Open": r["v"][1], "High": r["v"][2], "Low": r["v"][3],
+                 "Close": r["v"][4], "Volume": r["v"][5] if len(r["v"]) > 5 else 0}
+                for r in rows]
+        df = pd.DataFrame(data).set_index("Date")
+        return df if not df.empty else None
+    except Exception as e:
+        log.warning("TradingView history failed for %s: %s", symbol, e)
+        return None
+    finally:
+        if ws:
+            try: ws.close()
+            except Exception: pass
+
+
+def fetch_tv_snapshot(symbols: list) -> dict:
+    """لقطة لحظية: سعر، حجم، RSI، MACD، توصية TradingView."""
+    cols = ["close", "volume", "change", "RSI", "MACD.macd", "MACD.signal",
+            "SMA20", "SMA50", "SMA200", "Recommend.All"]
+    r = requests.post(SCAN_URL, json={
+        "symbols": {"tickers": [tv_symbol(s) for s in symbols]}, "columns": cols}, timeout=15)
+    r.raise_for_status()
+    return {d["s"].split(":")[1]: dict(zip(cols, d["d"])) for d in r.json().get("data", [])}
+
+
+def get_history(symbol: str, bars: int = 250) -> Optional[pd.DataFrame]:
+    df = fetch_tv_history(symbol, bars)
+    if df is not None and len(df) >= 30:
+        return df
+    try:  # fallback
+        import yfinance as yf
+        t = tv_symbol(symbol).split(":")[1] + ".CA"
+        d = yf.download(t, period="1y", interval="1d", progress=False, auto_adjust=True)
+        if isinstance(d.columns, pd.MultiIndex):
+            d.columns = d.columns.get_level_values(0)
+        d = d[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+        return d if not d.empty else None
+    except Exception as e:
+        log.warning("yfinance fallback failed: %s", e)
+        return None
