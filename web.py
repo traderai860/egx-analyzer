@@ -205,7 +205,7 @@ CHAT_SYSTEM = (
 def _free_providers():
     L = []
     if os.environ.get("GROQ_API_KEY"):
-        for m in ("llama-3.3-70b-versatile", "qwen/qwen3-32b", "deepseek-r1-distill-llama-70b"):
+        for m in ("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"):
             L.append(("Groq/" + m, "https://api.groq.com/openai/v1/chat/completions", os.environ["GROQ_API_KEY"], m))
     if os.environ.get("OPENROUTER_API_KEY"):
         for m in ("deepseek/deepseek-chat-v3.1:free", "qwen/qwen3-235b-a22b:free", "meta-llama/llama-3.3-70b-instruct:free"):
