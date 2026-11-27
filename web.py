@@ -333,33 +333,49 @@ async def pump_ai(symbol: str):
     return await asyncio.to_thread(_pump_ai, symbol)
 
 
-_pscan = {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": []}
+_pscan = {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": []}
 
 
 def _pump_scan_job():
-    syms = list(bot.EGYPTIAN_STOCKS.items())
-    _pscan.update(state="running", done=0, total=len(syms), bull=[], bear=[])
+    ts, cached = _stocks_cache
+    res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
+    idx = {i["symbol"] for i in tv_data.INDICES}
+    syms = [(r["symbol"], r["name"]) for r in res if r["symbol"] not in idx]
+    _pscan.update(state="running", done=0, total=len(syms), bull=[], bear=[], nodata=[], short=[])
     bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+
+    def getdf(sym):
+        for _ in range(3):
+            try:
+                df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=250))
+                if df is not None and len(df) >= 1:
+                    return df
+            except Exception:
+                pass
+            time.sleep(0.7)
+        return None
 
     def one(item):
         sym, name = item
         try:
-            df = bot.fetch_pump_data(sym)
-            if df is None or len(df) < 30:
-                return
-            st = bot.detect_strong_setup(df, sym)
+            df = getdf(sym)
+            if df is None:
+                _pscan["nodata"].append(sym); return
+            if len(df) < 30:
+                _pscan["short"].append(sym); return
+            st = bot.detect_strong_setup(df, sym + ".CA")
             if not st or st["signal"] == "ERROR":
-                return
-            e = _clean({"symbol": sym.replace(".CA", ""), "name": name, "price": st["price"], "change": st.get("price_change", 0),
+                _pscan["short"].append(sym); return
+            e = _clean({"symbol": sym, "name": name, "price": st["price"], "change": st.get("price_change", 0),
                         "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
                         "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
             if st["score"] >= 10: _pscan["bull"].append(e)
             elif st["score"] <= -10: _pscan["bear"].append(e)
         except Exception:
-            pass
+            _pscan["short"].append(sym)
         finally:
             _pscan["done"] += 1
-    with _cf.ThreadPoolExecutor(4) as ex:
+    with _cf.ThreadPoolExecutor(8) as ex:
         list(ex.map(one, syms))
     _pscan["bull"].sort(key=lambda x: -x["score"]); _pscan["bear"].sort(key=lambda x: x["score"])
     _pscan.update(state="done", t=time.time())
@@ -371,7 +387,7 @@ async def pump_scan_api(refresh: int = 0):
     if _pscan["state"] != "running" and (refresh or not fresh):
         threading.Thread(target=_pump_scan_job, daemon=True).start()
         await asyncio.sleep(0.2)
-    return {k: _pscan[k] for k in ("state", "done", "total", "bull", "bear")}
+    return {k: _pscan[k] for k in ("state", "done", "total", "bull", "bear", "nodata", "short")}
 
 
 
