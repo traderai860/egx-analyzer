@@ -38,7 +38,7 @@ def _analyze(sym: str):
     rec = bot.generate_recommendation(df, ind, kl, symbol=sym)
     candles = [{"time": d.strftime("%Y-%m-%d"), "open": r.Open, "high": r.High,
                 "low": r.Low, "close": r.Close, "value": r.Volume}
-               for d, r in df.tail(180).iterrows()]
+               for d, r in df.tail(250).iterrows()]
     out = _clean({"symbol": sym.replace(".CA", ""), "name": bot.EGYPTIAN_STOCKS.get(sym, sym),
                   "indicators": ind, "levels": kl, "recommendation": rec, "candles": candles})
     _cache[sym] = (time.time(), out)

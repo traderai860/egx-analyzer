@@ -3,52 +3,149 @@
 <title>محلل البورصة المصرية</title>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <style>
-body{font-family:system-ui,Tahoma;background:#0e1117;color:#e6e6e6;margin:0}
-header{padding:14px 18px;background:#161b22;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-h1{font-size:18px;margin:0 0 0 12px}
-input,select,button{background:#0e1117;color:#e6e6e6;border:1px solid #30363d;border-radius:8px;padding:8px 12px;font-size:15px}
-button{background:#238636;border:0;cursor:pointer}
-main{padding:16px;max-width:1000px;margin:auto}
-.card{background:#161b22;border-radius:12px;padding:14px;margin-bottom:14px}
-#chart{height:340px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
-.k{font-size:12px;color:#8b949e}.v{font-size:18px;font-weight:700}
-.long{color:#3fb950}.short{color:#f85149}.neutral{color:#d29922}
-table{width:100%;border-collapse:collapse}td,th{padding:6px;text-align:right;border-bottom:1px solid #30363d;cursor:pointer}
-.disc{font-size:12px;color:#8b949e}
+:root{--bg:#131722;--panel:#1e222d;--line:#2a2e39;--txt:#d1d4dc;--dim:#787b86;--up:#26a69a;--dn:#ef5350;--acc:#2962ff}
+*{box-sizing:border-box}
+body{font-family:system-ui,Tahoma;background:var(--bg);color:var(--txt);margin:0}
+header{padding:8px 14px;background:var(--panel);display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+h1{font-size:16px;margin:0 0 0 8px;white-space:nowrap}
+input,select,button{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:14px}
+button{cursor:pointer}
+button.go{background:var(--acc);border:0;color:#fff}
+button.tgl.on{background:#2a3f5f;border-color:var(--acc);color:#fff}
+.wrap{display:flex}
+#side{width:200px;min-width:160px;background:var(--panel);border-left:1px solid var(--line);height:calc(100vh - 46px);overflow-y:auto}
+#side h3{font-size:13px;color:var(--dim);padding:8px 10px;margin:0;position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line)}
+.wl{padding:6px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid #232634}
+.wl:hover{background:#262b36}.wl.cur{background:#2a3f5f}
+.wl small{color:var(--dim);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#center{flex:1;min-width:0}
+#toolbar{display:flex;gap:6px;padding:6px 10px;flex-wrap:wrap}
+#chart{height:56vh;min-height:380px}
+#rsichart{height:15vh;min-height:110px;border-top:1px solid var(--line)}
+#ohlc{font-size:13px;color:var(--dim);padding:2px 10px;min-height:20px;direction:ltr;text-align:left}
+main{padding:12px;max-width:1000px;margin:auto}
+.card{background:var(--panel);border-radius:10px;padding:14px;margin-bottom:12px;border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.k{font-size:12px;color:var(--dim)}.v{font-size:17px;font-weight:700}
+.long{color:var(--up)}.short{color:var(--dn)}.neutral{color:#f0b90b}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;text-align:right;border-bottom:1px solid var(--line)}
+tr.sel{cursor:pointer}tr.sel:hover{background:#262b36}
+.disc{font-size:12px;color:var(--dim)}
+@media(max-width:800px){#side{display:none}}
 </style></head><body>
 <header><h1>📈 محلل البورصة المصرية</h1>
 <input id="sym" list="stocks" placeholder="رمز السهم مثال COMI"><datalist id="stocks"></datalist>
-<button onclick="go()">تحليل</button>
+<button class="go" onclick="go()">تحليل</button>
 <select id="dir"><option value="long">أفضل شراء</option><option value="short">أفضل بيع</option></select>
 <button onclick="scan()">مسح</button></header>
+<div class="wrap">
+<div id="side"><h3>⭐ قائمة المتابعة</h3><div id="wlist"></div></div>
+<div id="center">
+<div id="toolbar">
+<button class="tgl on" data-i="sma20" onclick="tgl(this)">SMA 20</button>
+<button class="tgl" data-i="sma50" onclick="tgl(this)">SMA 50</button>
+<button class="tgl" data-i="ema20" onclick="tgl(this)">EMA 20</button>
+<button class="tgl on" data-i="vol" onclick="tgl(this)">الحجم</button>
+<button class="tgl on" data-i="rsi" onclick="tgl(this)">RSI 14</button>
+<button class="tgl on" data-i="time" onclick="tgl(this)">الفواصل الزمنية</button>
+<button class="tgl on" data-i="tgt" onclick="tgl(this)">الدخول والأهداف</button>
+</div>
+<div id="ohlc"></div>
+<div id="chart"></div>
+<div id="rsichart"></div>
+</div></div>
 <main>
-<div class="card" id="res" hidden><h2 id="title"></h2><div id="chart"></div><div class="grid" id="grid"></div>
+<div class="card" id="res" hidden><h2 id="title"></h2><div class="grid" id="grid"></div>
 <h3>الأسباب</h3><ul id="reasons"></ul>
 <h3>⏱️ التحليل الزمني</h3><div id="timebox">...</div>
 <h3>🤖 تحليل AI</h3><div id="ai" style="white-space:pre-wrap;line-height:1.7">...</div></div>
 <div class="card" id="scanbox" hidden><h3>نتيجة المسح</h3><table id="tbl"></table></div>
-<p class="disc">البيانات من TradingView (واجهة غير رسمية). للمعلومات فقط وليست نصيحة مالية.</p>
+<p class="disc">البيانات من TradingView (واجهة غير رسمية). للمعلومات فقط وليست نصيحة مالية. التحليل الزمني والمؤشرات احتمالية وليست ضماناً.</p>
 </main>
 <script>
-const $=id=>document.getElementById(id);let chart;
-fetch('/api/stocks').then(r=>r.json()).then(l=>$('stocks').innerHTML=l.map(s=>`<option value="${s.symbol}">${s.name}</option>`).join(''));
+const $=id=>document.getElementById(id);
 const f=x=>x==null?'-':(+x).toFixed(2);
-async function go(s){s=(s||$('sym').value).trim().toUpperCase();if(!s)return;
+const state={tgl:{sma20:true,sma50:false,ema20:false,vol:true,rsi:true,time:true,tgt:true},data:null,time:null,sym:null};
+let chart,rsiChart;
+
+fetch('/api/stocks').then(r=>r.json()).then(l=>{
+ $('stocks').innerHTML=l.map(s=>`<option value="${s.symbol}">${s.name}</option>`).join('');
+ $('wlist').innerHTML=l.map(s=>`<div class="wl" data-s="${s.symbol}" onclick="go('${s.symbol}')">${s.symbol}<small>${s.name}</small></div>`).join('');
+});
+
+function tgl(b){state.tgl[b.dataset.i]=!state.tgl[b.dataset.i];b.classList.toggle('on');if(state.data)renderChart();}
+
+const sma=(a,n)=>a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((x,y)=>x+y,0)/n);
+const ema=(a,n)=>{const k=2/(n+1);let e=null;return a.map((v,i)=>{e=e==null?v:v*k+e*(1-k);return i<n-1?null:e})};
+const rsi14=a=>{const n=14;let g=0,l=0;const o=new Array(a.length).fill(null);
+ for(let i=1;i<a.length;i++){const d=a[i]-a[i-1],up=Math.max(d,0),dn=Math.max(-d,0);
+ if(i<=n){g+=up;l+=dn;if(i===n){g/=n;l/=n;o[i]=100-100/(1+(l===0?1e9:g/l))}}
+ else{g=(g*(n-1)+up)/n;l=(l*(n-1)+dn)/n;o[i]=100-100/(1+(l===0?1e9:g/l))}}return o};
+
+const TV={layout:{background:{color:'#131722'},textColor:'#d1d4dc',fontSize:12},
+ grid:{vertLines:{color:'#1e222d'},horzLines:{color:'#1e222d'}},crosshair:{mode:0},
+ rightPriceScale:{borderColor:'#2a2e39'},timeScale:{borderColor:'#2a2e39',rightOffset:8,barSpacing:9},
+ handleScroll:{pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},
+ handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true}};
+
+function renderChart(){
+ const a=state.data,t=state.time;
+ const cd=a.candles.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+ // نقاط بيضاء للتواريخ المستقبلية المتوقعة حتى تظهر على المحور
+ if(state.tgl.time&&t&&t.projections){const last=new Set(cd.map(c=>c.time));
+  t.projections.forEach(p=>{if(!last.has(p.expected_date))cd.push({time:p.expected_date})});
+  cd.sort((x,y)=>x.time<y.time?-1:1);}
+ $('chart').innerHTML='';$('rsichart').innerHTML='';
+ chart=LightweightCharts.createChart($('chart'),TV);
+ const cs=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+ cs.setData(cd);
+ const closes=a.candles.map(c=>c.close),times=a.candles.map(c=>c.time);
+ const line=(vals,color,w=1)=>({vals:vals.map((v,i)=>v==null?null:{time:times[i],value:v}).filter(Boolean),color,w});
+ if(state.tgl.sma20){const s=chart.addLineSeries({color:'#f0b90b',lineWidth:1,priceLineVisible:false,lastValueVisible:false});s.setData(line(sma(closes,20)).vals)}
+ if(state.tgl.sma50){const s=chart.addLineSeries({color:'#ab47bc',lineWidth:1,priceLineVisible:false,lastValueVisible:false});s.setData(line(sma(closes,50)).vals)}
+ if(state.tgl.ema20){const s=chart.addLineSeries({color:'#29b6f6',lineWidth:1,priceLineVisible:false,lastValueVisible:false});s.setData(line(ema(closes,20)).vals)}
+ if(state.tgl.vol){const v=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'',scaleMargins:{top:0.82,bottom:0}});
+  v.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0}});
+  v.setData(a.candles.map(c=>({time:c.time,value:c.value||0,color:c.close>=c.open?'rgba(38,166,154,.45)':'rgba(239,83,80,.45)'})))}
+ if(state.tgl.tgt){const c=a.recommendation;
+  [['entry','#58a6ff','دخول'],['stop_loss','#ef5350','وقف'],['target1','#26a69a','هدف 1'],['target2','#26a69a','هدف 2']].forEach(([k,col,ttl])=>{
+  if(c[k])cs.createPriceLine({price:c[k],color:col,lineWidth:1,lineStyle:2,axisLabelVisible:true,title:ttl})})}
+ // علامات القمم والقيعان والفواصل الزمنية
+ if(state.tgl.time&&t&&!t.error){const mk=[];
+  (t.intervals||[]).forEach(x=>{const up=x.direction==='up';
+   mk.push({time:x.to,position:up?'aboveBar':'belowBar',color:up?'#ef5350':'#26a69a',shape:up?'arrowDown':'arrowUp',text:x.sign})});
+  (t.projections||[]).forEach(p=>{mk.push({time:p.expected_date,position:p.sign==='إيجابي'?'aboveBar':'belowBar',
+   color:'#f0b90b',shape:'circle',text:p.expected_pivot.replace(' متوقع','')+'؟'})});
+  mk.sort((x,y)=>x.time<y.time?-1:1);cs.setMarkers(mk)}
+ chart.subscribeCrosshairMove(p=>{if(!p||!p.time){$('ohlc').textContent='';return}
+  const d=p.seriesData.get(cs);if(d)$('ohlc').textContent=`O ${f(d.open)}  H ${f(d.high)}  L ${f(d.low)}  C ${f(d.close)}   ${p.time}`;});
+ $('rsichart').style.display=state.tgl.rsi?'block':'none';
+ if(state.tgl.rsi){rsiChart=LightweightCharts.createChart($('rsichart'),{...TV,timeScale:{...TV.timeScale,visible:false}});
+  const rs=rsiChart.addLineSeries({color:'#b39ddb',lineWidth:1,priceLineVisible:false});
+  rs.setData(line(rsi14(closes)).vals);
+  rs.createPriceLine({price:70,color:'#787b86',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''});
+  rs.createPriceLine({price:30,color:'#787b86',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''});
+  let lock=false;
+  chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lock||!r)return;lock=true;rsiChart.timeScale().setVisibleLogicalRange(r);lock=false});
+  rsiChart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lock||!r)return;lock=true;chart.timeScale().setVisibleLogicalRange(r);lock=false});}
+ chart.timeScale().fitContent();
+}
+
+async function go(s){s=(s||$('sym').value).trim().toUpperCase();if(!s)return;state.sym=s;
+ document.querySelectorAll('.wl').forEach(e=>e.classList.toggle('cur',e.dataset.s===s));
  $('title').textContent='جاري التحليل...';$('res').hidden=false;
  const r=await fetch('/api/analyze/'+s);if(!r.ok){$('title').textContent='لا توجد بيانات لـ '+s;return}
- const a=await r.json(),c=a.recommendation;
+ const a=await r.json(),c=a.recommendation;state.data=a;state.time=null;
  $('title').innerHTML=`${a.name} (${a.symbol}) <span class="${c.direction}">${c.rec_emoji||''} ${c.rec_type}</span>`;
  $('grid').innerHTML=[['السعر',a.indicators.price],['دخول',c.entry],['وقف',c.stop_loss],['هدف 1',c.target1],['هدف 2',c.target2],['RR',c.rr1],['نقاط',c.score]]
   .map(([k,v])=>`<div><div class="k">${k}</div><div class="v">${f(v)}</div></div>`).join('');
  $('reasons').innerHTML=(c.reasons||[]).map(x=>`<li>${x}</li>`).join('');
- $('chart').innerHTML='';chart=LightweightCharts.createChart($('chart'),{layout:{background:{color:'#161b22'},textColor:'#ccc'},grid:{vertLines:{color:'#222'},horzLines:{color:'#222'}}});
- const cs=chart.addCandlestickSeries();cs.setData(a.candles.map(({time,open,high,low,close})=>({time,open,high,low,close})));
- [['entry','#58a6ff'],['stop_loss','#f85149'],['target1','#3fb950']].forEach(([k,col])=>c[k]&&cs.createPriceLine({price:c[k],color:col,lineWidth:1,title:k}));
- chart.timeScale().fitContent();
+ renderChart();
  $('timebox').innerHTML='جاري التحليل الزمني...';
- fetch('/api/time/'+s).then(r=>r.json()).then(renderTime).catch(()=>$('timebox').textContent='تعذر تحميل التحليل الزمني');
+ fetch('/api/time/'+s).then(r=>r.json()).then(j=>{state.time=j;renderTime(j);if(state.data===a)renderChart();}).catch(()=>$('timebox').textContent='تعذر تحميل التحليل الزمني');
  $('ai').textContent='جاري التحليل بالـ AI...';
  fetch('/api/ai/'+s).then(r=>r.json()).then(j=>$('ai').textContent=j.text).catch(()=>$('ai').textContent='تعذر تحميل تحليل الـ AI');}
+
 const sgn=x=>`<span class="${x==='إيجابي'?'long':'short'}">${x==='إيجابي'?'🟢':'🔴'} ${x}</span>`;
 function renderTime(t){if(t.error){$('timebox').textContent=t.error;return}
  const s=t.stats,cl=t.current_leg;
@@ -64,7 +161,10 @@ function renderTime(t){if(t.error){$('timebox').textContent=t.error;return}
   +t.projections.map(p=>`<tr><td>${p.expected_date}${p.approximate?' ~':''}${p.due?' (حان موعده تقريباً)':''}</td><td>${p.expected_pivot}</td><td>${p.in_sessions} جلسة</td><td>${sgn(p.sign)}</td></tr>`).join('')+'</table>'}
  if(t.fib_marks&&t.fib_marks.length){h+=`<p class="disc">مواعيد فيبوناتشي زمنية من آخر نقطة انعكاس (مناطق مراقبة لتغير الحركة): ${t.fib_marks.map(m=>m.date+' ('+m.sessions+' جلسة)').join(' - ')}</p>`}
  h+=`<p class="disc">${t.note}</p>`;$('timebox').innerHTML=h}
+
 async function scan(){$('scanbox').hidden=false;$('tbl').innerHTML='<tr><td>جاري المسح...</td></tr>';
  const r=await (await fetch('/api/scan?direction='+$('dir').value)).json();
- $('tbl').innerHTML='<tr><th>سهم</th><th>نقاط</th><th>دخول</th><th>وقف</th><th>هدف</th><th>RR</th></tr>'+r.map(x=>`<tr onclick="go('${x.symbol}')"><td>${x.symbol}</td><td>${x.score}</td><td>${f(x.entry)}</td><td>${f(x.stop_loss)}</td><td>${f(x.target1)}</td><td>${f(x.rr1)}</td></tr>`).join('')}
+ $('tbl').innerHTML='<tr><th>سهم</th><th>نقاط</th><th>دخول</th><th>وقف</th><th>هدف</th><th>RR</th></tr>'+r.map(x=>`<tr class="sel" onclick="go('${x.symbol}')"><td>${x.symbol}</td><td>${x.score}</td><td>${f(x.entry)}</td><td>${f(x.stop_loss)}</td><td>${f(x.target1)}</td><td>${f(x.rr1)}</td></tr>`).join('')}
+$('sym').addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+window.addEventListener('resize',()=>{if(chart)chart.applyOptions({width:$('chart').clientWidth})});
 </script></body></html>
