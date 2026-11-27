@@ -41,7 +41,7 @@ function lon(t,body,geo){const T=Tof(t),prec=1.3969713*T,[ex,ey]=planetXY(t,0);l
  else{const[px,py]=planetXY(t,body);if(geo){x=px-ex;y=py-ey}else{x=px;y=py}}
  const a=ang(x,y);return isMoon&&geo?a:(a+prec)%360}
 const BODIES=[['mer','عطارد',1,'#c0c0c0'],['ven','الزهرة',2,'#ff00ff'],['sun','الشمس',9,'#ffeb3b'],['moon','القمر',10,'#ffffff'],['mar','المريخ',3,'#f44336'],['jup','المشتري',4,'#ff9800'],['sat','زحل',5,'#00bcd4'],['ura','أورانوس',6,'#009688'],['nep','نبتون',7,'#2962ff'],['plu','بلوتو',8,'#9c27b0']];
-const defCfg={on:{mer:1,ven:1,sun:1,moon:0,mar:1,jup:1,sat:1,ura:0,nep:0,plu:0},geo:true,helio:false,unit:0,days:60,fut:true,panel:true,labels:true};
+const defCfg={on:{mer:1,ven:1,sun:1,moon:0,mar:1,jup:1,sat:1,ura:0,nep:0,plu:0},geo:true,helio:false,unit:0,days:60,fut:true,panel:true,labels:true,wrap:true};
 const cfg=Object.assign({},defCfg,LS('egx_gann',{}));cfg.on=Object.assign({},defCfg.on,cfg.on);
 const save=()=>SV('egx_gann',cfg);
 const akey=()=>'egx_gann_a_'+S.sym;
@@ -54,15 +54,17 @@ function lastBarT(){return S.bars.length?S.bars[S.bars.length-1].time:0}
 function build(){
  const t0=anchor.t,tl=lastBarT(),t1=tl+cfg.days*86400,first=S.bars.length?S.bars[0].time:t0;
  const lo=Math.min(first,t0),span=(t1-lo)/86400,step=span>500?86400:21600;
- const key=[S.sym,t0,anchor.p,tl,cfg.days,cfg.geo,cfg.helio,cfg.unit,JSON.stringify(cfg.on),step,first].join('|');
+ const key=[S.sym,t0,anchor.p,tl,cfg.days,cfg.geo,cfg.helio,cfg.unit,cfg.wrap,JSON.stringify(cfg.on),step,first].join('|');
  if(cache&&cache.key===key)return cache;
  const kmin=-Math.ceil((t0-lo)/step),kmax=Math.ceil((t1-t0)/step),u=unit(),tracks=[];
  for(const[id,nm,b,col]of BODIES){if(!cfg.on[id])continue;
   for(const geo of[true,false]){if(geo&&!cfg.geo)continue;if(!geo&&(!cfg.helio||b===9))continue;
-   const l0=lon(t0,b,geo),n=kmax-kmin+1,P=new Float64Array(n);let cum=0,prev=l0;
-   for(let k=1;k<=kmax;k++){const l=lon(t0+k*step,b,geo);let d=l-prev;d=((d+540)%360+360)%360-180;cum+=d;prev=l;P[k-kmin]=anchor.p+u*cum}
-   cum=0;prev=l0;P[-kmin]=anchor.p;
-   for(let k=-1;k>=kmin;k--){const l=lon(t0+k*step,b,geo);let d=l-prev;d=((d+540)%360+360)%360-180;cum+=d;prev=l;P[k-kmin]=anchor.p+u*cum}
+   const l0=lon(t0,b,geo),n=kmax-kmin+1,P=new Float64Array(n),dir=anchor.kind==='H'?-1:1;
+   if(cfg.wrap){for(let k=kmin;k<=kmax;k++){const l=lon(t0+k*step,b,geo);P[k-kmin]=anchor.p+dir*u*(((l-l0)%360+360)%360)}}
+   else{let cum=0,prev=l0;P[-kmin]=anchor.p;
+   for(let k=1;k<=kmax;k++){const l=lon(t0+k*step,b,geo);let d=l-prev;d=((d+540)%360+360)%360-180;cum+=d;prev=l;P[k-kmin]=anchor.p+dir*u*cum}
+   cum=0;prev=l0;
+   for(let k=-1;k>=kmin;k--){const l=lon(t0+k*step,b,geo);let d=l-prev;d=((d+540)%360+360)%360-180;cum+=d;prev=l;P[k-kmin]=anchor.p+dir*u*cum}}
    tracks.push({id,nm,col,geo,P,kmin,kmax,lonNow:lon(tl,b,geo)})}}
  cache={key,t0,step,u,tracks,tl};return cache}
 const gx=(c,t)=>X(t);
@@ -79,6 +81,7 @@ function drawGann(c){
   c.strokeStyle=tr.col;c.globalAlpha=tr.geo?1:.55;c.lineWidth=tr.geo?1.6:1.4;c.beginPath();let pen=false;
   const tl=G.tl;let futStart=false;
   for(let k=i0;k<=i1;k++){const t=G.t0+k*G.step,x=X(t),y=Y(tr.P[k-tr.kmin]);if(x==null||y==null||!isFinite(y)||Math.abs(y)>1e6){pen=false;continue}
+   if(cfg.wrap&&k>i0&&Math.abs(tr.P[k-tr.kmin]-tr.P[k-1-tr.kmin])>180*G.u){pen=false}
    if(!pen){c.moveTo(x,y);pen=true}else c.lineTo(x,y)}
   c.stroke();
   /* future part dashed overlay marker: thicker dots at end */
@@ -108,7 +111,7 @@ box.innerHTML=`<div class="hd"><span>🪐 Gann الكواكب</span><button clas
 <div><button class="gb" id="ghi">آخر قمة</button><button class="gb" id="glo">آخر قاع</button><button class="gb" id="gclr">مسح</button></div>
 <div class="disc" id="ginfo" style="margin:4px 0"></div>
 <div class="chips" id="gchips"></div>
-<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label></div>
+<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label> <label><input type="checkbox" id="gwrap"> لفّ 360° (مثل السكريبت)</label></div>
 <div style="margin:4px 0">وحدة السعر لكل درجة: <input type="number" id="gunit" step="any" min="0" placeholder="تلقائي"></div>
 <div style="margin:4px 0">أيام المستقبل: <input type="number" id="gdays" min="5" max="365"></div>
 <table id="gpanelTbl"></table></div>`;
@@ -116,12 +119,13 @@ $('chartwrap').appendChild(box);
 const ch=$('gchips');BODIES.forEach(([id,nm,b,col])=>{const l=document.createElement('label');l.innerHTML=`<input type="checkbox" data-b="${id}"><span style="color:${col}">${nm}</span>`;ch.appendChild(l)});
 function syncUI(){box.style.display=S.tgl.gann?'block':'none';
  ch.querySelectorAll('input').forEach(i=>i.checked=!!cfg.on[i.dataset.b]);
- $('ggeo').checked=cfg.geo;$('ghel').checked=cfg.helio;$('gfut').checked=cfg.fut;$('glab').checked=cfg.labels;$('gpan').checked=cfg.panel;$('gunit').value=cfg.unit||'';$('gdays').value=cfg.days;
+ $('ggeo').checked=cfg.geo;$('ghel').checked=cfg.helio;$('gfut').checked=cfg.fut;$('glab').checked=cfg.labels;$('gpan').checked=cfg.panel;$('gwrap').checked=cfg.wrap;$('gunit').value=cfg.unit||'';$('gdays').value=cfg.days;
  $('gpick').classList.toggle('on',picking);
  $('ginfo').textContent=picking?'اضغط على الشمعة (فوق/تحت منتصفها = قمة أو قاع)':anchor?`النقطة: ${anchor.kind==='H'?'قمة':'قاع'} ${anchor.p.toFixed(2)} بتاريخ ${fmtT(anchor.t,{day:'numeric',month:'short',year:'numeric'})} | 1° = ${(unit()).toPrecision(3)}`:'حدّد نقطة البداية (قمة أو قاع) علشان الخطوط تترسم منها'}
 ch.onchange=e=>{cfg.on[e.target.dataset.b]=e.target.checked?1:0;save();cache=null;dirty=true};
 $('ggeo').onchange=e=>{cfg.geo=e.target.checked;save();dirty=true};$('ghel').onchange=e=>{cfg.helio=e.target.checked;save();dirty=true};
 $('gfut').onchange=e=>{cfg.fut=e.target.checked;save();dirty=true};$('glab').onchange=e=>{cfg.labels=e.target.checked;save();dirty=true};
+$('gwrap').onchange=e=>{cfg.wrap=e.target.checked;save();cache=null;dirty=true};
 $('gpan').onchange=e=>{cfg.panel=e.target.checked;save();dirty=true};
 $('gunit').onchange=e=>{cfg.unit=Math.max(0,+e.target.value||0);save();syncUI();dirty=true};
 $('gdays').onchange=e=>{cfg.days=Math.min(365,Math.max(5,+e.target.value||60));save();dirty=true};
