@@ -18,8 +18,15 @@ def _msg(name, params):
     return f"~m~{len(s)}~m~{s}"
 
 
+INDEX_ALIAS = {"EGX70": "EGX70EWI", "EGX100": "EGX100EWI"}
+INDICES = [{"symbol": "EGX30", "name": "مؤشر EGX30"},
+           {"symbol": "EGX70", "name": "مؤشر EGX70 متساوي الأوزان"},
+           {"symbol": "EGX100", "name": "مؤشر EGX100 متساوي الأوزان"}]
+
+
 def tv_symbol(symbol: str) -> str:
     s = symbol.upper().replace(".CA", "")
+    s = INDEX_ALIAS.get(s, s)
     return s if ":" in s else f"EGX:{s}"
 
 
@@ -172,7 +179,9 @@ def fetch_tv_quotes_ws(symbols: list) -> dict:
                     continue
                 d = j["p"][1]
                 v = d.get("v", {})
-                o = out.setdefault(d["n"].split(":")[1], {})
+                nm = d["n"].split(":")[1]
+                nm = {v: k for k, v in INDEX_ALIAS.items()}.get(nm, nm)
+                o = out.setdefault(nm, {})
                 if "lp" in v: o["c"] = v["lp"]
                 if "chp" in v: o["ch"] = v["chp"]
         return out

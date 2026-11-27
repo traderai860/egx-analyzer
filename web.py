@@ -63,8 +63,11 @@ def stocks():
     """قائمة كل أسهم البورصة المصرية من TradingView (مع الأسماء العربية المعروفة)،
     وترجع للقطة المحفوظة ثم للقائمة الثابتة لو الماسح تعذر."""
     ts, cached = _stocks_cache
-    if cached and time.time() - ts < 3600:
-        return cached
+    res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
+    return tv_data.INDICES + [s for s in res if s["symbol"] not in {i["symbol"] for i in tv_data.INDICES}]
+
+
+def _stocks_build():
     ar = {k.replace(".CA", ""): v for k, v in bot.EGYPTIAN_STOCKS.items()}
     out = []
     try:
