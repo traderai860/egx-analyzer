@@ -41,8 +41,8 @@ function lon(t,body,geo){const T=Tof(t),prec=1.3969713*T,[ex,ey]=planetXY(t,0);l
  else{const[px,py]=planetXY(t,body);if(geo){x=px-ex;y=py-ey}else{x=px;y=py}}
  const a=ang(x,y);return isMoon&&geo?a:(a+prec)%360}
 const BODIES=[['mer','عطارد',1,'#c0c0c0'],['ven','الزهرة',2,'#ff00ff'],['sun','الشمس',9,'#ffeb3b'],['moon','القمر',10,'#ffffff'],['mar','المريخ',3,'#f44336'],['jup','المشتري',4,'#ff9800'],['sat','زحل',5,'#00bcd4'],['ura','أورانوس',6,'#009688'],['nep','نبتون',7,'#2962ff'],['plu','بلوتو',8,'#9c27b0']];
-const defCfg={on:{mer:1,ven:1,sun:1,moon:0,mar:1,jup:1,sat:1,ura:0,nep:0,plu:0},geo:true,helio:false,unit:0,days:60,fut:true,panel:true,labels:true,wrap:true};
-const cfg=Object.assign({},defCfg,LS('egx_gann',{}));cfg.on=Object.assign({},defCfg.on,cfg.on);
+const defCfg={on:{mer:1,ven:1,sun:1,moon:0,mar:1,jup:1,sat:1,ura:0,nep:0,plu:0},geo:true,helio:false,unit:0,days:60,fut:true,panel:true,labels:true,wrap:false};
+const cfg=Object.assign({},defCfg,LS('egx_gann',{}));cfg.wrap=false;cfg.on=Object.assign({},defCfg.on,cfg.on);
 const save=()=>SV('egx_gann',cfg);
 const akey=()=>'egx_gann_a_'+S.sym;
 let anchor=null,picking=false,cache=null;
@@ -53,7 +53,7 @@ function loadAnchor(){anchor=LS(akey(),null);cache=null}
 function lastBarT(){return S.bars.length?S.bars[S.bars.length-1].time:0}
 function build(){
  const t0=anchor.t,tl=lastBarT(),t1=tl+cfg.days*86400,first=S.bars.length?S.bars[0].time:t0;
- const lo=Math.min(first,t0),span=(t1-lo)/86400,step=span>500?86400:21600;
+ const lo=Math.min(first,t0),span=(t1-lo)/86400,step=span>1500?86400:span>60?21600:3600;
  const key=[S.sym,t0,anchor.p,tl,cfg.days,cfg.geo,cfg.helio,cfg.unit,cfg.wrap,JSON.stringify(cfg.on),step,first].join('|');
  if(cache&&cache.key===key)return cache;
  const kmin=-Math.ceil((t0-lo)/step),kmax=Math.ceil((t1-t0)/step),u=unit(),tracks=[];
@@ -82,9 +82,11 @@ function drawGann(c){
   const i0=Math.max(tr.kmin,Math.floor((ta-G.t0)/G.step)-1),i1=Math.min(tr.kmax,Math.ceil((tb-G.t0)/G.step)+1);
   c.strokeStyle=tr.col;c.globalAlpha=tr.geo?1:.55;c.lineWidth=tr.geo?1.6:1.4;c.beginPath();let pen=false;
   const tl=G.tl;let futStart=false;
-  for(let k=i0;k<=i1;k++){const t=G.t0+k*G.step,x=gX(t),y=Y(tr.P[k-tr.kmin]);if(x==null||y==null||!isFinite(y)||Math.abs(y)>1e6){pen=false;continue}
-   if(cfg.wrap&&k>i0&&Math.abs(tr.P[k-tr.kmin]-tr.P[k-1-tr.kmin])>180*G.u){pen=false}
-   if(!pen){c.moveTo(x,y);pen=true}else c.lineTo(x,y)}
+  let px=null,py=null;
+  for(let k=i0;k<=i1;k++){const t=G.t0+k*G.step,x=gX(t),y=Y(tr.P[k-tr.kmin]);if(x==null||y==null||!isFinite(y)||Math.abs(y)>1e6){pen=false;px=null;continue}
+   if(cfg.wrap&&k>i0&&Math.abs(tr.P[k-tr.kmin]-tr.P[k-1-tr.kmin])>180*G.u){pen=false;px=null}
+   if(!pen){c.moveTo(x,y);pen=true;px=x;py=y}else{const mx=(px+x)/2,my=(py+y)/2;c.quadraticCurveTo(px,py,mx,my);px=x;py=y}}
+  if(pen&&px!=null)c.lineTo(px,py);
   c.stroke();
   /* future part dashed overlay marker: thicker dots at end */
   if(cfg.labels&&cfg.fut){const k=Math.min(tr.kmax,Math.round((G.tl+cfg.days*86400-G.t0)/G.step));const x=gX(G.t0+k*G.step),y=Y(tr.P[k-tr.kmin]);
@@ -113,7 +115,7 @@ box.innerHTML=`<div class="hd"><span>🪐 Gann الكواكب</span><button clas
 <div><button class="gb" id="ghi">آخر قمة</button><button class="gb" id="glo">آخر قاع</button><button class="gb" id="gclr">مسح</button></div>
 <div class="disc" id="ginfo" style="margin:4px 0"></div>
 <div class="chips" id="gchips"></div>
-<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label> <label><input type="checkbox" id="gwrap"> لفّ ±180° حول النقطة</label></div>
+<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label> <label><input type="checkbox" id="gwrap"> لفّ ±180° (خطوط متقطعة)</label></div>
 <div style="margin:4px 0">وحدة السعر لكل درجة: <input type="number" id="gunit" step="any" min="0" placeholder="تلقائي"></div>
 <div style="margin:4px 0">أيام المستقبل: <input type="number" id="gdays" min="5" max="365"></div>
 <table id="gpanelTbl"></table></div>`;
