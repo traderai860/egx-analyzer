@@ -1,0 +1,97 @@
+/* Pump / Dump: port of the bot's /pump command + the indicators it uses (Bollinger, MACD, RVOL, Wyckoff range, 20d breakout levels) */
+(function(){
+const css=document.createElement('style');css.textContent=`#p-pm{padding:0 0 20px}#p-pm .pb{display:flex;gap:6px;flex-wrap:wrap;padding:8px}
+#p-pm .pb button{background:#2a2e39;padding:6px 10px}#p-pm .pb button.hot{background:#c62828;color:#fff}
+#p-pm .rep{padding:8px 12px;line-height:1.8;font-size:13px}.badge{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:700}
+.badge.bu{background:#1b5e20}.badge.be{background:#7f1d1d}.badge.ne{background:#37474f}
+#p-pm ul{padding-right:18px;margin:4px 0}#p-pm .sc{border-top:1px solid var(--line);padding:6px 12px;cursor:pointer;direction:rtl}
+#p-pm .sc:hover{background:var(--hov)}#macdwrap{height:22%;min-height:110px;border-top:1px solid var(--line);position:relative;display:none}
+#macd{position:absolute;inset:0}#macdlbl{position:absolute;left:8px;top:2px;z-index:3;color:#90caf9;font-size:12px}`;document.head.appendChild(css);
+/* ---- toggles in the indicators menu ---- */
+const ind=document.getElementById('ind');
+[['bb','Bollinger Bands (20,2)'],['macd','MACD (12,26,9)'],['rvol','RVOL (تلوين الحجم)'],['wyk','نطاق Wyckoff + قمة/قاع 20 يوم']].forEach(([k,t])=>{
+ const l=document.createElement('label');l.innerHTML=`<input type="checkbox" data-i="${k}"> ${t}`;ind.appendChild(l);
+ const i=l.querySelector('input');i.checked=!!S.tgl[k];i.onchange=()=>{S.tgl[k]=i.checked;SV('egx_tgl',S.tgl);setLines();dirty=true}});
+/* ---- MACD pane ---- */
+const mw=document.createElement('div');mw.id='macdwrap';mw.innerHTML='<div id="macdlbl">MACD 12,26,9</div><div id="macd"></div>';
+document.getElementById('mid').appendChild(mw);
+const mc=LightweightCharts.createChart(document.getElementById('macd'),{layout:{background:{color:'#131722'},textColor:'#b2b5be',fontSize:11},
+ grid:{vertLines:{color:'#1c2030'},horzLines:{color:'#1c2030'}},rightPriceScale:{borderColor:'#2a2e39'},timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
+const mh=mc.addHistogramSeries({priceLineVisible:false,lastValueVisible:false}),ml=mc.addLineSeries({color:'#2962ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false}),ms=mc.addLineSeries({color:'#ff9800',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+let lk=false;
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk||!r||mw.style.display==='none')return;lk=true;try{mc.timeScale().setVisibleLogicalRange(r)}catch(e){}lk=false});
+mc.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk||!r)return;lk=true;try{chart.timeScale().setVisibleLogicalRange(r)}catch(e){}lk=false});
+const fitM=()=>{if(mw.style.display!=='none')mc.resize(mw.clientWidth,mw.clientHeight)};
+new ResizeObserver(fitM).observe(document.getElementById('mid'));
+/* ---- chart indicators ---- */
+const sdev=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let m=0;for(let j=i-n+1;j<=i;j++)m+=a[j];m/=n;let v=0;for(let j=i-n+1;j<=i;j++)v+=(a[j]-m)**2;return Math.sqrt(v/(n-1))});
+const emaF=(a,n)=>{const k=2/(n+1);let e=null;return a.map(v=>{e=e==null?v:v*k+e*(1-k);return e})};
+let bbS={},pl=[];
+const baseSet=setLines;
+setLines=function(){baseSet();
+ const c=S.bars.map(b=>b.close),n=c.length;
+ /* Bollinger */
+ if(S.tgl.bb&&n>20){const m=sma(c,20),s=sdev(c,20);
+  const defs={mid:['#ff9800',m.map(x=>x)],up:['#2196f3',m.map((x,i)=>x==null?null:x+2*s[i])],low:['#2196f3',m.map((x,i)=>x==null?null:x-2*s[i])]};
+  for(const k in defs){if(!bbS[k])bbS[k]=chart.addLineSeries({color:defs[k][0],lineWidth:1,lineStyle:k==='mid'?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});bbS[k].setData(toLine(defs[k][1]))}}
+ else{for(const k in bbS){chart.removeSeries(bbS[k]);delete bbS[k]}}
+ /* MACD */
+ if(S.tgl.macd&&n>26){const e12=emaF(c,12),e26=emaF(c,26),mac=e12.map((v,i)=>v-e26[i]),sig=emaF(mac,9),h=mac.map((v,i)=>v-sig[i]);
+  mw.style.display='block';fit();fitM();
+  const L=(a,from)=>a.map((v,i)=>i<from?null:{time:S.T[i],value:v}).filter(Boolean);
+  mh.setData(h.map((v,i)=>i<26?null:{time:S.T[i],value:v,color:v>=0?(v>=h[i-1]?'#26a69a':'#80cbc4'):(v<=h[i-1]?'#ef5350':'#ef9a9a')}).filter(Boolean));
+  ml.setData(L(mac,26));ms.setData(L(sig,34));
+  try{const r=chart.timeScale().getVisibleLogicalRange();if(r)mc.timeScale().setVisibleLogicalRange(r)}catch(e){}}
+ else if(mw.style.display!=='none'){mw.style.display='none';fit()}
+ /* RVOL coloring of volume */
+ if(S.tgl.rvol&&extra.vol&&n>20){const v=S.bars.map(b=>b.value||0);
+  extra.vol.setData(S.bars.map((b,i)=>{const a=i>=20?v.slice(i-20,i).reduce((x,y)=>x+y,0)/20:0,r=a>0?v[i]/a:0;
+   const up=b.close>=b.open;return{time:b.time,value:v[i],color:r>=1.5?'#ffeb3b':r>=1.2?(up?'#9ccc65':'#ff8a65'):(up?'rgba(38,166,154,.45)':'rgba(239,83,80,.45)')}}))}
+ /* Wyckoff range + 20d levels */
+ pl.forEach(l=>cs.removePriceLine(l));pl=[];
+ if(S.tgl.wyk&&n>46){const ref=S.bars.slice(-45,-5),rh=Math.max(...ref.map(b=>b.high)),rl=Math.min(...ref.map(b=>b.low));
+  const lb=S.bars.slice(-21,-1),h20=Math.max(...lb.map(b=>b.high)),l20=Math.min(...lb.map(b=>b.low));
+  [[rh,'#ab47bc','Wyckoff علوي',0],[rl,'#ab47bc','Wyckoff سفلي',0],[h20,'#ffd54f','قمة 20',2],[l20,'#ffd54f','قاع 20',2]].forEach(([p,col,t,st])=>pl.push(cs.createPriceLine({price:p,color:col,lineWidth:1,lineStyle:st,axisLabelVisible:true,title:t})))}
+ dirty=true};
+/* ---- Pump tab ---- */
+const tabs=document.getElementById('tabs'),tb=document.createElement('button');tb.dataset.p='pm';tb.textContent='🔥 Pump';tabs.appendChild(tb);
+const pane=document.createElement('div');pane.className='pane';pane.id='p-pm';
+pane.innerHTML=`<div class="pb"><button class="hot" id="pmscan">🔍 Scan: أسهم البامب المتوقع</button><button id="pmgo">🔥 تحليل السهم الحالي</button><button id="pmai">🤖 تحليل AI</button><button id="pmind">📊 فعّل مؤشرات الـ Pump</button></div><div class="rep" id="pmrep">اضغط "تحليل السهم الحالي".</div><div id="pmscanbox"></div>`;
+document.getElementById('right').appendChild(pane);
+const showTab=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===tb));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p===pane));document.getElementById('right').classList.add('show')};
+tb.onclick=()=>{showTab();if(!lastSym||lastSym!==S.sym)run()};
+const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const md=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
+const f2=x=>x==null?'-':(+x).toFixed(2);
+let lastSym=null;
+function enableInds(){['bb','macd','rvol','wyk','vol'].forEach(k=>S.tgl[k]=true);SV('egx_tgl',S.tgl);ind.querySelectorAll('input').forEach(i=>i.checked=!!S.tgl[i.dataset.i]);setLines()}
+async function run(){const sym=S.sym;lastSym=sym;const rep=document.getElementById('pmrep');rep.textContent='جاري التحليل...';
+ try{const r=await fetch('/api/pump/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);if(sym!==S.sym)return;
+  const s=j.setup,t=j.trade,bear=s.direction==='bearish',bull=s.direction==='bullish';
+  const badge=bear?(s.core_dump?'✅ Dump مؤكد (بيع/شورت)':'❌ لا يستوفي شروط الـ Dump'):(s.core_pump?'✅ Pump مؤكد (شراء)':'❌ لا يستوفي شروط الـ Pump');
+  let h=`<h3 style="margin:0 0 4px">${esc(j.name)} <small>(${esc(j.symbol)})</small></h3>
+  <span class="badge ${bull?'bu':bear?'be':'ne'}">${esc(s.signal)}</span> <span class="badge ${s.core_pump?'bu':s.core_dump?'be':'ne'}">${badge}</span><br>
+  السعر <b>${f2(s.price)}</b> <span class="${s.price_change>=0?'up':'dn'}">${s.price_change>=0?'+':''}${f2(s.price_change)}%</span> | نقاط <b>${s.score}</b> | RSI <b>${s.rsi}</b> | RVOL <b>${s.rvol}×</b><br>`;
+  if(s.wyckoff_phase)h+=`🧭 Wyckoff: ${esc(s.wyckoff_phase)}<br>`;
+  if(t&&(t.direction==='long'||t.direction==='short'))h+=`${t.direction==='long'?'📥 دخول شراء':'📥 دخول شورت'} <b>${f2(t.entry)}</b> | 🎯 هدف <b>${f2(t.target1)}</b> (${t.direction==='long'?'+':'-'}${f2(t.t1_pct)}%) | 🛑 وقف <b>${f2(t.stop_loss)}</b> | RR 1:${f2(t.rr1)}<br>`;
+  h+=`<b>الأسباب:</b><ul>${(s.reasons||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><div class="disc">كشف تقريبي بالسعر والحجم. للمعلومات فقط وليس نصيحة مالية. بيانات متأخرة ~15 دقيقة.</div><div id="pmaibox"></div>`;
+  rep.innerHTML=h;enableInds()}
+ catch(e){rep.textContent='⚠️ '+e.message}}
+document.getElementById('pmgo').onclick=run;document.getElementById('pmind').onclick=()=>{enableInds()};
+document.getElementById('pmai').onclick=async()=>{const sym=S.sym;let box=document.getElementById('pmaibox');if(!box){await run();box=document.getElementById('pmaibox')}
+ box.innerHTML='<div class="disc">🤖 جاري تحليل AI (ممكن ياخد دقيقة)...</div>';
+ try{const r=await fetch('/api/pump-ai/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);box.innerHTML=`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px">${md(j.text)}<div class="disc">النموذج: ${esc(j.model)}</div></div>`}catch(e){box.textContent='⚠️ '+e.message}};
+let poll=null;
+async function scan(refresh){const box=document.getElementById('pmscanbox');showTab();
+ try{const r=await fetch('/api/pump-scan'+(refresh?'?refresh=1':''));const j=await r.json();
+  const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${esc(x.symbol)}</b> ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)</div>`;
+  if(j.state==='running'){box.innerHTML=`<div class="rep">🔍 جاري المسح... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب | 🔻 ${j.bear.length} دامب</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0),4000);return}
+  box.innerHTML=`<div class="rep"><b>مرشحات Pump/Dump (يومي، نقاط ≥ 10 أو ≤ -10)</b><br>🟢 شراء: ${j.bull.length} | 🔻 بيع/شورت: ${j.bear.length}</div>`+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')}
+ catch(e){box.textContent='⚠️ '+e.message}}
+document.getElementById('pmscan').onclick=()=>scan(1);
+/* toolbar button */
+const btn=document.createElement('button');btn.className='tbtn';btn.id='pumpbtn';btn.textContent='🔥 Pump';btn.onclick=()=>{showTab();run()};
+document.getElementById('indbtn').after(btn);
+setInterval(()=>{if(pane.classList.contains('on')&&lastSym&&lastSym!==S.sym)run()},1000);
+setLines();
+})();

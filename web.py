@@ -253,6 +253,128 @@ async def models():
     return {"chat_order": CHAT_MODELS, "available": await asyncio.to_thread(go)}
 
 
+# ---------- Pump / Dump (نفس منطق أمر /pump في البوت) ----------
+import threading, concurrent.futures as _cf
+import pandas as _pd
+
+
+def _pump_series(df, n=140):
+    c, v = df["Close"], df["Volume"]
+    sma = c.rolling(20).mean(); sd = c.rolling(20).std()
+    e12 = c.ewm(span=12, adjust=False).mean(); e26 = c.ewm(span=26, adjust=False).mean()
+    macd = e12 - e26; sig = macd.ewm(span=9, adjust=False).mean()
+    rv = v / v.rolling(20).mean()
+    def pack(x):
+        return [[d.strftime("%Y-%m-%d"), (None if _pd.isna(val) else round(float(val), 4))] for d, val in x.tail(n).items()]
+    return {"bb_mid": pack(sma), "bb_up": pack(sma + 2 * sd), "bb_low": pack(sma - 2 * sd),
+            "macd": pack(macd), "macd_signal": pack(sig), "macd_hist": pack(macd - sig), "rvol": pack(rv)}
+
+
+def _pump_one(sym):
+    sym = sym.upper().replace(".CA", "") + ".CA"
+    df = bot.fetch_pump_data(sym)
+    if df is None:
+        raise HTTPException(404, f"لا توجد بيانات كافية لـ {sym}")
+    bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    setup = bot.detect_strong_setup(df, sym)
+    if setup is None:
+        raise HTTPException(404, "بيانات غير كافية (أقل من 30 شمعة)")
+    ind = bot.calculate_indicators(df); kl = bot.find_key_levels(df)
+    trade = bot.generate_recommendation(df, ind, kl, symbol=sym)
+    ref = df.iloc[-45:-5]
+    lb = min(21, len(df) - 1)
+    levels = {"wyckoff_range_high": float(ref["High"].max()), "wyckoff_range_low": float(ref["Low"].min()),
+              "high20": float(df["High"].iloc[-lb:-1].max()), "low20": float(df["Low"].iloc[-lb:-1].min())}
+    return _clean({"symbol": sym.replace(".CA", ""), "name": bot.EGYPTIAN_STOCKS.get(sym, sym),
+                   "setup": setup, "trade": trade, "levels": levels, "series": _pump_series(df)})
+
+
+@app.get("/api/pump/{symbol}")
+async def pump(symbol: str):
+    return await asyncio.to_thread(_pump_one, symbol)
+
+
+def _gem(system, user, max_tokens=8192):
+    key = bot.GEMINI_API_KEY
+    body = {"contents": [{"role": "user", "parts": [{"text": user}]}], "systemInstruction": {"parts": [{"text": system}]},
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens}}
+    tried = []
+    for model in CHAT_MODELS:
+        try:
+            r = _rq.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json=body, timeout=110, headers={"x-goog-api-key": key})
+        except Exception as e:
+            tried.append(f"{model}: {type(e).__name__}"); continue
+        if r.status_code == 200:
+            parts = (r.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            t = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+            if t:
+                return t, model
+        tried.append(f"{model}: {r.status_code}")
+    raise HTTPException(502, "فشل كل النماذج: " + " | ".join(tried))
+
+
+def _pump_ai(sym):
+    sym = sym.upper().replace(".CA", "") + ".CA"
+    df = bot.fetch_pump_data(sym)
+    if df is None:
+        raise HTTPException(404, "لا توجد بيانات")
+    bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    setup = bot.detect_strong_setup(df, sym)
+    trade = bot.generate_recommendation(df, bot.calculate_indicators(df), bot.find_key_levels(df), symbol=sym)
+    prompt = bot._build_pump_ai_prompt(sym.replace(".CA", ""), df["Close"].tolist()[-30:], df["High"].tolist()[-30:], df["Low"].tolist()[-30:],
+                                       df["Volume"].tolist()[-30:], "يومي", liquidity_tier=bot.get_stock_tier(sym),
+                                       avg_liquidity=bot._avg_liquidity(df, lookback=25), direction=setup.get("direction", "neutral"), trade=trade)
+    text, model = _gem(bot.PUMP_AI_SYSTEM, prompt)
+    return {"text": text, "model": model}
+
+
+@app.get("/api/pump-ai/{symbol}")
+async def pump_ai(symbol: str):
+    return await asyncio.to_thread(_pump_ai, symbol)
+
+
+_pscan = {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": []}
+
+
+def _pump_scan_job():
+    syms = list(bot.EGYPTIAN_STOCKS.items())
+    _pscan.update(state="running", done=0, total=len(syms), bull=[], bear=[])
+    bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+
+    def one(item):
+        sym, name = item
+        try:
+            df = bot.fetch_pump_data(sym)
+            if df is None or len(df) < 30:
+                return
+            st = bot.detect_strong_setup(df, sym)
+            if not st or st["signal"] == "ERROR":
+                return
+            e = _clean({"symbol": sym.replace(".CA", ""), "name": name, "price": st["price"], "change": st.get("price_change", 0),
+                        "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
+                        "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
+            if st["score"] >= 10: _pscan["bull"].append(e)
+            elif st["score"] <= -10: _pscan["bear"].append(e)
+        except Exception:
+            pass
+        finally:
+            _pscan["done"] += 1
+    with _cf.ThreadPoolExecutor(4) as ex:
+        list(ex.map(one, syms))
+    _pscan["bull"].sort(key=lambda x: -x["score"]); _pscan["bear"].sort(key=lambda x: x["score"])
+    _pscan.update(state="done", t=time.time())
+
+
+@app.get("/api/pump-scan")
+async def pump_scan_api(refresh: int = 0):
+    fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
+    if _pscan["state"] != "running" and (refresh or not fresh):
+        threading.Thread(target=_pump_scan_job, daemon=True).start()
+        await asyncio.sleep(0.2)
+    return {k: _pscan[k] for k in ("state", "done", "total", "bull", "bear")}
+
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
