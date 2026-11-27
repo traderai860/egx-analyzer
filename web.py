@@ -200,10 +200,50 @@ CHAT_SYSTEM = (
     "ووضح إن تحويل الدرجات لسعر في Gann أسلوب تجريبي مش دليل علمي. التحليل للمعلومات فقط وليس نصيحة مالية، قولها في سطر واحد في الآخر.")
 
 
+
+# ---------- نماذج مجانية احتياطية (OpenAI-compatible) بدون كارت ----------
+def _free_providers():
+    L = []
+    if os.environ.get("GROQ_API_KEY"):
+        for m in ("llama-3.3-70b-versatile", "qwen/qwen3-32b", "deepseek-r1-distill-llama-70b"):
+            L.append(("Groq/" + m, "https://api.groq.com/openai/v1/chat/completions", os.environ["GROQ_API_KEY"], m))
+    if os.environ.get("OPENROUTER_API_KEY"):
+        for m in ("deepseek/deepseek-chat-v3.1:free", "qwen/qwen3-235b-a22b:free", "meta-llama/llama-3.3-70b-instruct:free"):
+            L.append(("OpenRouter/" + m, "https://openrouter.ai/api/v1/chat/completions", os.environ["OPENROUTER_API_KEY"], m))
+    L += [("LLM7/gpt-oss-20b", "https://api.llm7.io/v1/chat/completions", "unused", "gpt-oss:20b"),
+          ("LLM7/codestral", "https://api.llm7.io/v1/chat/completions", "unused", "codestral-latest"),
+          ("Pollinations/gpt-oss", "https://text.pollinations.ai/openai", "", "openai"),
+          ("ch.at", "https://ch.at/v1/chat/completions", "", "gpt-4o")]
+    return L
+
+
+def _free_call(system, msgs, tried, max_tokens=4096, only=None):
+    import re as _re
+    for name, url, key, model in _free_providers():
+        if only and only != name:
+            continue
+        try:
+            hdr = {"Authorization": "Bearer " + key} if key else {}
+            r = _rq.post(url, headers=hdr, timeout=90, json={
+                "model": model, "max_tokens": max_tokens, "temperature": 0.4,
+                "messages": [{"role": "system", "content": system}] + msgs})
+        except Exception as e:
+            tried.append(f"{name}: {type(e).__name__}"); continue
+        if r.status_code == 200:
+            try:
+                t = (r.json()["choices"][0]["message"].get("content") or "")
+            except Exception:
+                t = ""
+            t = _re.sub(r"<think>.*?</think>", "", t, flags=_re.S).strip()
+            if t:
+                return t, name
+            tried.append(f"{name}: empty"); continue
+        tried.append(f"{name}: {r.status_code}")
+    return None, None
+
+
 def _chat_call(messages, context, only=None):
     key = bot.GEMINI_API_KEY
-    if not key:
-        raise HTTPException(503, "مفتاح Gemini غير مفعّل")
     import json as _j
     contents = []
     for i, m in enumerate(messages[-14:]):
@@ -217,7 +257,7 @@ def _chat_call(messages, context, only=None):
     body = {"contents": contents, "systemInstruction": {"parts": [{"text": CHAT_SYSTEM}]},
             "generationConfig": {"temperature": 0.5, "maxOutputTokens": 8192}}
     tried = []
-    for model in ([only] if only else CHAT_MODELS):
+    for model in ([] if (only and only.startswith(("Groq/","OpenRouter/","LLM7/","Pollinations/","ch.at"))) or not key else ([only] if only else CHAT_MODELS)):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             r = _rq.post(url, json=body, timeout=110, headers={"x-goog-api-key": key})
@@ -230,6 +270,13 @@ def _chat_call(messages, context, only=None):
                 return {"text": text, "model": model, "tried": tried}
             tried.append(f"{model}: empty"); continue
         tried.append(f"{model}: {r.status_code} {r.text[:300].replace(chr(10),' ')}")
+    ctxt = "لقطة الشارت الحالية (JSON):\n" + _j.dumps(context, ensure_ascii=False)[:20000]
+    fm = [{"role": "user" if m.get("role") == "user" else "assistant", "content": str(m.get("content", ""))[:4000]} for m in messages[-8:]]
+    if fm and fm[-1]["role"] == "user":
+        fm[-1]["content"] = ctxt + "\n\nسؤالي:\n" + fm[-1]["content"]
+    t, name = _free_call(CHAT_SYSTEM, fm, tried, only=only if only and not only in CHAT_MODELS else None)
+    if t:
+        return {"text": t, "model": name + " (احتياطي مجاني)", "tried": tried}
     raise HTTPException(502, "فشل كل النماذج: " + " | ".join(tried))
 
 
@@ -250,7 +297,7 @@ async def models():
     def go():
         r = _rq.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", headers={"x-goog-api-key": key}, timeout=30)
         return [m["name"].split("/")[-1] for m in r.json().get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
-    return {"chat_order": CHAT_MODELS, "available": await asyncio.to_thread(go)}
+    return {"chat_order": CHAT_MODELS, "free_fallbacks": [p[0] for p in _free_providers()], "available": await asyncio.to_thread(go)}
 
 
 # ---------- Pump / Dump (نفس منطق أمر /pump في البوت) ----------
@@ -299,7 +346,7 @@ def _gem(system, user, max_tokens=8192):
     body = {"contents": [{"role": "user", "parts": [{"text": user}]}], "systemInstruction": {"parts": [{"text": system}]},
             "generationConfig": {"temperature": 0.3, "maxOutputTokens": max_tokens}}
     tried = []
-    for model in CHAT_MODELS:
+    for model in (CHAT_MODELS if key else []):
         try:
             r = _rq.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json=body, timeout=110, headers={"x-goog-api-key": key})
         except Exception as e:
@@ -310,6 +357,9 @@ def _gem(system, user, max_tokens=8192):
             if t:
                 return t, model
         tried.append(f"{model}: {r.status_code}")
+    t, name = _free_call(system, [{"role": "user", "content": user}], tried)
+    if t:
+        return t, name + " (احتياطي مجاني)"
     raise HTTPException(502, "فشل كل النماذج: " + " | ".join(tried))
 
 
