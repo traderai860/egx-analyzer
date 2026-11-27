@@ -190,7 +190,7 @@ async def scan(direction: str = "long", limit: int = 10):
 import os, requests as _rq
 CHAT_MODELS = [m for m in dict.fromkeys([
     os.environ.get("GEMINI_CHAT_MODEL", ""),
-    "gemini-3-pro-preview", "gemini-2.5-pro", "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]) if m]
+    "gemini-3.1-pro-preview", "gemini-pro-latest", "gemini-2.5-pro", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-2.5-flash"]) if m]
 CHAT_SYSTEM = (
     "انت محلل فني خبير في البورصة المصرية (EGX) جوه موقع للشارت. بتكلم المستخدم بالمصري الواضح وبشكل مختصر ومنظم. "
     "هتستلم مع كل رسالة لقطة من الشارت (السهم، الفريم، آخر الشموع، SMA/EMA/RSI، توصية النظام، التحليل الزمني، "
@@ -200,7 +200,7 @@ CHAT_SYSTEM = (
     "ووضح إن تحويل الدرجات لسعر في Gann أسلوب تجريبي مش دليل علمي. التحليل للمعلومات فقط وليس نصيحة مالية، قولها في سطر واحد في الآخر.")
 
 
-def _chat_call(messages, context):
+def _chat_call(messages, context, only=None):
     key = bot.GEMINI_API_KEY
     if not key:
         raise HTTPException(503, "مفتاح Gemini غير مفعّل")
@@ -217,7 +217,7 @@ def _chat_call(messages, context):
     body = {"contents": contents, "systemInstruction": {"parts": [{"text": CHAT_SYSTEM}]},
             "generationConfig": {"temperature": 0.5, "maxOutputTokens": 8192}}
     tried = []
-    for model in CHAT_MODELS:
+    for model in ([only] if only else CHAT_MODELS):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             r = _rq.post(url, json=body, timeout=110, headers={"x-goog-api-key": key})
@@ -229,7 +229,7 @@ def _chat_call(messages, context):
             if text:
                 return {"text": text, "model": model, "tried": tried}
             tried.append(f"{model}: empty"); continue
-        tried.append(f"{model}: {r.status_code} {r.text[:120]}")
+        tried.append(f"{model}: {r.status_code} {r.text[:300].replace(chr(10),' ')}")
     raise HTTPException(502, "فشل كل النماذج: " + " | ".join(tried))
 
 
@@ -239,7 +239,7 @@ async def chat(req: Request):
     msgs = j.get("messages") or []
     if not msgs:
         raise HTTPException(400, "no messages")
-    return await asyncio.to_thread(_chat_call, msgs, j.get("context") or {})
+    return await asyncio.to_thread(_chat_call, msgs, j.get("context") or {}, j.get("probe"))
 
 
 @app.get("/api/models")
