@@ -12,7 +12,8 @@ button{background:none;border:0;cursor:pointer;border-radius:6px}
 #top{height:46px;min-height:46px;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto;white-space:nowrap}
 #top .sep{width:1px;height:22px;background:var(--line);margin:0 6px}
 #symbox{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;width:130px;text-transform:uppercase;font-weight:700}
-.tfb{padding:6px 9px;color:var(--txt)}
+.tfb{padding:6px 9px;color:var(--txt);direction:ltr;unicode-bidi:isolate}
+#right ::-webkit-scrollbar{width:8px}#right ::-webkit-scrollbar-thumb{background:#363a45;border-radius:4px}#right ::-webkit-scrollbar-track{background:transparent}
 .tfb:hover,.tbtn:hover{background:var(--hov)}
 .tfb.on{color:#2962ff;background:#1b2a4d}
 .tbtn{padding:6px 10px;color:var(--txt)}
@@ -69,7 +70,7 @@ h3,h4{margin:10px 0 6px}
 <div id="top">
  <input id="symbox" list="stocks" placeholder="رمز السهم" autocomplete="off"><datalist id="stocks"></datalist>
  <span class="sep"></span>
- <button class="tfb" data-tf="5">5د</button><button class="tfb" data-tf="15">15د</button><button class="tfb" data-tf="30">30د</button><button class="tfb" data-tf="60">1س</button><button class="tfb" data-tf="240">4س</button><button class="tfb" data-tf="D">يوم</button><button class="tfb" data-tf="W">أسبوع</button>
+ <button class="tfb" data-tf="5">5 د</button><button class="tfb" data-tf="15">15 د</button><button class="tfb" data-tf="30">30 د</button><button class="tfb" data-tf="60">1 س</button><button class="tfb" data-tf="240">4 س</button><button class="tfb" data-tf="D">يوم</button><button class="tfb" data-tf="W">أسبوع</button>
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
  <button class="tbtn" id="reload" title="تحديث">⟳</button>
@@ -110,7 +111,7 @@ const LS=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse
 const SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const S={sym:LS('egx_sym','COMI'),tf:LS('egx_tf','D'),tgl:Object.assign({sma20:true,sma50:false,ema20:false,vol:true,rsi:false,time:true,tgt:true},LS('egx_tgl',{})),
  bars:[],T:[],step:86400,rec:null,time:null,quotes:{},stocks:[]};
-const TFL={'5':'5د','15':'15د','30':'30د','60':'1س','240':'4س','D':'1د','W':'1أ'};
+const TFL={'5':'5m','15':'15m','30':'30m','60':'1h','240':'4h','D':'1D','W':'1W'};
 const INTRA=tf=>tf!=='D'&&tf!=='W';
 const TZ='Africa/Cairo';
 const fmtT=(ts,o)=>new Intl.DateTimeFormat('ar-EG-u-nu-latn',Object.assign({timeZone:TZ},o)).format(new Date(ts*1000));

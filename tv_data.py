@@ -143,3 +143,39 @@ def fetch_tv_bars(symbol: str, interval: str = "1D", bars: int = 1000) -> Option
         if ws:
             try: ws.close()
             except Exception: pass
+
+
+def fetch_tv_quotes_ws(symbols: list) -> dict:
+    """سعر وتغير % لحظي لقائمة رموز عبر جلسة quote (يشتغل من سيرفر Render عكس الماسح)."""
+    import websocket, time
+    ws = websocket.create_connection(WS_URL, timeout=5, origin="https://www.tradingview.com")
+    try:
+        qs = _sid("qs_")
+        ws.send(_msg("set_auth_token", ["unauthorized_user_token"]))
+        ws.send(_msg("quote_create_session", [qs]))
+        ws.send(_msg("quote_set_fields", [qs, "lp", "chp"]))
+        ws.send(_msg("quote_add_symbols", [qs] + [tv_symbol(s) for s in symbols]))
+        out = {}
+        end = time.time() + 10
+        while time.time() < end and len(out) < len(symbols):
+            try:
+                c = ws.recv()
+            except Exception:
+                break
+            if re.match(r"~m~\d+~m~~h~\d+", c):
+                ws.send(c)
+                continue
+            for m in re.finditer(r'\{"m":"qsd".*?\}\]\}', c):
+                try:
+                    j = json.loads(m.group(0))
+                except Exception:
+                    continue
+                d = j["p"][1]
+                v = d.get("v", {})
+                o = out.setdefault(d["n"].split(":")[1], {})
+                if "lp" in v: o["c"] = v["lp"]
+                if "chp" in v: o["ch"] = v["chp"]
+        return out
+    finally:
+        try: ws.close()
+        except Exception: pass

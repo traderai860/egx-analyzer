@@ -154,12 +154,9 @@ async def quotes():
     """سعر وتغير لكل أسهم EGX لقائمة المتابعة (من ماسح TradingView، تأخير حوالي 15 دقيقة)."""
     if _quotes_cache[1] and time.time() - _quotes_cache[0] < 60:
         return _quotes_cache[1]
+    syms = [s["symbol"] for s in (stocks() or [])]
     def _get():
-        import requests
-        r = requests.post(tv_data.SCAN_URL, json={"columns": ["name", "close", "change"], "range": [0, 1000]},
-                          timeout=20, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"})
-        r.raise_for_status()
-        return {d["s"].split(":")[1]: {"c": d["d"][1], "ch": d["d"][2]} for d in r.json().get("data", [])}
+        return tv_data.fetch_tv_quotes_ws(syms)
     try:
         out = _clean(await asyncio.to_thread(_get))
         _quotes_cache[0], _quotes_cache[1] = time.time(), out
