@@ -47,7 +47,7 @@ const save=()=>SV('egx_gann',cfg);
 const akey=()=>'egx_gann_a_'+S.sym;
 let anchor=null,picking=false,cache=null;
 const nice=v=>{const e=Math.pow(10,Math.floor(Math.log10(v))),m=v/e;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*e};
-const autoUnit=p=>nice(Math.max(p,1e-6)/360);
+const autoUnit=p=>nice(Math.max(p,1e-6)/1000);
 const unit=()=>cfg.unit>0?cfg.unit:autoUnit(anchor.p);
 function loadAnchor(){anchor=LS(akey(),null);cache=null}
 function lastBarT(){return S.bars.length?S.bars[S.bars.length-1].time:0}
