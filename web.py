@@ -345,7 +345,7 @@ def _pump_scan_job():
     bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
 
     def getdf(sym):
-        for _ in range(3):
+        for _ in range(2):
             try:
                 df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=250))
                 if df is not None and len(df) >= 1:
@@ -374,9 +374,18 @@ def _pump_scan_job():
         except Exception:
             _pscan["short"].append(sym)
         finally:
-            _pscan["done"] += 1
-    with _cf.ThreadPoolExecutor(8) as ex:
+            _pscan["done"] = min(_pscan["done"] + 1, _pscan["total"])
+    with _cf.ThreadPoolExecutor(6) as ex:
         list(ex.map(one, syms))
+    for _pass in range(2):  # retry the ones TradingView refused (rate limit), slower
+        retry = [it for it in syms if it[0] in set(_pscan["nodata"])]
+        if not retry: break
+        _pscan["nodata"] = []
+        _pscan["total"] += 0
+        with _cf.ThreadPoolExecutor(2) as ex:
+            list(ex.map(one, retry))
+        _pscan["done"] = min(_pscan["done"], _pscan["total"])
+        time.sleep(1)
     _pscan["bull"].sort(key=lambda x: -x["score"]); _pscan["bear"].sort(key=lambda x: x["score"])
     _pscan.update(state="done", t=time.time())
 
