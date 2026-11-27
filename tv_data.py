@@ -75,7 +75,8 @@ def fetch_tv_snapshot(symbols: list) -> dict:
 def fetch_tv_all_stocks() -> list:
     """كل أسهم البورصة المصرية من ماسح TradingView (حوالي 300 سهم)."""
     r = requests.post(SCAN_URL, json={
-        "columns": ["name", "description", "type"], "range": [0, 1000]}, timeout=20)
+        "columns": ["name", "description", "type"], "range": [0, 1000]}, timeout=20,
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"})
     r.raise_for_status()
     out = []
     for d in r.json().get("data", []):

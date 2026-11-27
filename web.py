@@ -48,20 +48,36 @@ def _analyze(sym: str):
 _stocks_cache = [0, []]
 
 
+def _bundled_stocks():
+    """لقطة محفوظة من ماسح TradingView لكل أسهم EGX (تتحدث مع كل نشر)."""
+    try:
+        import json as _json
+        with open(Path(__file__).parent / "egx_stocks.json", encoding="utf-8") as fh:
+            return _json.load(fh)
+    except Exception:
+        return []
+
+
 @app.get("/api/stocks")
 def stocks():
     """قائمة كل أسهم البورصة المصرية من TradingView (مع الأسماء العربية المعروفة)،
-    وترجع للقائمة الثابتة لو الماسح تعذر."""
+    وترجع للقطة المحفوظة ثم للقائمة الثابتة لو الماسح تعذر."""
     ts, cached = _stocks_cache
     if cached and time.time() - ts < 3600:
         return cached
     ar = {k.replace(".CA", ""): v for k, v in bot.EGYPTIAN_STOCKS.items()}
+    out = []
     try:
         full = tv_data.fetch_tv_all_stocks()
-        out = [{"symbol": s["symbol"], "name": ar.get(s["symbol"], s["name_en"])} for s in full]
-        known = {s["symbol"] for s in full}
-        out += [{"symbol": k, "name": v} for k, v in ar.items() if k not in known]
-    except Exception:
+        if full:
+            out = [{"symbol": s["symbol"], "name": ar.get(s["symbol"], s["name_en"])} for s in full]
+            known = {s["symbol"] for s in full}
+            out += [{"symbol": k, "name": v} for k, v in ar.items() if k not in known]
+    except Exception as e:
+        print("stocks: live scanner failed:", e)
+    if not out:
+        out = _bundled_stocks()
+    if not out:
         out = [{"symbol": k, "name": v} for k, v in ar.items()]
     _stocks_cache[0], _stocks_cache[1] = time.time(), out
     return out
