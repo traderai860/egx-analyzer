@@ -20,7 +20,7 @@ button{background:none;border:0;cursor:pointer;border-radius:6px}
 .tbtn.on{color:#2962ff;background:#1b2a4d}
 #app{flex:1;display:flex;min-height:0}
 #left{width:48px;min-width:48px;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:6px 0;gap:2px;overflow-y:auto}
-#left button{width:36px;height:36px;display:flex;align-items:center;justify-content:center;color:#b2b5be}
+#left button{width:36px;height:32px;min-height:32px;display:flex;align-items:center;justify-content:center;color:#b2b5be}
 #left button:hover{background:var(--hov);color:#fff}
 #left button.on{background:#1b2a4d;color:#2962ff}
 #left hr{width:28px;border:0;border-top:1px solid var(--line);margin:4px 0}
@@ -173,6 +173,7 @@ function setPriceLines(){priceLines.forEach(l=>cs.removePriceLine(l));priceLines
 function computeStep(){const T=S.T,n=T.length;if(n<2){S.step=86400;return}
  const d=[];for(let i=Math.max(1,n-200);i<n;i++)d.push(T[i]-T[i-1]);d.sort((a,b)=>a-b);S.step=d[d.length>>1]||86400}
 function applyBars(keep){
+ if(!keep)S.zoomP=null;
  const r=keep?chart.timeScale().getVisibleLogicalRange():null;
  S.T=S.bars.map(b=>b.time);computeStep();
  cs.setData(S.bars.map(({time,open,high,low,close})=>({time,open,high,low,close})));
@@ -217,7 +218,7 @@ const toP=y=>cs.coordinateToPrice(y);
 /* ---------- الرسم ---------- */
 const ov=$('ov'),ctx=ov.getContext('2d');let dirty=true,OW=0,OH=0,DPR=1;
 function sizeOv(){const w=$('chartwrap');DPR=window.devicePixelRatio||1;OW=w.clientWidth;OH=w.clientHeight;ov.width=OW*DPR;ov.height=OH*DPR;ov.style.width=OW+'px';ov.style.height=OH+'px'}
-const D={list:[],tool:'cursor',sel:null,creating:null,drag:null,magnet:LS('egx_magnet',false),locked:false,hidden:false,color:LS('egx_color','#2962ff')};
+const D={emoji:'⭐',list:[],tool:'cursor',sel:null,creating:null,drag:null,magnet:LS('egx_magnet',false),locked:false,hidden:false,color:LS('egx_color','#2962ff')};
 const COLORS=['#2962ff','#ef5350','#26a69a','#f0b90b','#ab47bc','#ffffff'];
 const dkey=()=>'egx_dr_'+S.sym;
 function loadDr(){D.list=LS(dkey(),[]);D.sel=null;D.creating=null;selUI()}
@@ -236,7 +237,16 @@ const TOOLS=[
  ['brush','فرشاة','<path d="M4 20c4 0 4-5 8-5s3-8 8-10"/>'],
  ['text','نص','<path d="M6 6h12M12 6v13M9 19h6"/>'],
  ['emoji','رمز','<circle cx="12" cy="12" r="8"/><path d="M9 14c1 1.5 5 1.5 6 0M9.5 10h.01M14.5 10h.01"/>'],
+ ['ray','شعاع','<path d="M4 18L20 6"/><circle cx="4" cy="18" r="1.5"/>'],
+ ['extended','خط ممتد','<path d="M2 20L22 4"/><circle cx="9" cy="14.5" r="1.5"/><circle cx="16" cy="9" r="1.5"/>'],
+ ['arrow','سهم','<path d="M4 20L19 5M19 5h-6M19 5v6"/>'],
+ ['hray','شعاع أفقي','<path d="M5 12h16"/><circle cx="5" cy="12" r="1.5"/>'],
+ ['channel','قناة متوازية','<path d="M3 17L17 7M7 21L21 11"/>'],
+ ['triangle','مثلث','<path d="M12 5L21 19H3z"/>'],
+ ['ellipse','دائرة / بيضاوي','<ellipse cx="12" cy="12" rx="9" ry="6"/>'],
  ['measure','قياس','<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>'],
+ ['zoom','تكبير منطقة (اسحب مربع)','<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6M8 10h4M10 8v4"/>'],
+ ['zoomreset','إعادة ضبط التكبير','<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6M8 10h4"/>'],
  ['-'],
  ['magnet','مغناطيس (التقاط الأسعار)','<path d="M6 3v7a6 6 0 0012 0V3h-4v7a2 2 0 01-4 0V3z"/>'],
  ['lock','قفل الرسومات','<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/>'],
@@ -248,12 +258,26 @@ function toolUI(){document.querySelectorAll('#left button').forEach(b=>{const t=
  $('chartwrap').style.cursor=D.tool==='cursor'?'':'crosshair'}
 document.querySelectorAll('#left button').forEach(b=>b.onclick=()=>{const t=b.dataset.t;
  if(t==='magnet'){D.magnet=!D.magnet;SV('egx_magnet',D.magnet)}
+ else if(t==='zoomreset'){resetZoom()}
  else if(t==='lock')D.locked=!D.locked;
  else if(t==='eye'){D.hidden=!D.hidden}
  else if(t==='trash'){if(D.list.length&&confirm('حذف كل الرسومات على هذا السهم؟')){D.list=[];D.sel=null;saveDr();selUI()}}
- else{D.tool=t;D.creating=null;if(t!=='cursor'){D.sel=null;selUI();if(D.hidden)D.hidden=false}}
+ else{D.tool=t;D.creating=null;showEmo(t==='emoji');if(t!=='cursor'){D.sel=null;selUI();if(D.hidden)D.hidden=false}}
  toolUI();dirty=true});
 
+const EMO=['⭐','🔺','🔻','✅','❌','⚠️','🚀','💰','📈','📉','🔥','👀','🎯','🛑'];
+function showEmo(on){let e=$('emo');if(!e){e=document.createElement('div');e.id='emo';e.style.cssText='position:absolute;left:52px;top:120px;z-index:30;background:#1e222d;border:1px solid #2a2e39;border-radius:8px;padding:6px;display:none;grid-template-columns:repeat(7,30px);gap:2px;box-shadow:0 4px 16px #000a';
+ e.innerHTML=EMO.map(x=>`<button style="font-size:18px;height:30px;color:#fff">${x}</button>`).join('');document.body.appendChild(e);
+ e.querySelectorAll('button').forEach(b=>b.onclick=()=>{D.emoji=b.textContent;e.style.display='none'})}
+ e.style.display=on?'grid':'none'}
+function resetZoom(){S.zoomP=null;const n=S.bars.length;chart.priceScale('right').applyOptions({autoScale:true});ts().setVisibleLogicalRange({from:n-120,to:n+14});dirty=true}
+function doZoom(d){const[a,b]=d.pts,l1=t2l(a.t),l2=t2l(b.t);if(Math.abs(l1-l2)<3||Math.abs(a.p-b.p)<=0)return;
+ S.zoomP={min:Math.min(a.p,b.p),max:Math.max(a.p,b.p)};ts().setVisibleLogicalRange({from:Math.min(l1,l2),to:Math.max(l1,l2)});dirty=true}
+cs.applyOptions({autoscaleInfoProvider:base=>S.zoomP?{priceRange:{minValue:S.zoomP.min,maxValue:S.zoomP.max}}:base()});
+function askText(x,y,cb){const i=document.createElement('input');i.style.cssText=`position:absolute;left:${x}px;top:${y-14}px;z-index:9;background:#1e222d;color:#fff;border:1px solid #2962ff;border-radius:4px;padding:4px 8px;font-size:14px;min-width:150px`;
+ i.placeholder='اكتب النص ثم Enter';i.dir='auto';wrap.appendChild(i);setTimeout(()=>i.focus(),0);let done=false;
+ const fin=ok=>{if(done)return;done=true;const v=i.value.trim();i.remove();if(ok&&v)cb(v);else{D.tool='cursor';toolUI()}};
+ i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')fin(true);if(e.key==='Escape')fin(false)};i.onblur=()=>fin(!!i.value.trim())}
 function selUI(){const sb=$('selbar'),d=D.list.find(x=>x.id===D.sel);
  if(!d||d.temp){sb.style.display='none';return}
  sb.style.display='flex';sb.innerHTML=COLORS.map(c=>`<i data-c="${c}" style="background:${c}" class="${d.color===c?'on':''}"></i>`).join('')+'<button id="delb">🗑 حذف</button>';
@@ -261,6 +285,9 @@ function selUI(){const sb=$('selbar'),d=D.list.find(x=>x.id===D.sel);
  $('delb').onclick=()=>delSel()}
 function delSel(){if(!D.sel)return;D.list=D.list.filter(x=>x.id!==D.sel);D.sel=null;saveDr();selUI();dirty=true}
 
+const NEED={trend:2,ray:2,extended:2,arrow:2,fib:2,rect:2,ellipse:2,measure:2,zoom:2,channel:3,triangle:3};
+const ext=(a,b,both)=>{const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1,k=4000/l;return[both?{x:a.x-dx*k,y:a.y-dy*k}:a,{x:a.x+dx*k,y:a.y+dy*k}]};
+function chanDy(d){if(d.pts.length<3)return 0;const[a,b,c]=d.pts,l0=t2l(a.t),l1=t2l(b.t),l2=t2l(c.t);if(l1===l0)return 0;const lp=a.p+(b.p-a.p)*(l2-l0)/(l1-l0);const y1=Y(c.p),y2=Y(lp);return y1==null||y2==null?0:y1-y2}
 const px=d=>d.pts.map(p=>({x:X(p.t),y:Y(p.p)}));
 const dseg=(x,y,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((x-a.x)*dx+(y-a.y)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(x-(a.x+t*dx),y-(a.y+t*dy))};
 const FIB=[[0,'#787b86'],[.236,'#ef5350'],[.382,'#f0b90b'],[.5,'#26a69a'],[.618,'#29b6f6'],[.786,'#ab47bc'],[1,'#787b86']];
@@ -268,6 +295,12 @@ function fibLevels(d){const[a,b]=d.pts;return FIB.map(([l,c])=>({l,c,p:b.p+(a.p-
 function hit(d,x,y){const q=px(d);if(q.some(p=>p.x==null||p.y==null))return null;const T=7;
  for(let i=0;i<q.length&&d.type!=='brush';i++)if(Math.hypot(x-q[i].x,y-q[i].y)<=9&&d.id===D.sel&&d.type!=='hline'&&d.type!=='vline')return{h:i};
  switch(d.type){
+ case'ray':case'extended':{const[e1,e2]=ext(q[0],q[1],d.type==='extended');return dseg(x,y,e1,e2)<=T?{b:1}:null}
+ case'arrow':return dseg(x,y,q[0],q[1])<=T?{b:1}:null;
+ case'hray':return Math.abs(y-q[0].y)<=T&&x>=q[0].x-T?{b:1}:null;
+ case'channel':{const dy=chanDy(d);return dseg(x,y,q[0],q[1])<=T||(q.length>2&&dseg(x,y,{x:q[0].x,y:q[0].y+dy},{x:q[1].x,y:q[1].y+dy})<=T)?{b:1}:null}
+ case'triangle':{for(let i=0;i<q.length;i++){if(dseg(x,y,q[i],q[(i+1)%q.length])<=T)return{b:1}}return null}
+ case'ellipse':{const cx=(q[0].x+q[1].x)/2,cy=(q[0].y+q[1].y)/2,rx=Math.abs(q[0].x-q[1].x)/2+1,ry=Math.abs(q[0].y-q[1].y)/2+1;return ((x-cx)/rx)**2+((y-cy)/ry)**2<=1.15?{b:1}:null}
  case'hline':return Math.abs(y-q[0].y)<=T?{b:1}:null;
  case'vline':return Math.abs(x-q[0].x)<=T?{b:1}:null;
  case'trend':case'measure':return dseg(x,y,q[0],q[1])<=T?{b:1}:null;
@@ -285,6 +318,13 @@ function drawOne(c,d,sel){const q=px(d);if(q.some(p=>p.x==null||p.y==null))retur
  const lab=(t,x,y,bg)=>{c.font='12px system-ui';const w=c.measureText(t).width+10;c.fillStyle=bg||col;c.fillRect(x,y-9,w,18);c.fillStyle='#fff';c.fillText(t,x+5,y+4)};
  switch(d.type){
  case'hline':c.beginPath();c.moveTo(0,q[0].y);c.lineTo(W,q[0].y);c.stroke();lab(f(d.pts[0].p),W-52,q[0].y);break;
+ case'ray':case'extended':{const[e1,e2]=ext(q[0],q[1],d.type==='extended');c.beginPath();c.moveTo(e1.x,e1.y);c.lineTo(e2.x,e2.y);c.stroke();break}
+ case'arrow':{c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(q[1].x,q[1].y);c.stroke();const an=Math.atan2(q[1].y-q[0].y,q[1].x-q[0].x);c.beginPath();c.moveTo(q[1].x,q[1].y);c.lineTo(q[1].x-14*Math.cos(an-.4),q[1].y-14*Math.sin(an-.4));c.lineTo(q[1].x-14*Math.cos(an+.4),q[1].y-14*Math.sin(an+.4));c.closePath();c.fill();break}
+ case'hray':c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(W,q[0].y);c.stroke();break;
+ case'channel':{c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(q[1].x,q[1].y);c.stroke();if(q.length>2){const dy=chanDy(d);c.beginPath();c.moveTo(q[0].x,q[0].y+dy);c.lineTo(q[1].x,q[1].y+dy);c.stroke();c.globalAlpha=.12;c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(q[1].x,q[1].y);c.lineTo(q[1].x,q[1].y+dy);c.lineTo(q[0].x,q[0].y+dy);c.closePath();c.fill();c.globalAlpha=1}break}
+ case'triangle':{c.beginPath();q.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));if(q.length>2)c.closePath();c.stroke();if(q.length>2){c.globalAlpha=.15;c.fill();c.globalAlpha=1}break}
+ case'ellipse':{const cx=(q[0].x+q[1].x)/2,cy=(q[0].y+q[1].y)/2;c.beginPath();c.ellipse(cx,cy,Math.abs(q[0].x-q[1].x)/2,Math.abs(q[0].y-q[1].y)/2,0,0,7);c.globalAlpha=.15;c.fill();c.globalAlpha=1;c.stroke();break}
+ case'zoom':c.strokeStyle='#fff';c.setLineDash([5,4]);c.lineWidth=1;c.strokeRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);c.fillStyle='rgba(41,98,255,.12)';c.fillRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);break;
  case'vline':c.beginPath();c.moveTo(q[0].x,0);c.lineTo(q[0].x,paneH());c.stroke();break;
  case'trend':c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(q[1].x,q[1].y);c.stroke();break;
  case'rect':{c.globalAlpha=.18;c.fillRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);c.globalAlpha=1;c.strokeRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);break}
@@ -316,18 +356,24 @@ function drawTime(c){const t=S.time;if(!S.tgl.time||!t||t.error||!S.bars.length)
  iv.forEach((x,i)=>{const hi=x.direction==='up';
   if(i===0){const p0=pivotPrice(x.from,!hi);if(p0!=null)pts.push({d:x.from,p:p0})}
   const p1=pivotPrice(x.to,hi);if(p1!=null)pts.push({d:x.to,p:p1,x})});
+ const rects=[],labels=[];
+ const clash=r=>rects.some(o=>r.x<o.x+o.w+4&&r.x+r.w+4>o.x&&r.y<o.y+o.h+3&&r.y+r.h+3>o.y);
  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],x=b.x;if(!x)continue;
   const xa=X(dayUnix(a.d)),xb=X(dayUnix(b.d)),ya=Y(a.p),yb=Y(b.p);if([xa,xb,ya,yb].some(v=>v==null))continue;
+  if((xa<0&&xb<0)||(xa>W&&xb>W))continue;
   const up=x.direction==='up',col=up?'#26a69a':'#ef5350';
   c.strokeStyle=col;c.lineWidth=1.5;c.setLineDash([5,4]);c.beginPath();c.moveTo(xa,ya);c.lineTo(xb,yb);c.stroke();c.setLineDash([]);
-  c.fillStyle=col;c.beginPath();c.arc(xb,yb,3.5,0,7);c.fill();
-  c.font='bold 11px system-ui';const txt=`${x.sign}  ${x.pct_change>0?'+':''}${x.pct_change}%  (${x.sessions})`;
-  const w=c.measureText(txt).width+10,tx=Math.max(2,(xa+xb)/2-w/2),ty=(ya+yb)/2;
-  c.globalAlpha=.9;c.fillStyle=col;c.fillRect(tx,ty-9,w,17);c.globalAlpha=1;c.fillStyle='#fff';c.fillText(txt,tx+5,ty+4)}
+  if(xb>=0&&xb<=W){c.fillStyle=col;c.beginPath();c.arc(xb,yb,3.5,0,7);c.fill();labels.push({xb,yb,up,col,x})}}
+ c.font='bold 11px system-ui';
+ labels.reverse().forEach(L=>{const x=L.x,pc=(x.pct_change>0?'+':'')+x.pct_change+'%';
+  for(const txt of [`${x.sign}  ${pc}  (${x.sessions})`,pc]){const w=c.measureText(txt).width+10;
+   const lx=Math.min(Math.max(L.xb-w/2,2),W-w-2),ly=Math.min(Math.max(L.up?L.yb-24:L.yb+7,2),H-20);const r={x:lx,y:ly,w,h:17};
+   if(!clash(r)){rects.push(r);c.globalAlpha=.92;c.fillStyle=L.col;c.fillRect(lx,ly,w,17);c.globalAlpha=1;c.fillStyle='#fff';c.fillText(txt,lx+5,ly+12);break}}});
  (t.projections||[]).forEach(p=>{const x=X(dayUnix(p.expected_date));if(x==null||x<0||x>W)return;
   c.strokeStyle='#f0b90b';c.setLineDash([2,5]);c.lineWidth=1;c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();c.setLineDash([]);
-  const txt='؟ '+p.expected_pivot.replace(' متوقع','')+' '+p.sign;c.font='bold 11px system-ui';const w=c.measureText(txt).width+10;
-  const lx=Math.min(Math.max(x-w/2,2),W-w-2);c.fillStyle='#f0b90b';c.fillRect(lx,H-24,w,17);c.fillStyle='#131722';c.fillText(txt,lx+5,H-12)});
+  const txt='؟ '+p.expected_pivot.replace(' متوقع','')+' '+p.sign;const w=c.measureText(txt).width+10;
+  const lx=Math.min(Math.max(x-w/2,2),W-w-2);let ly=H-24;let r={x:lx,y:ly,w,h:17};while(clash(r)&&ly>40){ly-=20;r={x:lx,y:ly,w,h:17}}rects.push(r);
+  c.fillStyle='#f0b90b';c.fillRect(lx,ly,w,17);c.fillStyle='#131722';c.fillText(txt,lx+5,ly+12)});
  c.restore()}
 
 function render(){const c=ctx;c.setTransform(DPR,0,0,DPR,0,0);c.direction='ltr';c.clearRect(0,0,OW,OH);if(!S.bars.length)return;
@@ -349,24 +395,25 @@ const inPane=(x,y)=>x>=0&&y>=0&&x<paneW()&&y<paneH();
 function snap(x,y){let t=toT(x),p=toP(y);if(t==null||p==null)return null;
  if(D.magnet){const l=Math.round(ts().coordinateToLogical(x));const b=S.bars[l];if(b){t=b.time;const o=[b.open,b.high,b.low,b.close];let bp=o[0],bd=1e18;o.forEach(v=>{const dd=Math.abs(Y(v)-y);if(dd<bd){bd=dd;bp=v}});if(bd<40)p=bp}}
  return{t,p}}
-const ONE=['hline','vline','text','emoji'];
+const ONE=['hline','vline','text','emoji','hray'];
 function shouldCapture(x,y){if(!inPane(x,y))return false;if(D.creating||D.tool!=='cursor')return true;if(D.locked)return false;return !!hitAll(x,y)}
-function finish(d){D.creating=null;if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
+function finish(d){D.creating=null;if(d.type==='zoom'){doZoom(d);D.tool='cursor';toolUI();dirty=true;return}if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
  D.list.push(d);D.sel=d.id;D.tool='cursor';saveDr();selUI();toolUI();dirty=true}
-function onDown(e){const{x,y}=rel(e);if(e.button>0)return;
+function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;const{x,y}=rel(e);if(e.button>0)return;
  if(!shouldCapture(x,y)){ if(inPane(x,y)&&D.sel){D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
  e.preventDefault();e.stopPropagation();
- if(D.creating){const s=snap(x,y);if(s){D.creating.pts[D.creating.pts.length-1]=s;if(D.creating.type!=='brush')finish(D.creating)}return}
+ if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
  if(D.tool!=='cursor'){const s=snap(x,y);if(!s)return;D.list=D.list.filter(d=>!d.temp);
   const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:2};
   if(ONE.includes(d.type)){
-   if(d.type==='text'||d.type==='emoji'){let t;if(d.type==='emoji'){t=prompt('اكتب أو الصق رمز (مثال 🔺 🔻 ⭐ ✅)','⭐')}else t=prompt('اكتب النص');if(!t){D.tool='cursor';toolUI();return}d.text=t}
+   if(d.type==='emoji'){d.text=D.emoji;finish(d);return}
+   if(d.type==='text'){askText(x,y,t=>{d.text=t;finish(d)});return}
    finish(d);return}
   d.pts=[s,s];d.downX=x;d.downY=y;D.creating=d;dirty=true;return}
  const h=hitAll(x,y);if(h){D.list=D.list.filter(d=>!d.temp||d===h.d);D.sel=h.d.id;selUI();
   D.drag={d:h.d,h:h.h.h,start:{x,y},orig:JSON.parse(JSON.stringify(h.d.pts)),l0:ts().coordinateToLogical(x),p0:toP(y)};dirty=true}}
 function onMove(e){const{x,y}=rel(e);
- if(D.creating){const s=snap(x,y);if(!s)return;if(D.creating.type==='brush'){const l=D.creating.pts;l.push(s)}else D.creating.pts[1]=s;dirty=true;if(e.cancelable&&e.touches)e.preventDefault();return}
+ if(D.creating){const s=snap(x,y);if(!s)return;if(D.creating.type==='brush'){const l=D.creating.pts;l.push(s)}else D.creating.pts[D.creating.pts.length-1]=s;dirty=true;if(e.cancelable&&e.touches)e.preventDefault();return}
  if(D.drag){const g=D.drag;const l=ts().coordinateToLogical(x),p=toP(y);if(l==null||p==null)return;
   if(g.h!=null&&g.h!==undefined){const s=snap(x,y);if(s)g.d.pts[g.h]=s}
   else{const dl=l-g.l0,dp=p-g.p0;g.d.pts=g.orig.map(o=>({t:l2t(t2l(o.t)+dl),p:o.p+dp}))}
@@ -375,10 +422,10 @@ function onMove(e){const{x,y}=rel(e);
  if(D.tool==='cursor'&&!D.locked&&e.pointerType!=='touch'){const h=inPane(x,y)?hitAll(x,y):null;wrap.style.cursor=h?(h.d.id===D.sel?'move':'pointer'):''}}
 function onUp(e){const{x,y}=rel(e);
  if(D.creating){const d=D.creating;if(d.type==='brush'){if(d.pts.length>2)finish(d);else D.creating=null;return}
-  if(Math.hypot(x-d.downX,y-d.downY)>8){const s=snap(x,y);if(s)d.pts[1]=s;finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
+  if(d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){const s=snap(x,y);if(s)d.pts[1]=s;if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
  if(D.drag){D.drag=null;saveDr()}}
 wrap.addEventListener('pointerdown',onDown,true);
-wrap.addEventListener('mousedown',e=>{const{x,y}=rel(e);if(D.creating||D.drag||(inPane(x,y)&&shouldCapture(x,y))){e.stopPropagation();e.preventDefault()}},true);
+wrap.addEventListener('mousedown',e=>{if(e.target&&e.target.tagName==='INPUT')return;const{x,y}=rel(e);if(D.creating||D.drag||(inPane(x,y)&&shouldCapture(x,y))){e.stopPropagation();e.preventDefault()}},true);
 wrap.addEventListener('touchstart',e=>{const{x,y}=rel(e);if(D.creating||D.tool!=='cursor'&&inPane(x,y)||shouldCapture(x,y)){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false});
 wrap.addEventListener('touchmove',e=>{if(D.creating||D.drag){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false});
 window.addEventListener('pointermove',onMove);
