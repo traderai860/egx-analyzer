@@ -299,8 +299,8 @@ function drawOne(c,d,sel){const q=px(d);if(q.some(p=>p.x==null||p.y==null))retur
  case'measure':{const a=d.pts[0],b=d.pts[1],dp=b.p-a.p,pc=dp/a.p*100,bars=Math.round(t2l(b.t)-t2l(a.t)),up=dp>=0,mc=up?'#2962ff':'#ef5350';
   c.strokeStyle=mc;c.fillStyle=mc;c.globalAlpha=.15;c.fillRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);c.globalAlpha=1;
   c.setLineDash([]);c.lineWidth=1;c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(q[1].x,q[1].y);c.stroke();
-  const secs=Math.abs(b.t-a.t),days=secs/86400,dur=INTRA(S.tf)&&days<3?Math.round(secs/3600*10)/10+' س':Math.round(days)+' يوم';
-  const txt=`${dp>=0?'+':''}${f(dp)} (${pc>=0?'+':''}${pc.toFixed(2)}%)  ${bars} شمعة · ${dur}`;
+  const secs=Math.abs(b.t-a.t),days=secs/86400,dur=days<3?Math.round(secs/3600*10)/10+'h':Math.round(days)+'d';
+  const txt=`${dp>=0?'+':''}${f(dp)} (${pc>=0?'+':''}${pc.toFixed(2)}%)  ${bars} bars · ${dur}`;
   c.font='12px system-ui';const w=c.measureText(txt).width+14,mx=(q[0].x+q[1].x)/2-w/2,my=up?Math.min(q[0].y,q[1].y)-30:Math.max(q[0].y,q[1].y)+10;
   c.fillStyle=mc;c.fillRect(mx,my,w,20);c.fillStyle='#fff';c.fillText(txt,mx+7,my+14);break}}
  c.globalAlpha=1;
