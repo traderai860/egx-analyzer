@@ -131,7 +131,7 @@ function renderChart(){
  chart.timeScale().fitContent();
 }
 
-async function go(s){s=(s||$('sym').value).trim().toUpperCase();if(!s)return;state.sym=s;
+async function go(s){s=(s||$('sym').value).trim().toUpperCase();if(!s)return;state.sym=s;$('sym').value=s;
  document.querySelectorAll('.wl').forEach(e=>e.classList.toggle('cur',e.dataset.s===s));
  $('title').textContent='جاري التحليل...';$('res').hidden=false;
  const r=await fetch('/api/analyze/'+s);if(!r.ok){$('title').textContent='لا توجد بيانات لـ '+s;return}
