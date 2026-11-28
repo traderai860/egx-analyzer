@@ -184,7 +184,7 @@ async def scan(direction: str = "long", limit: int = 10):
             row = {"symbol": sym, "name": a["name"], "score": r["score"], "entry": r["entry"],
                    "stop_loss": r["stop_loss"], "target1": r["target1"], "rr1": r["rr1"]}
             try:  # priority star: Wyckoff event + low volatility, computed from the candles we already have
-                _cdf = pd.DataFrame(a.get("candles") or [])
+                _cdf = _pd.DataFrame(a.get("candles") or [])
                 if len(_cdf) > 20:
                     _cdf = _cdf.rename(columns={"open": "Open", "high": "High", "low": "Low", "close": "Close", "value": "Volume"})
                     _w = bot.detect_wyckoff(_cdf, sym)
@@ -192,8 +192,8 @@ async def scan(direction: str = "long", limit: int = 10):
                     row["atr_pct"] = _ap
                     row["wyckoff_phase"] = (_w or {}).get("phase")
                     row["priority"] = bool(_is_wyk_event((_w or {}).get("phase")) and _ap is not None and _ap <= _prio_cap("1D"))
-            except Exception:
-                pass
+            except Exception as _e:
+                print("scan priority error:", sym, _e, flush=True)
             res.append(row)
     return sorted(res, key=lambda x: (not x.get("priority"), -abs(x["score"])))[:limit]
 
