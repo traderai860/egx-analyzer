@@ -188,13 +188,18 @@ function updLegend(b){const last=S.bars[S.bars.length-1];b=b||last;if(!b){$('leg
  <div class="o">O <span class="${cl}">${f(b.open)}</span> H <span class="${cl}">${f(b.high)}</span> L <span class="${cl}">${f(b.low)}</span> C <span class="${cl}">${f(b.close)}</span> <span class="${cl}">${ch>=0?'+':''}${f(ch)} (${pc>=0?'+':''}${pc.toFixed(2)}%)</span></div>`}
 chart.subscribeCrosshairMove(p=>{S.cx=(p&&p.point)?p.point.x:null;S.cy=(p&&p.point)?p.point.y:null;S.notime=!!(p&&p.point&&!p.time);dirty=true;if(!p||!p.time){updLegend(null);return}const d=p.seriesData.get(cs);if(d){const b=S.bars.find(x=>x.time===p.time);if(b)updLegend(b)}});
 
+let barsInFlight=null,warmTimer=null;
 async function loadBars(keep){
- const sym=S.sym,tf=S.tf;$('status').textContent='جاري تحميل الشموع...';
+ const sym=S.sym,tf=S.tf,key=sym+'|'+tf;
+ if(barsInFlight===key)return;barsInFlight=key;
+ $('status').textContent='جاري تحميل الشموع...';
+ clearTimeout(warmTimer);warmTimer=setTimeout(()=>{if(barsInFlight===key)$('status').textContent='السيرفر بيصحى من النوم — أول طلب بعد خمول ممكن ياخد ~40 ثانية...'},3000);
  try{const r=await fetch(`/api/bars/${sym}?tf=${tf}`);
   if(sym!==S.sym||tf!==S.tf)return;
   if(!r.ok){$('status').textContent=(await r.json().catch(()=>({}))).detail||'لا توجد بيانات';S.bars=[];cs.setData([]);return}
   const j=await r.json();S.bars=j.bars;applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة';S.live=true;
- }catch(e){$('status').textContent='تعذر تحميل البيانات'}}
+ }catch(e){$('status').textContent='تعذر تحميل البيانات'}
+ finally{clearTimeout(warmTimer);if(barsInFlight===key)barsInFlight=null}}
 function setTF(tf){S.tf=tf;SV('egx_tf',tf);document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===tf));loadBars(false)}
 document.querySelectorAll('.tfb').forEach(b=>b.onclick=()=>setTF(b.dataset.tf));
 setInterval(()=>{if(!document.hidden)loadBars(true)},60000);
@@ -453,22 +458,25 @@ fetch('/api/stocks').then(r=>r.json()).then(l=>{S.stocks=l;$('stocks').innerHTML
 const loadQuotes=()=>fetch('/api/quotes').then(r=>r.json()).then(q=>{S.quotes=q;renderWL()}).catch(()=>{});
 loadQuotes();setInterval(loadQuotes,60000);
 $('symbox').addEventListener('keydown',e=>{if(e.key==='Enter'){go($('symbox').value);$('symbox').blur()}});
-$('symbox').addEventListener('change',()=>go($('symbox').value));
+$('symbox').addEventListener('change',()=>{const v=$('symbox').value.trim().toUpperCase().replace('.CA','');if(v&&v!==S.sym)go(v)});
 $('symbox').addEventListener('focus',e=>e.target.select());
 
-let analysisToken=0;
+let analysisToken=0,analyzeInFlight=null;
 async function go(s){s=(s||'').trim().toUpperCase().replace('.CA','');if(!s)return;
+ if(s===S.sym&&analyzeInFlight===s)return;
  S.sym=s;SV('egx_sym',s);$('symbox').value=s;S.rec=null;S.time=null;setPriceLines();loadDr();renderWL();
  const el=document.querySelector('.wl.cur');if(el)el.scrollIntoView({block:'nearest'});
  loadBars(false);
- const tok=++analysisToken;
+ const tok=++analysisToken;analyzeInFlight=s;
  $('title').textContent='جاري التحليل... (أول مرة ممكن ياخد دقيقة)';$('grid').innerHTML='';$('reasons').innerHTML='';$('timebox').textContent='...';$('ai').textContent='...';
+ const warm=setTimeout(()=>{if(analyzeInFlight===s)$('status').textContent='السيرفر بيصحى من النوم — أول تحليل بعد خمول ممكن ياخد ~40 ثانية...'},3000);
  try{const r=await fetch('/api/analyze/'+s);if(tok!==analysisToken)return;
   if(!r.ok){$('title').textContent='لا توجد بيانات تحليل لـ '+s;}
   else{const a=await r.json(),c=a.recommendation;if(tok!==analysisToken)return;S.rec=c;setPriceLines();
    $('title').innerHTML=`${a.name} (${a.symbol}) <span class="${c.direction}">${c.rec_emoji||''} ${c.rec_type}</span>`;
    $('grid').innerHTML=[['السعر',a.indicators.price],['دخول',c.entry],['وقف',c.stop_loss],['هدف 1',c.target1],['هدف 2',c.target2],['RR',c.rr1],['نقاط',c.score]].map(([k,v])=>`<div><div class="k">${k}</div><div class="v">${f(v)}</div></div>`).join('');
    $('reasons').innerHTML=(c.reasons||[]).map(x=>`<li>${x}</li>`).join('')}}catch(e){$('title').textContent='تعذر التحليل'}
+ clearTimeout(warm);if(analyzeInFlight===s)analyzeInFlight=null;
  fetch('/api/time/'+s).then(r=>r.json()).then(j=>{if(tok!==analysisToken)return;S.time=j;renderTime(j);dirty=true}).catch(()=>$('timebox').textContent='تعذر تحميل التحليل الزمني');
  fetch('/api/ai/'+s).then(r=>r.json()).then(j=>{if(tok===analysisToken)$('ai').textContent=j.text}).catch(()=>$('ai').textContent='تعذر تحميل تحليل الـ AI')}
 
