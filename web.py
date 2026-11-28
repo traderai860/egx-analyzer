@@ -754,6 +754,10 @@ def _tg_signal(tf, e, kind):
            f"نقاط: {e['score']} | RVOL: {e['rvol']}× | RSI: {e['rsi']}\n"
            f"السعر: {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)\n"
            f"الفريم: {_TG_TF_AR.get(tf, tf)}")
+    if e.get("entry") and e.get("target") and e.get("stop"):
+        sign = "+" if kind == "pump" else "-"
+        txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
+                f"\n🛑 وقف خسارة: {e['stop']} | RR 1:{e.get('rr', 0)}")
     with _TG_LOCK:
         targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
     for cid in targets:
@@ -766,6 +770,34 @@ if _TG_TOKEN:
     threading.Thread(target=_tg_poll, daemon=True).start()
 else:
     print("tg: TELEGRAM_BOT_TOKEN missing - bot disabled", flush=True)
+
+
+def _scan_trade(df, sym, want):  # entry/target/stop for scan picks, on the scan timeframe
+    # want: "long" for pump picks, "short" for dump picks. Same recommendation
+    # engine as the single-stock page (generate_recommendation), on the scan's
+    # own timeframe df. Falls back to ATR levels when the engine disagrees.
+    price = float(df["Close"].iloc[-1])
+    rec = None
+    atr = price * 0.02
+    try:
+        ind = bot.calculate_indicators(df)
+        if ind.get("atr") and not _pd.isna(ind["atr"]):
+            atr = float(ind["atr"])
+        kl = bot.find_key_levels(df)
+        rec = bot.generate_recommendation(df, ind, kl, symbol=sym)
+    except Exception:
+        rec = None
+    if rec and (rec.get("direction") == want or (want == "long" and rec.get("direction") == "neutral")):
+        return {"entry": round(float(rec["entry"]), 3), "target": round(float(rec["target1"]), 3),
+                "stop": round(float(rec["stop_loss"]), 3), "t_pct": round(float(rec["t1_pct"]), 1),
+                "rr": round(float(rec["rr1"]), 2)}
+    if want == "long":
+        entry = price; stop = price - max(atr * 1.5, price * 0.03); target = price + max(atr * 2.0, price * 0.04)
+    else:
+        entry = price; stop = price + max(atr * 1.5, price * 0.03); target = price - max(atr * 2.0, price * 0.04)
+    risk = abs(entry - stop) or entry * 0.03
+    return {"entry": round(entry, 3), "target": round(target, 3), "stop": round(stop, 3),
+            "t_pct": round(abs(target - entry) / entry * 100, 1), "rr": round(abs(target - entry) / risk, 2)}
 
 
 def _pump_scan_job(tf="1D"):
@@ -805,8 +837,10 @@ def _pump_scan_job(tf="1D"):
                         "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
                         "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
             if st["score"] >= 10:
+                e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e); _tg_signal(tf, e, "pump")
             elif st["score"] <= -10:
+                e.update(_scan_trade(df, sym + ".CA", "short"))
                 _pscan["bear"].append(e); _tg_signal(tf, e, "dump")
         except Exception:
             _pscan["short"].append(sym)
