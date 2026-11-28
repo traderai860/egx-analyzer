@@ -181,9 +181,21 @@ async def scan(direction: str = "long", limit: int = 10):
             continue
         r = a["recommendation"]
         if r["direction"] == direction:
-            res.append({"symbol": sym, "name": a["name"], "score": r["score"], "entry": r["entry"],
-                        "stop_loss": r["stop_loss"], "target1": r["target1"], "rr1": r["rr1"]})
-    return sorted(res, key=lambda x: -abs(x["score"]))[:limit]
+            row = {"symbol": sym, "name": a["name"], "score": r["score"], "entry": r["entry"],
+                   "stop_loss": r["stop_loss"], "target1": r["target1"], "rr1": r["rr1"]}
+            try:  # priority star: Wyckoff event + low volatility, computed from the candles we already have
+                _cdf = pd.DataFrame(a.get("candles") or [])
+                if len(_cdf) > 20:
+                    _cdf = _cdf.rename(columns={"open": "Open", "high": "High", "low": "Low", "close": "Close", "value": "Volume"})
+                    _w = bot.detect_wyckoff(_cdf, sym)
+                    _ap = _atr_pct(_cdf)
+                    row["atr_pct"] = _ap
+                    row["wyckoff_phase"] = (_w or {}).get("phase")
+                    row["priority"] = bool(_is_wyk_event((_w or {}).get("phase")) and _ap is not None and _ap <= _prio_cap("1D"))
+            except Exception:
+                pass
+            res.append(row)
+    return sorted(res, key=lambda x: (not x.get("priority"), -abs(x["score"])))[:limit]
 
 
 # ---------- شات AI يشوف المؤشرات ----------
@@ -581,6 +593,32 @@ def _scan_btn_kb():
             [{"text": "🕐 ساعة", "callback_data": "s:60"}, {"text": "📅 يومي", "callback_data": "s:1D"}]]
 
 
+_PRIO_CAP = {"15": 1.2, "30": 1.6, "60": 2.3, "240": 4.6, "1D": 5.9, "D": 5.9}
+
+
+def _prio_cap(tf):
+    """ATR cap for the priority star, scaled from the 1h value (2.3%) by sqrt of the bar length."""
+    return _PRIO_CAP.get(str(tf), 2.3)
+
+
+def _atr_pct(df):
+    """ATR(14) as a percentage of the last close."""
+    try:
+        h = df["High"].astype(float); l = df["Low"].astype(float); c = df["Close"].astype(float)
+        tr = (h - l).to_frame("a")
+        tr["b"] = (h - c.shift()).abs(); tr["c"] = (l - c.shift()).abs()
+        atr = tr.max(axis=1).rolling(14).mean().iloc[-1]
+        px = float(c.iloc[-1])
+        return round(float(atr) / px * 100, 2) if px and atr == atr else None
+    except Exception:
+        return None
+
+
+def _is_wyk_event(phase):
+    """True for an actual Wyckoff event (Spring/Test/SOS/LPS/Upthrust/SOW), not the neutral inside-range phase."""
+    return bool(phase) and not str(phase).startswith("⚪")
+
+
 def _wyk_line(phase):
     """Wyckoff phase line for scan rows. The neutral 'داخل النطاق' phase is dropped: it is on almost
     every stock, so in a list it is noise. Event phases (Spring/Test/SOS/LPS/Upthrust/SOW) are shown."""
@@ -593,12 +631,12 @@ def _scan_results_text(tf):
     """Summary of the last finished scan on tf, with entry/target/stop and the market caution line."""
     st = _pscan_state(tf)
     lbl = _TG_TF_AR.get(tf, tf)
-    bull = sorted(st["bull"], key=lambda x: -x["score"])
+    bull = sorted(st["bull"], key=lambda x: (not x.get("priority"), -x["score"]))
     scanned = st["total"] - len(st["nodata"]) - len(st["short"])
     lines = [f"🔍 نتايج مسح البامب ({lbl}، شراء فقط)",
              f"🟢 شراء: {len(bull)} | اتمسح {scanned} من {st['total']} سهم"]
     for e in bull[:10]:
-        ln = (f"🟢 {e['symbol']} {e.get('name', '')} | نقاط {e['score']} | RVOL {e['rvol']}× | RSI {e['rsi']}"
+        ln = (f"{'⭐ ' if e.get('priority') else ''}🟢 {e['symbol']} {e.get('name', '')} | نقاط {e['score']} | RVOL {e['rvol']}× | RSI {e['rsi']}"
               f" | {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)")
         if e.get("entry") and e.get("target") and e.get("stop"):
             ln += f"\n📥 دخول {e['entry']} | 🎯 هدف {e['target']} | 🛑 وقف {e['stop']} | RR 1:{e.get('rr', 0)}"
@@ -610,6 +648,8 @@ def _scan_results_text(tf):
         lines.append("مفيش مرشحات حالياً.")
     elif len(bull) > 10:
         lines.append(f"…وفيه {len(bull) - 10} تانيين على الموقع.")
+    if any(e.get("priority") for e in bull):
+        lines.append(f"⭐ = أولوية: حدث Wyckoff + تذبذب منخفض (ATR ≤ {_prio_cap(tf)}% على فريم {lbl})")
     if not st.get("mkt_gate", True):
         lines.append("⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة")
     return "\n".join(lines)
@@ -958,6 +998,9 @@ def _pump_scan_job(tf="1D"):
             e = _clean({"symbol": sym, "name": name, "price": st["price"], "change": st.get("price_change", 0),
                         "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
                         "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
+            _ap = _atr_pct(df)
+            e["atr_pct"] = _ap
+            e["priority"] = bool(_is_wyk_event(st.get("wyckoff_phase")) and _ap is not None and _ap <= _prio_cap(tf))
             if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning (per user msg 30610217)
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e); _tg_signal(tf, e, "pump", gate=_gate)
@@ -977,7 +1020,7 @@ def _pump_scan_job(tf="1D"):
             list(ex.map(one, retry))
         _pscan["done"] = min(_pscan["done"], _pscan["total"])
         time.sleep(1)
-    _pscan["bull"].sort(key=lambda x: -x["score"]); _pscan["bear"].sort(key=lambda x: x["score"])
+    _pscan["bull"].sort(key=lambda x: (not x.get("priority"), -x["score"])); _pscan["bear"].sort(key=lambda x: x["score"])
     _pscan.update(state="done", t=time.time())
 
 
