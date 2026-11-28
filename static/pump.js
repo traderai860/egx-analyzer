@@ -90,7 +90,12 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
   if(j.tf)tf=j.tf;scanTF=tf;const lbl=ARTF[tf]||tf;
   const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${esc(x.symbol)}</b> ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)</div>`;
   if(j.state==='prep'){box.innerHTML=`<div class="rep">⚙️ جاري تجهيز بيانات السيولة (${lbl}) — أول مسح بعد تحديث الموقع بياخد دقايق، استنى...</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0,tf),4000);return}
-  if(j.state==='running'){box.innerHTML=`<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب | 🔻 ${j.bear.length} دامب</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0,tf),4000);return}
+  if(j.state==='running'){
+   const bs=[...(j.bull||[])].sort((a,b)=>b.score-a.score),br=[...(j.bear||[])].sort((a,b)=>a.score-b.score);
+   box.innerHTML=`<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب | 🔻 ${j.bear.length} دامب</div>`
+    +(bs.length?'<div class="rep"><b>🟢 Pump لحد دلوقتي</b></div>'+bs.map(x=>row(x,'up')).join(''):'')
+    +(br.length?'<div class="rep"><b>🔻 Dump لحد دلوقتي</b></div>'+br.map(x=>row(x,'dn')).join(''):'');
+   clearTimeout(poll);poll=setTimeout(()=>scan(0,tf),4000);return}
   if(j.state==='error'){box.innerHTML=`<div class="rep">⚠️ المسح وقف بمشكلة (${lbl}): ${esc(j.error||'غير معروفة')}<br>اضغط "Scan" للمحاولة تاني.</div>`;return}
   if(j.state==='idle'){box.innerHTML=`<div class="rep">مفيش مسح جاهز على فريم (${lbl}). اضغط "Scan" للبدء — بياخد 4-8 دقايق.</div>`;return}
   box.innerHTML=`<div class="rep"><b>مرشحات Pump/Dump (${lbl}، نقاط ≥ 10 أو ≤ -10)</b><br>🟢 شراء: ${j.bull.length} | 🔻 بيع/شورت: ${j.bear.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')}
