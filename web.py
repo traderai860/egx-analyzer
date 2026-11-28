@@ -388,7 +388,7 @@ _PSCAN_TFS = {"5", "15", "30", "60", "240", "1D", "1W"}
 
 
 def _pscan_state(tf):
-    return _pscans.setdefault(tf, {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": []})
+    return _pscans.setdefault(tf, {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": [], "mkt_gate": True})
 
 
 _tier_lock = threading.Lock()
@@ -800,9 +800,29 @@ def _scan_trade(df, sym, want):  # entry/target/stop for scan picks, on the scan
             "t_pct": round(abs(target - entry) / entry * 100, 1), "rr": round(abs(target - entry) / risk, 2)}
 
 
+_MKT_GATE = {"t": 0.0, "ok": True}
+
+def _market_gate_ok():
+    # buy signals only when EGX30 is above its 50-day average (walk-forward validated 2026-11-28)
+    if time.time() - _MKT_GATE["t"] < 3600:
+        return _MKT_GATE["ok"]
+    ok = True
+    try:
+        idx = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=120, interval="1D"))
+        if idx is not None and len(idx) >= 55:
+            sma = idx["Close"].rolling(50).mean().iloc[-1]
+            if not _pd.isna(sma):
+                ok = bool(idx["Close"].iloc[-1] > sma)
+    except Exception:
+        ok = True  # fail open: a data hiccup never silences the scan
+    _MKT_GATE["t"] = time.time(); _MKT_GATE["ok"] = ok
+    return ok
+
+
 def _pump_scan_job(tf="1D"):
+    _gate = _market_gate_ok()
     _pscan = _pscan_state(tf)
-    _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="")
+    _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="", mkt_gate=_gate)
     ts, cached = _stocks_cache
     res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
     idx = {i["symbol"] for i in tv_data.INDICES}
@@ -836,7 +856,7 @@ def _pump_scan_job(tf="1D"):
             e = _clean({"symbol": sym, "name": name, "price": st["price"], "change": st.get("price_change", 0),
                         "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
                         "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
-            if st["score"] >= 10:
+            if st["score"] >= 10 and _gate:
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e); _tg_signal(tf, e, "pump")
             # dump/short picks removed per user decision: scan and signals are buy-only
@@ -877,7 +897,7 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0):
     if not busy and (refresh or (not fresh and not auto)):
         threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
         await asyncio.sleep(0.2)
-    out = {"tf": tf, **{k: _pscan[k] for k in ("state", "done", "total", "bull", "bear", "nodata", "short")}}
+    out = {"tf": tf, **{k: _pscan.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate")}}
     if _pscan.get("error"):
         out["error"] = _pscan["error"]
     return out
