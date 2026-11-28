@@ -399,10 +399,14 @@ _TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", os.environ.get("BOT_TOKEN", "")
 _TG_ADMIN = os.environ.get("TG_CHAT_ID", "")  # owner/admin chat id
 _GH_TOKEN = os.environ.get("GH_SYNC_TOKEN", "")
 _GIST_ID = os.environ.get("TG_GIST_ID", "")
+_SUBS_TOKEN = os.environ.get("GH_SUBS_TOKEN", "")
+_SUBS_REPO = os.environ.get("GH_SUBS_REPO", "")   # e.g. traderai860/egx-subs (private)
 _TG_FILE = Path("data/tg_signals.json")            # dedupe keys: survives restarts of the same deploy (Render ephemeral disk)
 _TG_SUBS_FILE = Path("data/tg_subscribers.json")   # local cache; the secret gist is the durable copy
 _TG_SENT = set()
-_TG_SUBS = {}   # chat_id(str) -> {name, username, status(pending/active/inactive), expires, requested_at}
+_TG_SUBS = {}   # chat_id(str) -> {name, username, status(pending/active/inactive), expires}
+_TG_STORE = "local"   # repo | gist | local
+_TG_REPO_SHA = None
 _TG_LOCK = threading.Lock()
 _TG_TF_AR = {"5": "5 دقايق", "15": "15 دقيقة", "30": "30 دقيقة", "60": "ساعة", "240": "4 ساعات", "1D": "يومي", "1W": "أسبوعي"}
 try:
@@ -415,14 +419,57 @@ def _tg_today():
     return time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 3600))  # Cairo (UTC+2)
 
 
+def _repo_read():
+    """Read subscribers.json from the private repo. Returns (data_dict_or_None, sha_or_None, status)."""
+    try:
+        r = _rq.get(f"https://api.github.com/repos/{_SUBS_REPO}/contents/subscribers.json",
+                    headers={"Authorization": f"Bearer {_SUBS_TOKEN}", "Accept": "application/vnd.github+json"}, timeout=10)
+        if r.status_code == 404:
+            return None, None, 404
+        j = r.json()
+        import base64 as _b64
+        return _json.loads(_b64.b64decode(j["content"]).decode("utf-8")), j.get("sha"), 200
+    except Exception as ex:
+        print(f"tg: repo load failed {type(ex).__name__}: {ex}", flush=True)
+        return None, None, -1
+
+
+def _repo_write(payload, sha=None):
+    """Write subscribers.json to the private repo. Returns the new file sha or None."""
+    import base64 as _b64
+    body = {"message": "update subscribers", "content": _b64.b64encode(_json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii")}
+    if sha:
+        body["sha"] = sha
+    r = _rq.put(f"https://api.github.com/repos/{_SUBS_REPO}/contents/subscribers.json",
+                headers={"Authorization": f"Bearer {_SUBS_TOKEN}", "Accept": "application/vnd.github+json"},
+                json=body, timeout=10)
+    if r.status_code in (200, 201):
+        return r.json().get("content", {}).get("sha")
+    if r.status_code == 409 and sha:  # stale sha: re-read and retry once
+        _, fresh, st = _repo_read()
+        if st == 200 and fresh != sha:
+            return _repo_write(payload, fresh)
+    print(f"tg: repo write HTTP {r.status_code}", flush=True)
+    return None
+
+
 def _subs_load():
-    global _TG_SUBS
+    global _TG_SUBS, _TG_STORE
     data = None
-    if _GH_TOKEN and _GIST_ID:
+    if _SUBS_TOKEN and _SUBS_REPO:
+        data, _TG_REPO_SHA, st = _repo_read()
+        if st == 200:
+            _TG_STORE = "repo"
+        elif st == 404:
+            _TG_STORE = "repo"  # first boot on repo storage: initialize below
+        else:
+            print("tg: repo read error, falling back to local cache", flush=True)
+    if data is None and _TG_STORE != "repo" and _GH_TOKEN and _GIST_ID:
         try:
             r = _rq.get(f"https://api.github.com/gists/{_GIST_ID}",
                         headers={"Authorization": f"Bearer {_GH_TOKEN}", "Accept": "application/vnd.github+json"}, timeout=10)
             data = _json.loads(r.json()["files"]["subscribers.json"]["content"])
+            _TG_STORE = "gist"
         except Exception as ex:
             print(f"tg: gist load failed {type(ex).__name__}: {ex}", flush=True)
             data = None
@@ -432,20 +479,36 @@ def _subs_load():
         except Exception:
             data = {}
     _TG_SUBS = data.get("subs", {}) if isinstance(data, dict) else {}
+    for _cid, _s in list(_TG_SUBS.items()):  # drop legacy unused fields
+        if isinstance(_s, dict):
+            _s.pop("requested_at", None)
     if _TG_ADMIN:  # the owner always has an active, non-expiring seat
-        _TG_SUBS.setdefault(_TG_ADMIN, {"name": "الأدمن", "username": "", "status": "active", "expires": None, "requested_at": _tg_today()})
+        _TG_SUBS.setdefault(_TG_ADMIN, {"name": "الأدمن", "username": "", "status": "active", "expires": None})
         _TG_SUBS[_TG_ADMIN]["status"] = "active"
         _TG_SUBS[_TG_ADMIN]["expires"] = None
+    if _TG_STORE == "repo" and data is None:
+        _subs_save()  # initialize the private-repo file on first boot
 
 
 def _subs_save():
+    global _TG_REPO_SHA
     payload = {"subs": _TG_SUBS, "updated": _tg_today()}
     try:
         _TG_SUBS_FILE.parent.mkdir(exist_ok=True)
         _TG_SUBS_FILE.write_text(_json.dumps(payload, ensure_ascii=False))
     except Exception:
         pass
-    if _GH_TOKEN and _GIST_ID:
+    if _TG_STORE == "repo" and _SUBS_TOKEN and _SUBS_REPO:
+        try:
+            new_sha = _repo_write(payload, _TG_REPO_SHA)
+            if new_sha:
+                _TG_REPO_SHA = new_sha
+                print("tg: repo save ok", flush=True)
+            else:
+                print("tg: repo save failed", flush=True)
+        except Exception as ex:
+            print(f"tg: repo save failed {type(ex).__name__}: {ex}", flush=True)
+    elif _GH_TOKEN and _GIST_ID:
         try:
             _rq.patch(f"https://api.github.com/gists/{_GIST_ID}",
                       headers={"Authorization": f"Bearer {_GH_TOKEN}", "Accept": "application/vnd.github+json"},
@@ -614,7 +677,7 @@ def _tg_signal(tf, e, kind):
 
 if _TG_TOKEN:
     _subs_load()
-    print(f"tg: bot wiring up, admin={_TG_ADMIN}, subs={len(_TG_SUBS)}, gist={'yes' if (_GH_TOKEN and _GIST_ID) else 'no'}", flush=True)
+    print(f"tg: bot wiring up, admin={_TG_ADMIN}, subs={len(_TG_SUBS)}, store={_TG_STORE}", flush=True)
     threading.Thread(target=_tg_poll, daemon=True).start()
 else:
     print("tg: TELEGRAM_BOT_TOKEN missing - bot disabled", flush=True)
