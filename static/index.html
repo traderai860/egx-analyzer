@@ -92,6 +92,8 @@ h3,h4{margin:10px 0 6px}
  <label><input type="checkbox" data-i="rsi"> RSI 14</label>
  <label><input type="checkbox" data-i="time"> الفواصل الزمنية</label>
  <label><input type="checkbox" data-i="tgt"> الدخول والأهداف</label>
+ <label><input type="checkbox" id="headcb"> مساحة فوق السعر</label>
+ <label><input type="checkbox" id="freecb"> مقياس سعري حر</label>
 </div>
 <div id="app">
  <div id="left"></div>
@@ -118,6 +120,7 @@ const f=x=>x==null?'-':(+x).toFixed(2);
 const LS=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}};
 const SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const S={sym:LS('egx_sym','COMI'),tf:LS('egx_tf','D'),tgl:Object.assign({sma20:true,sma50:false,ema20:false,ema50:false,ema100:false,ema200:false,vol:true,rsi:false,time:true,tgt:true},LS('egx_tgl',{})),
+ head:LS('egx_head',true),free:LS('egx_free',false),
  bars:[],T:[],step:86400,rec:null,time:null,quotes:{},stocks:[]};
 const TFL={'5':'5m','15':'15m','30':'30m','60':'1h','240':'4h','D':'1D','W':'1W'};
 const INTRA=tf=>tf!=='D'&&tf!=='W';
@@ -291,10 +294,29 @@ function showEmo(on){let e=$('emo');if(!e){e=document.createElement('div');e.id=
  e.innerHTML=EMO.map(x=>`<button style="font-size:18px;height:30px;color:#fff">${x}</button>`).join('');document.body.appendChild(e);
  e.querySelectorAll('button').forEach(b=>b.onclick=()=>{D.emoji=b.textContent;e.style.display='none'})}
  e.style.display=on?'grid':'none'}
-function resetZoom(){S.zoomP=null;const n=S.bars.length;chart.priceScale('right').applyOptions({autoScale:true});ts().setVisibleLogicalRange({from:n-120,to:n+14});dirty=true}
+function resetZoom(){S.zoomP=null;S.free=false;SV('egx_free',false);applyScale();const n=S.bars.length;chart.priceScale('right').applyOptions({autoScale:true});ts().setVisibleLogicalRange({from:n-120,to:n+14});dirty=true}
 function doZoom(d){const[a,b]=d.pts,l1=t2l(a.t),l2=t2l(b.t);if(Math.abs(l1-l2)<3||Math.abs(a.p-b.p)<=0)return;
  S.zoomP={min:Math.min(a.p,b.p),max:Math.max(a.p,b.p)};ts().setVisibleLogicalRange({from:Math.min(l1,l2),to:Math.max(l1,l2)});dirty=true}
-cs.applyOptions({autoscaleInfoProvider:base=>S.zoomP?{priceRange:{minValue:S.zoomP.min,maxValue:S.zoomP.max}}:base()});
+function drawRange(){let lo=null,hi=null;const put=v=>{if(typeof v!=='number'||!isFinite(v))return;lo=lo==null?v:Math.min(lo,v);hi=hi==null?v:Math.max(hi,v)};
+ (D.list||[]).forEach(d=>{if(!d||!d.pts)return;d.pts.forEach(p=>put(p&&p.p));
+  if(d.type==='fib'){try{fibLevels(d).forEach(L=>put(L.p))}catch(e){}}});
+ return{lo,hi}}
+cs.applyOptions({autoscaleInfoProvider:base=>{
+ if(S.zoomP)return{priceRange:{minValue:S.zoomP.min,maxValue:S.zoomP.max}};
+ const b=base(),br=b&&b.priceRange?b.priceRange:null,dr=drawRange();
+ let lo=br?br.minValue:dr.lo,hi=br?br.maxValue:dr.hi;
+ if(dr.lo!=null)lo=lo==null?dr.lo:Math.min(lo,dr.lo);
+ if(dr.hi!=null)hi=hi==null?dr.hi:Math.max(hi,dr.hi);
+ if(lo==null||hi==null||!(hi>lo))return b;
+ const span=hi-lo,top=S.head?span*0.45:span*0.06,bot=span*0.06;
+ return{priceRange:{minValue:lo-bot,maxValue:hi+top}}}});
+function applyScale(){chart.priceScale('right').applyOptions({autoScale:!S.free});
+ const f=$('freecb'),h=$('headcb');if(f)f.checked=!!S.free;if(h)h.checked=!!S.head;dirty=true}
+function setFree(on){S.free=!!on;SV('egx_free',S.free);applyScale()}
+function setHead(on){S.head=!!on;SV('egx_head',S.head);applyScale()}
+$('freecb').onchange=e=>setFree(e.target.checked);
+$('headcb').onchange=e=>setHead(e.target.checked);
+applyScale();
 function askText(x,y,cb){const i=document.createElement('input');i.style.cssText=`position:absolute;left:${x}px;top:${y-14}px;z-index:9;background:#1e222d;color:#fff;border:1px solid #2962ff;border-radius:4px;padding:4px 8px;font-size:14px;min-width:150px`;
  i.placeholder='اكتب النص ثم Enter';i.dir='auto';wrap.appendChild(i);setTimeout(()=>i.focus(),0);let done=false;
  const fin=ok=>{if(done)return;done=true;const v=i.value.trim();i.remove();if(ok&&v)cb(v);else{D.tool='cursor';toolUI()}};
@@ -442,9 +464,12 @@ function render(){const c=ctx;c.setTransform(DPR,0,0,DPR,0,0);c.direction='ltr';
  D.list.forEach(d=>drawOne(c,d,d.id===D.sel));
  if(D.creating)drawOne(c,D.creating,true);
  c.restore()}
-let lastSig='';
+let lastSig='',lastD='';
+const dSig=()=>(D.list||[]).map(d=>(d.pts||[]).map(p=>p&&p.p!=null?(+p.p).toFixed(2):'').join(',')).join(';');
 (function loop(){requestAnimationFrame(loop);const r=ts().getVisibleLogicalRange();
  const sig=[r&&r.from,r&&r.to,Y(100),Y(0),OW,OH,S.bars.length,S.bars.length?S.bars[S.bars.length-1].close:0].join('|');
+ const ds=dSig();
+ if(ds!==lastD){lastD=ds;if(!S.free&&!S.zoomP){const ps=chart.priceScale('right');ps.applyOptions({autoScale:false});ps.applyOptions({autoScale:true})}}
  if(dirty||sig!==lastSig){lastSig=sig;dirty=false;render()}})();
 
 /* ---------- التفاعل ---------- */
