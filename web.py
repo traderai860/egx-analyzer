@@ -393,75 +393,213 @@ def _pscan_state(tf):
 
 _tier_lock = threading.Lock()
 
-# ---------- Telegram signal push ----------
+# ---------- Telegram bot: signals + subscriptions ----------
 import json as _json
 _TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", os.environ.get("BOT_TOKEN", ""))
-_TG_CHAT_ENV = os.environ.get("TG_CHAT_ID", "")
-_TG_FILE = Path("data/tg_signals.json")  # survives restarts of the same deploy (Render ephemeral disk)
+_TG_ADMIN = os.environ.get("TG_CHAT_ID", "")  # owner/admin chat id
+_GH_TOKEN = os.environ.get("GH_SYNC_TOKEN", "")
+_GIST_ID = os.environ.get("TG_GIST_ID", "")
+_TG_FILE = Path("data/tg_signals.json")            # dedupe keys: survives restarts of the same deploy (Render ephemeral disk)
+_TG_SUBS_FILE = Path("data/tg_subscribers.json")   # local cache; the secret gist is the durable copy
 _TG_SENT = set()
-_TG_CHAT = ""
+_TG_SUBS = {}   # chat_id(str) -> {name, username, status(pending/active/inactive), expires, requested_at}
 _TG_LOCK = threading.Lock()
 _TG_TF_AR = {"5": "5 دقايق", "15": "15 دقيقة", "30": "30 دقيقة", "60": "ساعة", "240": "4 ساعات", "1D": "يومي", "1W": "أسبوعي"}
 try:
-    _d = _json.loads(_TG_FILE.read_text())
-    _TG_SENT = set(_d.get("sent", []))
-    _TG_CHAT = _d.get("chat_id", "")
+    _TG_SENT = set(_json.loads(_TG_FILE.read_text()).get("sent", []))
 except Exception:
     pass
 
 
-def _tg_store():
+def _tg_today():
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 3600))  # Cairo (UTC+2)
+
+
+def _subs_load():
+    global _TG_SUBS
+    data = None
+    if _GH_TOKEN and _GIST_ID:
+        try:
+            r = _rq.get(f"https://api.github.com/gists/{_GIST_ID}",
+                        headers={"Authorization": f"Bearer {_GH_TOKEN}", "Accept": "application/vnd.github+json"}, timeout=10)
+            data = _json.loads(r.json()["files"]["subscribers.json"]["content"])
+        except Exception:
+            data = None
+    if data is None:
+        try:
+            data = _json.loads(_TG_SUBS_FILE.read_text())
+        except Exception:
+            data = {}
+    _TG_SUBS = data.get("subs", {}) if isinstance(data, dict) else {}
+    if _TG_ADMIN:  # the owner always has an active, non-expiring seat
+        _TG_SUBS.setdefault(_TG_ADMIN, {"name": "الأدمن", "username": "", "status": "active", "expires": None, "requested_at": _tg_today()})
+        _TG_SUBS[_TG_ADMIN]["status"] = "active"
+        _TG_SUBS[_TG_ADMIN]["expires"] = None
+
+
+def _subs_save():
+    payload = {"subs": _TG_SUBS, "updated": _tg_today()}
     try:
-        _TG_FILE.parent.mkdir(exist_ok=True)
-        _TG_FILE.write_text(_json.dumps({"sent": sorted(_TG_SENT), "chat_id": _TG_CHAT}))
+        _TG_SUBS_FILE.parent.mkdir(exist_ok=True)
+        _TG_SUBS_FILE.write_text(_json.dumps(payload, ensure_ascii=False))
+    except Exception:
+        pass
+    if _GH_TOKEN and _GIST_ID:
+        try:
+            _rq.patch(f"https://api.github.com/gists/{_GIST_ID}",
+                      headers={"Authorization": f"Bearer {_GH_TOKEN}", "Accept": "application/vnd.github+json"},
+                      json={"files": {"subscribers.json": {"content": _json.dumps(payload, ensure_ascii=False)}}}, timeout=10)
+        except Exception:
+            pass
+
+
+def _sub_active(cid):
+    s = _TG_SUBS.get(str(cid))
+    if not s or s.get("status") != "active":
+        return False
+    exp = s.get("expires")
+    return not exp or exp >= _tg_today()
+
+
+def _tg_send(cid, txt):
+    try:
+        _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json={"chat_id": cid, "text": txt}, timeout=8)
     except Exception:
         pass
 
 
-def _tg_chat_id():
-    """Env var wins; otherwise discover from the last private chat that messaged the bot."""
-    global _TG_CHAT
-    if _TG_CHAT_ENV:
-        return _TG_CHAT_ENV
-    if _TG_CHAT:
-        return _TG_CHAT
-    try:
-        r = _rq.get(f"https://api.telegram.org/bot{_TG_TOKEN}/getUpdates", timeout=8)
-        ups = r.json().get("result", [])
-        chats = [u["message"]["chat"]["id"] for u in ups if u.get("message", {}).get("chat", {}).get("type") == "private"]
-        if chats:
-            _TG_CHAT = str(chats[-1])
-            _tg_store()
-    except Exception:
-        pass
-    return _TG_CHAT
+def _tg_admin(cmd):
+    parts = cmd.split()
+    if parts[0] == "/users":
+        if not _TG_SUBS:
+            return "مفيش مشتركين لسه."
+        lines = []
+        for cid, s in _TG_SUBS.items():
+            st = {"active": "✅ نشط", "pending": "⏳ معلق", "inactive": "⛔ موقوف"}.get(s.get("status"), s.get("status"))
+            if s.get("status") == "active" and s.get("expires") and s["expires"] < _tg_today():
+                st = "⌛ منتهي"
+            exp = f" حتى {s['expires']}" if s.get("expires") else ""
+            un = f" @{s['username']}" if s.get("username") else ""
+            lines.append(f"{st}{exp} | {s.get('name', '')}{un} | id {cid}")
+        return "👥 المشتركين:\n" + "\n".join(lines)
+    if parts[0] in ("/activate", "/deactivate"):
+        if len(parts) < 2:
+            return "الصيغة: /activate <id> [أيام] أو /deactivate <id>"
+        cid = parts[1]
+        s = _TG_SUBS.get(cid)
+        if not s:
+            return f"مفيش مشترك بالـ id ده: {cid}"
+        if parts[0] == "/deactivate":
+            s["status"] = "inactive"
+            _subs_save()
+            return f"⛔ اتوقف {s.get('name', '')} ({cid})"
+        days = 30
+        if len(parts) > 2:
+            try:
+                days = int(parts[2])
+            except Exception:
+                return "عدد الأيام لازم يكون رقم. مثال: /activate 123456 30 (أو 0 = بدون انتهاء)"
+        s["status"] = "active"
+        if days > 0:
+            exp = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 3600 + days * 86400))
+            s["expires"] = exp
+        else:
+            exp = None
+            s["expires"] = None
+        _subs_save()
+        _tg_send(cid, "🎉 اشتراكك اتفعل" + (f" حتى {exp}." if exp else " بدون تاريخ انتهاء.") + " إشارات البامب والدامب هتوصلك هنا.")
+        return f"✅ اتفعل {s.get('name', '')} ({cid})" + (f" حتى {exp}" if exp else " بدون انتهاء")
+    return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id>"
+
+
+def _tg_handle(msg):
+    chat = msg.get("chat", {})
+    cid = str(chat.get("id", ""))
+    if chat.get("type") != "private" or not cid:
+        return
+    txt = (msg.get("text") or "").strip()
+    frm = msg.get("from", {})
+    if cid == _TG_ADMIN and txt.startswith("/"):
+        _tg_send(cid, _tg_admin(txt))
+        return
+    if txt.startswith("/start"):
+        s = _TG_SUBS.get(cid)
+        if s and _sub_active(cid):
+            _tg_send(cid, "اشتراكك شغال بالفعل ✅ إشارات البامب والدامب بتوصلك هنا.")
+            return
+        if not s:
+            name = " ".join(x for x in [frm.get("first_name", ""), frm.get("last_name", "")] if x).strip() or "مستخدم"
+            _TG_SUBS[cid] = {"name": name, "username": frm.get("username", ""), "status": "pending",
+                             "expires": None, "requested_at": _tg_today()}
+            _subs_save()
+            _tg_send(cid, "أهلاً بيك 👋 طلبك اتسجل. الاشتراك مدفوع — هيتفعل بعد تأكيد الدفع.")
+            if _TG_ADMIN:
+                un = f" @{frm['username']}" if frm.get("username") else ""
+                _tg_send(_TG_ADMIN, f"🔔 طلب اشتراك جديد: {name}{un} | id {cid}\nفعله: /activate {cid} [أيام]")
+        elif s.get("status") == "pending":
+            _tg_send(cid, "طلبك لسه مستني التفعيل.")
+        else:
+            s["status"] = "pending"
+            _subs_save()
+            _tg_send(cid, "تمام، طلبك اتبعت للتفعيل تاني.")
+        return
+    if txt.startswith("/stop"):
+        s = _TG_SUBS.get(cid)
+        if s:
+            s["status"] = "inactive"
+            _subs_save()
+        _tg_send(cid, "اتوقف اشتراكك ⛔ ابعت /start في أي وقت عشان ترجع.")
+        return
+    if txt:
+        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /stop للإيقاف")
+
+
+def _tg_poll():
+    offset = 0
+    while True:
+        try:
+            r = _rq.get(f"https://api.telegram.org/bot{_TG_TOKEN}/getUpdates",
+                        params={"offset": offset, "timeout": 25}, timeout=35)
+            for u in r.json().get("result", []):
+                offset = u["update_id"] + 1
+                try:
+                    if u.get("message"):
+                        _tg_handle(u["message"])
+                except Exception:
+                    pass
+        except Exception:
+            time.sleep(5)
 
 
 def _tg_signal(tf, e, kind):
-    """One Telegram message per new signal, deduped per tf/symbol/kind/day (survives restarts)."""
+    """One Telegram message per new signal to every active subscriber, deduped per tf/symbol/kind/day."""
     if not _TG_TOKEN:
         return
-    day = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 3600))  # Cairo (UTC+2)
-    key = f"{day}:{tf}:{e['symbol']}:{kind}"
+    key = f"{_tg_today()}:{tf}:{e['symbol']}:{kind}"
     with _TG_LOCK:
         if key in _TG_SENT:
             return
         _TG_SENT.add(key)
-        _tg_store()
-    try:
-        chat = _tg_chat_id()
-        if not chat:
-            return
-        arrow = "🟢 بامب" if kind == "pump" else "🔻 دامب"
-        txt = (f"{arrow} | {e['symbol']} {e.get('name', '')}\n"
-               f"الإشارة: {e['signal']}\n"
-               f"نقاط: {e['score']} | RVOL: {e['rvol']}× | RSI: {e['rsi']}\n"
-               f"السعر: {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)\n"
-               f"الفريم: {_TG_TF_AR.get(tf, tf)}")
-        _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage",
-                 json={"chat_id": chat, "text": txt}, timeout=8)
-    except Exception:
-        pass
+        try:
+            _TG_FILE.parent.mkdir(exist_ok=True)
+            _TG_FILE.write_text(_json.dumps({"sent": sorted(_TG_SENT)}))
+        except Exception:
+            pass
+    arrow = "🟢 بامب" if kind == "pump" else "🔻 دامب"
+    txt = (f"{arrow} | {e['symbol']} {e.get('name', '')}\n"
+           f"الإشارة: {e['signal']}\n"
+           f"نقاط: {e['score']} | RVOL: {e['rvol']}× | RSI: {e['rsi']}\n"
+           f"السعر: {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)\n"
+           f"الفريم: {_TG_TF_AR.get(tf, tf)}")
+    with _TG_LOCK:
+        targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
+    for cid in targets:
+        _tg_send(cid, txt)
+
+
+if _TG_TOKEN:
+    _subs_load()
+    threading.Thread(target=_tg_poll, daemon=True).start()
 
 
 def _pump_scan_job(tf="1D"):
