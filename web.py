@@ -525,13 +525,91 @@ def _sub_active(cid):
     return not exp or exp >= _tg_today()
 
 
-def _tg_send(cid, txt):
+def _tg_send(cid, txt, kb=None):
     try:
-        r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json={"chat_id": cid, "text": txt}, timeout=8)
+        payload = {"chat_id": cid, "text": txt}
+        if kb:
+            payload["reply_markup"] = {"inline_keyboard": kb}
+        r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json=payload, timeout=8)
         if r.status_code != 200:
             print(f"tg: sendMessage to {cid} HTTP {r.status_code}: {r.text[:150]}", flush=True)
     except Exception as ex:
         print(f"tg: sendMessage to {cid} error {type(ex).__name__}: {ex}", flush=True)
+
+
+def _tg_answer_cb(qid, txt=""):
+    try:
+        _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/answerCallbackQuery", json={"callback_query_id": qid, "text": txt}, timeout=8)
+    except Exception:
+        pass
+
+
+def _tg_edit_admin_msg(mid, txt):
+    try:
+        _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/editMessageText",
+                 json={"chat_id": _TG_ADMIN, "message_id": mid, "text": txt}, timeout=8)
+    except Exception:
+        pass
+
+
+def _users_kb():
+    rows = []
+    for cid, s in _TG_SUBS.items():
+        if cid == _TG_ADMIN:
+            continue
+        name = (s.get("name") or cid)[:20]
+        st = s.get("status")
+        if st == "pending":
+            rows.append([{"text": f"✅ {name}", "callback_data": f"a:{cid}"},
+                         {"text": f"❌ {name}", "callback_data": f"r:{cid}"}])
+        elif st == "active":
+            rows.append([{"text": f"⛔ إيقاف {name}", "callback_data": f"d:{cid}"}])
+        else:
+            rows.append([{"text": f"✅ تفعيل {name}", "callback_data": f"a:{cid}"}])
+    return rows or None
+
+
+def _tg_callback(q):
+    qid = q.get("id")
+    if str(q.get("from", {}).get("id", "")) != _TG_ADMIN:
+        _tg_answer_cb(qid, "الأزرار دي للأدمن بس")
+        return
+    msg = q.get("message", {})
+    mid = msg.get("message_id")
+    base = (msg.get("text") or "").split("\n")[0]
+    try:
+        action, cid = (q.get("data") or "").split(":", 1)
+    except ValueError:
+        _tg_answer_cb(qid)
+        return
+    s = _TG_SUBS.get(cid)
+    if not s:
+        _tg_answer_cb(qid, "المشترك ده مش موجود")
+        return
+    name = s.get("name", cid)
+    if action == "a":
+        exp = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 3600 + 30 * 86400))
+        s["status"] = "active"
+        s["expires"] = exp
+        _subs_save()
+        _tg_send(cid, f"🎉 اشتراكك اتفعل حتى {exp}. إشارات البامب والدامب هتوصلك هنا.")
+        _tg_answer_cb(qid, "اتفعل ✅")
+        _tg_edit_admin_msg(mid, f"{base}\n✅ اتفعل {name} حتى {exp}")
+    elif action == "r":
+        s["status"] = "inactive"
+        s["expires"] = None
+        _subs_save()
+        _tg_send(cid, "طلب الاشتراك اترفض.")
+        _tg_answer_cb(qid, "اترفض ❌")
+        _tg_edit_admin_msg(mid, f"{base}\n❌ اترفض {name}")
+    elif action == "d":
+        s["status"] = "inactive"
+        _subs_save()
+        _tg_send(cid, "اتوقف اشتراكك ⛔ ابعت /start في أي وقت عشان ترجع.")
+        _tg_answer_cb(qid, "اتوقف ⛔")
+        _tg_edit_admin_msg(mid, f"{base}\n⛔ اتوقف {name}")
+    else:
+        _tg_answer_cb(qid)
 
 
 def _tg_admin(cmd):
@@ -586,7 +664,10 @@ def _tg_handle(msg):
     txt = (msg.get("text") or "").strip()
     frm = msg.get("from", {})
     if cid == _TG_ADMIN and txt.startswith("/"):
-        _tg_send(cid, _tg_admin(txt))
+        if txt.startswith("/users"):
+            _tg_send(cid, _tg_admin(txt), kb=_users_kb())
+        else:
+            _tg_send(cid, _tg_admin(txt))
         return
     if txt.startswith("/start"):
         s = _TG_SUBS.get(cid)
@@ -601,7 +682,9 @@ def _tg_handle(msg):
             _tg_send(cid, "أهلاً بيك 👋 طلبك اتسجل. الاشتراك مدفوع — هيتفعل بعد تأكيد الدفع.")
             if _TG_ADMIN:
                 un = f" @{frm['username']}" if frm.get("username") else ""
-                _tg_send(_TG_ADMIN, f"🔔 طلب اشتراك جديد: {name}{un} | id {cid}\nفعله: /activate {cid} [أيام]")
+                _tg_send(_TG_ADMIN, f"🔔 طلب اشتراك جديد: {name}{un} | id {cid}",
+                         kb=[[{"text": "✅ تفعيل 30 يوم", "callback_data": f"a:{cid}"}],
+                             [{"text": "❌ رفض", "callback_data": f"r:{cid}"}]])
         elif s.get("status") == "pending":
             _tg_send(cid, "طلبك لسه مستني التفعيل.")
         else:
@@ -640,6 +723,8 @@ def _tg_poll():
                 try:
                     if u.get("message"):
                         _tg_handle(u["message"])
+                    elif u.get("callback_query"):
+                        _tg_callback(u["callback_query"])
                 except Exception as ex:
                     print(f"tg: handle error {type(ex).__name__}: {ex}", flush=True)
         except Exception as ex:
