@@ -895,6 +895,7 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0):
     fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
     busy = _pscan["state"] in ("running", "prep")
     if not busy and (refresh or (not fresh and not auto)):
+        _pscan.update(state="prep", done=0, total=0, error="")  # mark busy before the thread's slow gate check, so the first poll never sees a stale idle
         threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
         await asyncio.sleep(0.2)
     out = {"tf": tf, **{k: _pscan.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate")}}
