@@ -247,7 +247,7 @@ const GROUPS=[
  {id:'shapes',tip:'Brushes and Shapes',secs:[['BRUSHES',['brush']],['SHAPES',['rect','rotrect','circle','ellipse','triangle','arc','curve']]]},
  {id:'text',tip:'Annotation Tools',secs:[['ANNOTATION',['text','note','comment','signpost','pricelabel']],['ICONS',['arrow','arrowup','arrowdown','flag','pin','emoji']]]}];
 GROUPS.forEach(g=>{g.tools=[].concat(...g.secs.map(s=>s[1]))});
-const UTIL=['magnet','lock','eye','trash','zoomreset'];
+const UTIL=['magnet','lock','eye','trash','savefile','loadfile','zoomreset'];
 const svg=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
 const GRP=LS('egx_grp',{});
 let FAV=LS('egx_favs',['trend','hline','fib','rect','text']);
@@ -312,11 +312,13 @@ left.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  else if(u==='lock')D.locked=!D.locked;
  else if(u==='eye')D.hidden=!D.hidden;
  else if(u==='trash'){if(D.list.length&&confirm('حذف كل الرسومات على هذا السهم؟')){D.list=[];D.sel=null;saveDr();selUI()}}
+ else if(u==='savefile')exportDr()
+ else if(u==='loadfile')$('drfile').click()
  else if(u==='favs'){FAVSHOW=!FAVSHOW;if(FAVSHOW&&!FAV.length)FAV=['trend','hline','fib','rect','text'];saveFav();buildFav()}
  toolUI();dirty=true});
 toolUI=function(){left.querySelectorAll('button').forEach(b=>{
   if(b.dataset.g){const g=GROUPS.find(x=>x.id===b.dataset.g);b.classList.toggle('on',g.tools.includes(D.tool)&&!(g.id==='cur'&&D.tool!=='cursor'))}
-  else{const u=b.dataset.u;b.classList.toggle('on',(u==='magnet'&&D.magnet)||(u==='lock'&&D.locked)||(u==='eye'&&D.hidden)||(u==='favs'&&FAVSHOW))}});
+  else{const u=b.dataset.u;b.classList.toggle('on',(u==='magnet'&&(D.magnet||ctrlDown))||(u==='lock'&&D.locked)||(u==='eye'&&D.hidden)||(u==='favs'&&FAVSHOW))}});
  $('chartwrap').style.cursor=D.tool==='cursor'?'':'crosshair';
  document.querySelectorAll('#favbar button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===D.tool))};
 
