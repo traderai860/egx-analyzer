@@ -512,7 +512,16 @@ def _tg_admin(cmd):
         _subs_save()
         _tg_send(cid, "🎉 اشتراكك اتفعل" + (f" حتى {exp}." if exp else " بدون تاريخ انتهاء.") + " إشارات البامب والدامب هتوصلك هنا.")
         return f"✅ اتفعل {s.get('name', '')} ({cid})" + (f" حتى {exp}" if exp else " بدون انتهاء")
-    return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id>"
+    if parts[0] == "/scan":
+        tf = parts[1] if len(parts) > 1 else "15"
+        if tf not in _PSCAN_TFS:
+            return "الفريمات المتاحة: 5 15 30 60 240 1D 1W — مثال: /scan 15"
+        st = _pscan_state(tf)
+        if st["state"] in ("running", "prep"):
+            return f"المسح ({_TG_TF_AR.get(tf, tf)}) شغال بالفعل: {st['done']}/{st['total']}"
+        threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
+        return f"🔍 بدأ مسح فريم {_TG_TF_AR.get(tf, tf)} — الإشارات الجديدة هتوصل هنا أول بأول."
+    return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id> • /scan [فريم]"
 
 
 def _tg_handle(msg):
