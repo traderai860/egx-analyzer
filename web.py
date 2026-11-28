@@ -391,14 +391,19 @@ def _pscan_state(tf):
     return _pscans.setdefault(tf, {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": []})
 
 
+_tier_lock = threading.Lock()
+
+
 def _pump_scan_job(tf="1D"):
     _pscan = _pscan_state(tf)
+    _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="")
     ts, cached = _stocks_cache
     res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
     idx = {i["symbol"] for i in tv_data.INDICES}
     syms = [(r["symbol"], r["name"]) for r in res if r["symbol"] not in idx]
-    _pscan.update(state="running", done=0, total=len(syms), bull=[], bear=[], nodata=[], short=[])
-    bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    with _tier_lock:  # one liquidity rebuild at a time, shared by all timeframes
+        bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    _pscan.update(state="running", done=0, total=len(syms))
 
     def getdf(sym):
         for _ in range(2):
@@ -446,17 +451,28 @@ def _pump_scan_job(tf="1D"):
     _pscan.update(state="done", t=time.time())
 
 
+def _pump_scan_job_safe(tf="1D"):
+    try:
+        _pump_scan_job(tf)
+    except Exception as e:
+        _pscan_state(tf).update(state="error", error=str(e)[:200])
+
+
 @app.get("/api/pump-scan")
-async def pump_scan_api(refresh: int = 0, tf: str = "1D"):
+async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0):
     tf = {"D": "1D", "W": "1W"}.get(tf, tf)
     if tf not in _PSCAN_TFS:
         raise HTTPException(400, "فريم غير مدعوم")
     _pscan = _pscan_state(tf)
     fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
-    if _pscan["state"] != "running" and (refresh or not fresh):
-        threading.Thread(target=_pump_scan_job, args=(tf,), daemon=True).start()
+    busy = _pscan["state"] in ("running", "prep")
+    if not busy and (refresh or (not fresh and not auto)):
+        threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
         await asyncio.sleep(0.2)
-    return {"tf": tf, **{k: _pscan[k] for k in ("state", "done", "total", "bull", "bear", "nodata", "short")}}
+    out = {"tf": tf, **{k: _pscan[k] for k in ("state", "done", "total", "bull", "bear", "nodata", "short")}}
+    if _pscan.get("error"):
+        out["error"] = _pscan["error"]
+    return out
 
 
 
