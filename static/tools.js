@@ -23,6 +23,7 @@ function pen(c,rec,base){const segs=[],rings=[];
  arc(cx,cy,r,a0,a1,o){o=o||{};if(!(r>0)||r>1e5||!isFinite(cx+cy))return;
   if(rec){const n=Math.max(8,Math.ceil(Math.abs(a1-a0)*14));let px=null,py=null;for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n,x=cx+r*Math.cos(a),y=cy+r*Math.sin(a);if(px!=null)segs.push([px,py,x,y]);px=x;py=y}return}
   c.save();c.beginPath();c.arc(cx,cy,r,Math.min(a0,a1),Math.max(a0,a1));c.globalAlpha=o.a==null?1:o.a;c.strokeStyle=o.col||base.col;c.lineWidth=o.w||base.w;c.setLineDash(o.dash||[]);c.stroke();c.restore()},
+ label(s,x,y,bg){if(rec||!isFinite(x+y))return;c.save();c.font='12px system-ui';const w=c.measureText(s).width+12;c.fillStyle=bg||base.col;c.globalAlpha=.92;c.fillRect(x,y-10,w,20);c.globalAlpha=1;c.fillStyle='#fff';c.fillText(s,x+6,y+4);c.restore()},
  text(s,x,y,col,al){if(rec||!isFinite(x+y))return;c.save();c.font='11px system-ui';c.fillStyle=col||base.col;c.textAlign=al||'left';c.fillText(s,x,y);c.restore()}};
  return P}
 const THIN=1;
@@ -113,8 +114,44 @@ reg('gannfan',{n:2,draw(P,d,q){const[a,b]=q,dx=b.x-a.x,dy=b.y-a.y;if(Math.abs(dx
  GFAN.forEach(([u,v,col])=>{const sl=base*u/v;P.line(a.x,a.y,a.x+dir*5000,a.y+dir*5000*sl,{col,w:u===1&&v===1?2:THIN});
   const lx=dir>0?W()-34:4;P.text(`${u}x${v}`,lx,a.y+(lx-a.x)*sl-3,col)})}});
 
+
+/* ---- batch 2: lines, channels, pitchforks ---- */
+ONE.push('crossline');
+reg('crossline',{n:1,draw(P,d,q){P.line(0,q[0].y,W(),q[0].y);P.line(q[0].x,0,q[0].x,H())}});
+reg('infoline',{n:2,draw(P,d,q,p){const[a,b]=q;P.line(a.x,a.y,b.x,b.y);
+ const dp=p[1].p-p[0].p,pc=dp/p[0].p*100,bars=Math.round(t2l(p[1].t)-t2l(p[0].t)),ang=-Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;
+ P.label(`${dp>=0?'+':''}${f(dp)} (${pc>=0?'+':''}${pc.toFixed(2)}%)  ${bars} bars  ${ang.toFixed(0)}\u00B0`,(a.x+b.x)/2+8,(a.y+b.y)/2-14,'#363a45')}});
+reg('trendangle',{n:2,draw(P,d,q){const[a,b]=q,ang=-Math.atan2(b.y-a.y,b.x-a.x),r=Math.min(60,Math.hypot(b.x-a.x,b.y-a.y)/2);
+ P.line(a.x,a.y,b.x,b.y);P.line(a.x,a.y,a.x+Math.max(80,Math.abs(b.x-a.x)),a.y,{col:'#787b86',dash:[4,4],w:THIN});
+ if(r>8)P.arc(a.x,a.y,r,Math.min(0,-ang),Math.max(0,-ang),{col:'#787b86',w:THIN});
+ P.text((ang*180/Math.PI).toFixed(1)+'\u00B0',a.x+r+6,a.y-6,'#d1d4dc')}});
+reg('regtrend',{n:2,draw(P,d,q,p){let l0=Math.round(t2l(p[0].t)),l1=Math.round(t2l(p[1].t));if(l0>l1)[l0,l1]=[l1,l0];l0=Math.max(0,l0);l1=Math.min(S.bars.length-1,l1);
+ if(l1-l0<1){P.line(q[0].x,q[0].y,q[1].x,q[1].y);return}
+ let sx=0,sy=0,sxx=0,sxy=0,n=l1-l0+1;for(let i=l0;i<=l1;i++){const x=i-l0,y=S.bars[i].close;sx+=x;sy+=y;sxx+=x*x;sxy+=x*y}
+ const m=(n*sxy-sx*sy)/(n*sxx-sx*sx||1),b0=(sy-m*sx)/n;let ss=0;for(let i=l0;i<=l1;i++){const e=S.bars[i].close-(b0+m*(i-l0));ss+=e*e}const sd=Math.sqrt(ss/n);
+ const at=(l,k)=>({x:xL(l),y:Y(b0+m*(l-l0)+sd*k)}),A=k=>at(l0,k),B=k=>at(l1,k);
+ P.poly([A(2),B(2),B(-2),A(-2)],{fill:d.color||'#2962ff',fa:.07,nostroke:true,close:true});
+ P.line(A(0).x,A(0).y,B(0).x,B(0).y,{dash:[5,4]});P.line(A(2).x,A(2).y,B(2).x,B(2).y);P.line(A(-2).x,A(-2).y,B(-2).x,B(-2).y);
+ P.line(A(1).x,A(1).y,B(1).x,B(1).y,{w:THIN,a:.5});P.line(A(-1).x,A(-1).y,B(-1).x,B(-1).y,{w:THIN,a:.5})}});
+reg('flatchannel',{n:3,draw(P,d,q){const[a,b,c]=q;P.line(a.x,a.y,b.x,b.y);P.line(a.x,c.y,b.x,c.y);
+ P.poly([a,b,{x:b.x,y:c.y},{x:a.x,y:c.y}],{fill:d.color||'#2962ff',fa:.1,nostroke:true,close:true})}});
+reg('disjoint',{n:4,draw(P,d,q){const[a,b,c,e]=q;P.line(a.x,a.y,b.x,b.y);P.line(c.x,c.y,e.x,e.y);
+ P.poly([a,b,e,c],{fill:d.color||'#2962ff',fa:.1,nostroke:true,close:true})}});
+function fork(P,d,q,mode){const[a,b,c]=q;let o=a;if(mode==='schiff')o={x:a.x,y:(a.y+b.y)/2};if(mode==='mod')o={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+ const m={x:(b.x+c.x)/2,y:(b.y+c.y)/2},dir={x:m.x-o.x,y:m.y-o.y},L=Math.hypot(dir.x,dir.y);if(L<1e-6)return;
+ const far=p=>({x:p.x+dir.x*4000/L,y:p.y+dir.y*4000/L});
+ P.line(b.x,b.y,c.x,c.y,{col:'#787b86',dash:[4,4],w:THIN});if(mode!=='orig')P.line(a.x,a.y,b.x,b.y,{col:'#787b86',dash:[2,4],w:THIN});
+ P.poly([b,far(b),far(c),c],{fill:d.color||'#2962ff',fa:.06,nostroke:true,close:true});
+ P.line(o.x,o.y,far(o).x,far(o).y);
+ P.line(b.x,b.y,far(b).x,far(b).y);P.line(c.x,c.y,far(c).x,far(c).y);
+ [.5].forEach(k=>{[b,c].forEach(e=>{const p={x:m.x+(e.x-m.x)*k,y:m.y+(e.y-m.y)*k};P.line(p.x,p.y,far(p).x,far(p).y,{col:'#787b86',w:THIN,dash:[5,4]})})})}
+reg('pitchfork',{n:3,draw(P,d,q){fork(P,d,q,'orig')}});
+reg('schiff',{n:3,draw(P,d,q){fork(P,d,q,'schiff')}});
+reg('modschiff',{n:3,draw(P,d,q){fork(P,d,q,'mod')}});
+
 /* ---- toolbar data ---- */
 const ICON={
+ crossline:'<path d="M3 12h18M12 3v18"/>',infoline:'<path d="M4 19L20 5"/><rect x="9" y="4" width="11" height="6" rx="1"/>',trendangle:'<path d="M4 19L19 7M4 19h16"/><path d="M11 19a7 7 0 00-2-5"/>',regtrend:'<path d="M4 17L20 8"/><path d="M4 12L20 3M4 22L20 13" opacity=".6"/>',flatchannel:'<path d="M4 18L16 6M4 21h16"/>',disjoint:'<path d="M3 16L12 6M12 20l9-8"/>',pitchfork:'<path d="M3 18L21 12M9 5l12 7M9 21l12-9"/>',schiff:'<path d="M3 15L21 12M9 5l12 7M9 21l12-9"/><circle cx="3" cy="15" r="1.3"/>',modschiff:'<path d="M6 14L21 12M9 5l12 7M9 21l12-9"/><circle cx="6" cy="14" r="1.3"/>',
  fibext:'<path d="M4 19l5-9 5 5"/><path d="M12 6h8M12 10h8M12 14h8M12 18h8"/>',
  fibchannel:'<path d="M3 18L13 8M6 21L16 11"/><path d="M12 5l9-1M14 9l7 0" opacity=".6"/>',
  fibtime:'<path d="M4 4v16M8 4v16M12 4v16M20 4v16"/>',
@@ -129,16 +166,16 @@ const ICON={
  gannsq:'<rect x="4" y="4" width="16" height="16"/><path d="M4 8h16M4 12h16M4 16h16M8 4v16M12 4v16M16 4v16"/>',
  gannsqfix:'<rect x="4" y="4" width="16" height="16"/><path d="M4 4l16 16M4 20L20 4"/><circle cx="12" cy="12" r="8"/>',
  gannfan:'<path d="M4 20L20 4M4 20L20 8M4 20L20 12M4 20L20 16M4 20L16 4M4 20L12 4"/>'};
-const EN={cursor:'Cursor',trend:'Trend Line',ray:'Ray',extended:'Extended Line',hline:'Horizontal Line',hray:'Horizontal Ray',vline:'Vertical Line',arrow:'Arrow',channel:'Parallel Channel',
+const EN={crossline:'Cross Line',infoline:'Info Line',trendangle:'Trend Angle',regtrend:'Regression Trend',flatchannel:'Flat Top/Bottom',disjoint:'Disjoint Channel',pitchfork:'Pitchfork',schiff:'Schiff Pitchfork',modschiff:'Modified Schiff Pitchfork',cursor:'Cursor',trend:'Trend Line',ray:'Ray',extended:'Extended Line',hline:'Horizontal Line',hray:'Horizontal Ray',vline:'Vertical Line',arrow:'Arrow',channel:'Parallel Channel',
  fib:'Fib Retracement',fibext:'Trend-Based Fib Extension',fibchannel:'Fib Channel',fibtime:'Fib Time Zone',fibfan:'Fib Speed Resistance Fan',fibtimeext:'Trend-Based Fib Time',fibcircles:'Fib Circles',fibspiral:'Fib Spiral',fibarcs:'Fib Speed Resistance Arcs',fibwedge:'Fib Wedge',pitchfan:'Pitchfan',
  gannbox:'Gann Box',gannsq:'Gann Square',gannsqfix:'Gann Square Fixed',gannfan:'Gann Fan',brush:'Brush',rect:'Rectangle',ellipse:'Ellipse',triangle:'Triangle',text:'Text',emoji:'Emoji',measure:'Measure',zoom:'Zoom In'};
-const AR={fibext:'امتداد فيبوناتشي (3 نقاط)',fibchannel:'قناة فيبوناتشي',fibtime:'مناطق فيبوناتشي الزمنية',fibtimeext:'زمن فيبوناتشي حسب الاتجاه',fibfan:'مروحة مقاومة السرعة',fibcircles:'دوائر فيبوناتشي',fibspiral:'حلزون فيبوناتشي',fibarcs:'أقواس مقاومة السرعة',fibwedge:'إسفين فيبوناتشي',pitchfan:'مروحة بيتش',gannbox:'صندوق غان',gannsq:'مربع غان',gannsqfix:'مربع غان ثابت',gannfan:'مروحة غان'};
+const AR={crossline:'خط متقاطع',infoline:'خط معلومات',trendangle:'زاوية الاتجاه',regtrend:'اتجاه الانحدار',flatchannel:'قناة علوية/سفلية مسطحة',disjoint:'قناة منفصلة',pitchfork:'شوكة أندروز',schiff:'شوكة شيف',modschiff:'شوكة شيف المعدلة',fibext:'امتداد فيبوناتشي (3 نقاط)',fibchannel:'قناة فيبوناتشي',fibtime:'مناطق فيبوناتشي الزمنية',fibtimeext:'زمن فيبوناتشي حسب الاتجاه',fibfan:'مروحة مقاومة السرعة',fibcircles:'دوائر فيبوناتشي',fibspiral:'حلزون فيبوناتشي',fibarcs:'أقواس مقاومة السرعة',fibwedge:'إسفين فيبوناتشي',pitchfan:'مروحة بيتش',gannbox:'صندوق غان',gannsq:'مربع غان',gannsqfix:'مربع غان ثابت',gannfan:'مروحة غان'};
 const TL={};TOOLS.forEach(t=>{if(t[0]!=='-')TL[t[0]]={name:EN[t[0]]||t[1],ar:t[1],icon:t[2]}});
 Object.keys(ICON).forEach(k=>TL[k]={name:EN[k],ar:AR[k],icon:ICON[k]});
 TL.fib.name='Fib Retracement';TL.fib.ar='فيبوناتشي ارتداد';
 const GROUPS=[
  {id:'cur',tip:'Cursor',secs:[['',['cursor']]]},
- {id:'lines',tip:'Trend Line Tools',secs:[['LINES',['trend','ray','extended','hline','hray','vline']],['CHANNELS',['channel']]]},
+ {id:'lines',tip:'Trend Line Tools',secs:[['LINES',['trend','ray','infoline','extended','trendangle','hline','hray','vline','crossline']],['CHANNELS',['channel','regtrend','flatchannel','disjoint']],['PITCHFORKS',['pitchfork','schiff','modschiff']]]},
  {id:'fib',tip:'Gann and Fibonacci Tools',secs:[['FIBONACCI',['fib','fibext','fibchannel','fibtime','fibfan','fibtimeext','fibcircles','fibspiral','fibarcs','fibwedge','pitchfan']],['GANN',['gannbox','gannsq','gannsqfix','gannfan']]]},
  {id:'shapes',tip:'Brushes and Shapes',secs:[['BRUSHES',['brush']],['SHAPES',['rect','ellipse','triangle']]]},
  {id:'text',tip:'Annotation Tools',secs:[['ANNOTATION',['text','emoji','arrow']]]},
