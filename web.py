@@ -581,6 +581,14 @@ def _scan_btn_kb():
             [{"text": "🕐 ساعة", "callback_data": "s:60"}, {"text": "📅 يومي", "callback_data": "s:1D"}]]
 
 
+def _wyk_line(phase):
+    """Wyckoff phase line for scan rows. The neutral 'داخل النطاق' phase is dropped: it is on almost
+    every stock, so in a list it is noise. Event phases (Spring/Test/SOS/LPS/Upthrust/SOW) are shown."""
+    if not phase or str(phase).startswith("⚪"):
+        return ""
+    return f"🧭 Wyckoff: {phase}"
+
+
 def _scan_results_text(tf):
     """Summary of the last finished scan on tf, with entry/target/stop and the market caution line."""
     st = _pscan_state(tf)
@@ -594,6 +602,9 @@ def _scan_results_text(tf):
               f" | {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)")
         if e.get("entry") and e.get("target") and e.get("stop"):
             ln += f"\n📥 دخول {e['entry']} | 🎯 هدف {e['target']} | 🛑 وقف {e['stop']} | RR 1:{e.get('rr', 0)}"
+        wl = _wyk_line(e.get("wyckoff_phase"))
+        if wl:
+            ln += "\n" + wl
         lines.append(ln)
     if not bull:
         lines.append("مفيش مرشحات حالياً.")
@@ -840,6 +851,9 @@ def _tg_signal(tf, e, kind, gate=True):
            f"نقاط: {e['score']} | RVOL: {e['rvol']}× | RSI: {e['rsi']}\n"
            f"السعر: {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)\n"
            f"الفريم: {_TG_TF_AR.get(tf, tf)}")
+    wl = _wyk_line(e.get("wyckoff_phase"))
+    if wl:
+        txt += "\n" + wl
     if e.get("entry") and e.get("target") and e.get("stop"):
         sign = "+" if kind == "pump" else "-"
         txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
