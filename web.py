@@ -454,7 +454,7 @@ def _repo_write(payload, sha=None):
 
 
 def _subs_load():
-    global _TG_SUBS, _TG_STORE
+    global _TG_SUBS, _TG_STORE, _TG_REPO_SHA
     data = None
     if _SUBS_TOKEN and _SUBS_REPO:
         data, _TG_REPO_SHA, st = _repo_read()
@@ -500,6 +500,10 @@ def _subs_save():
         pass
     if _TG_STORE == "repo" and _SUBS_TOKEN and _SUBS_REPO:
         try:
+            if not _TG_REPO_SHA:  # unknown sha (e.g. older boots): re-read so the write includes it
+                _, cur_sha, st = _repo_read()
+                if st == 200:
+                    _TG_REPO_SHA = cur_sha
             new_sha = _repo_write(payload, _TG_REPO_SHA)
             if new_sha:
                 _TG_REPO_SHA = new_sha
@@ -569,9 +573,85 @@ def _users_kb():
     return rows or None
 
 
+_SCAN_BTN_TFS = {"15": "ربع ساعة", "30": "نص ساعة", "60": "ساعة", "1D": "يومي"}
+
+
+def _scan_btn_kb():
+    return [[{"text": "⏱ ربع ساعة", "callback_data": "s:15"}, {"text": "⏱ نص ساعة", "callback_data": "s:30"}],
+            [{"text": "🕐 ساعة", "callback_data": "s:60"}, {"text": "📅 يومي", "callback_data": "s:1D"}]]
+
+
+def _scan_results_text(tf):
+    """Summary of the last finished scan on tf, with entry/target/stop and the market caution line."""
+    st = _pscan_state(tf)
+    lbl = _TG_TF_AR.get(tf, tf)
+    bull = sorted(st["bull"], key=lambda x: -x["score"])
+    scanned = st["total"] - len(st["nodata"]) - len(st["short"])
+    lines = [f"🔍 نتايج مسح البامب ({lbl}، شراء فقط)",
+             f"🟢 شراء: {len(bull)} | اتمسح {scanned} من {st['total']} سهم"]
+    for e in bull[:10]:
+        ln = (f"🟢 {e['symbol']} {e.get('name', '')} | نقاط {e['score']} | RVOL {e['rvol']}× | RSI {e['rsi']}"
+              f" | {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)")
+        if e.get("entry") and e.get("target") and e.get("stop"):
+            ln += f"\n📥 دخول {e['entry']} | 🎯 هدف {e['target']} | 🛑 وقف {e['stop']} | RR 1:{e.get('rr', 0)}"
+        lines.append(ln)
+    if not bull:
+        lines.append("مفيش مرشحات حالياً.")
+    elif len(bull) > 10:
+        lines.append(f"…وفيه {len(bull) - 10} تانيين على الموقع.")
+    if not st.get("mkt_gate", True):
+        lines.append("⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة")
+    return "\n".join(lines)
+
+
+def _tg_scan_waiter(cid, tf):
+    """Wait for the tf scan to finish, then deliver results to the chat that asked."""
+    lbl = _SCAN_BTN_TFS.get(tf, tf)
+    t0 = time.time()
+    while time.time() - t0 < 900:
+        time.sleep(10)
+        st = _pscan_state(tf)
+        if st["state"] == "done":
+            _tg_send(cid, _scan_results_text(tf))
+            return
+        if st["state"] == "error":
+            _tg_send(cid, f"⚠️ المسح ({lbl}) وقف بمشكلة: {st.get('error', 'غير معروفة')}\nجرب /scan تاني.")
+            return
+    _tg_send(cid, f"⚠️ المسح ({lbl}) خد وقت أطول من المتوقع. جرب /scan تاني.")
+
+
+def _tg_scan_press(cid, tf):
+    """A scan button press: only ever starts a scan on demand, never automatically."""
+    lbl = _SCAN_BTN_TFS.get(tf)
+    if not lbl:
+        return
+    _pscan = _pscan_state(tf)
+    fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
+    busy = _pscan["state"] in ("running", "prep")
+    if fresh:
+        _tg_send(cid, _scan_results_text(tf))
+        return
+    if not busy:
+        _pscan.update(state="prep", done=0, total=0, error="")
+        threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
+        _tg_send(cid, f"🔍 بدأ مسح ({lbl}) — أول مسح بياخد 4-8 دقايق. هبعتلك النتايج هنا أول ما يخلص.")
+    else:
+        _tg_send(cid, f"⏳ فيه مسح شغال على ({lbl}) دلوقتي — هبعتلك النتايج أول ما يخلص.")
+    threading.Thread(target=_tg_scan_waiter, args=(cid, tf), daemon=True).start()
+
+
 def _tg_callback(q):
     qid = q.get("id")
-    if str(q.get("from", {}).get("id", "")) != _TG_ADMIN:
+    frm_id = str(q.get("from", {}).get("id", ""))
+    data = q.get("data") or ""
+    if data.startswith("s:"):  # scan timeframe buttons: owner + active subscribers
+        if frm_id != _TG_ADMIN and not _sub_active(frm_id):
+            _tg_answer_cb(qid, "الأزرار دي للمشتركين النشطين بس")
+            return
+        _tg_answer_cb(qid, "تمام 🔍")
+        _tg_scan_press(frm_id, data[2:])
+        return
+    if frm_id != _TG_ADMIN:
         _tg_answer_cb(qid, "الأزرار دي للأدمن بس")
         return
     msg = q.get("message", {})
@@ -592,7 +672,7 @@ def _tg_callback(q):
         s["status"] = "active"
         s["expires"] = exp
         _subs_save()
-        _tg_send(cid, f"🎉 اشتراكك اتفعل حتى {exp}. إشارات البامب والدامب هتوصلك هنا.")
+        _tg_send(cid, f"🎉 اشتراكك اتفعل حتى {exp}. إشارات البامب (شراء فقط) هتوصلك هنا، وابعت /scan تدوس مسح على أي فريم.")
         _tg_answer_cb(qid, "اتفعل ✅")
         _tg_edit_admin_msg(mid, f"{base}\n✅ اتفعل {name} حتى {exp}")
     elif action == "r":
@@ -651,7 +731,7 @@ def _tg_admin(cmd):
             exp = None
             s["expires"] = None
         _subs_save()
-        _tg_send(cid, "🎉 اشتراكك اتفعل" + (f" حتى {exp}." if exp else " بدون تاريخ انتهاء.") + " إشارات البامب والدامب هتوصلك هنا.")
+        _tg_send(cid, "🎉 اشتراكك اتفعل" + (f" حتى {exp}." if exp else " بدون تاريخ انتهاء.") + " إشارات البامب (شراء فقط) هتوصلك هنا، وابعت /scan تدوس مسح على أي فريم.")
         return f"✅ اتفعل {s.get('name', '')} ({cid})" + (f" حتى {exp}" if exp else " بدون انتهاء")
     return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id>"
 
@@ -663,6 +743,12 @@ def _tg_handle(msg):
         return
     txt = (msg.get("text") or "").strip()
     frm = msg.get("from", {})
+    if txt.startswith("/scan"):
+        if cid == _TG_ADMIN or _sub_active(cid):
+            _tg_send(cid, "اختار فريم المسح 🔍 (شراء فقط — المسح بيبدأ بس لما تدوس زرار):", kb=_scan_btn_kb())
+        else:
+            _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
+        return
     if cid == _TG_ADMIN and txt.startswith("/"):
         if txt.startswith("/users"):
             _tg_send(cid, _tg_admin(txt), kb=_users_kb())
@@ -672,7 +758,7 @@ def _tg_handle(msg):
     if txt.startswith("/start"):
         s = _TG_SUBS.get(cid)
         if s and _sub_active(cid):
-            _tg_send(cid, "اشتراكك شغال بالفعل ✅ إشارات البامب والدامب بتوصلك هنا.")
+            _tg_send(cid, "اشتراكك شغال بالفعل ✅ إشارات البامب بتوصلك هنا. ابعت /scan عشان تدوس مسح على أي فريم.")
             return
         if not s:
             name = " ".join(x for x in [frm.get("first_name", ""), frm.get("last_name", "")] if x).strip() or "مستخدم"
@@ -700,7 +786,7 @@ def _tg_handle(msg):
         _tg_send(cid, "اتوقف اشتراكك ⛔ ابعت /start في أي وقت عشان ترجع.")
         return
     if txt:
-        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /stop للإيقاف")
+        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /scan للمسح • /stop للإيقاف")
 
 
 def _tg_poll():
