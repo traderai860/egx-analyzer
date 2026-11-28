@@ -383,10 +383,16 @@ async def pump_ai(symbol: str):
     return await asyncio.to_thread(_pump_ai, symbol)
 
 
-_pscan = {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": []}
+_pscans = {}
+_PSCAN_TFS = {"5", "15", "30", "60", "240", "1D", "1W"}
 
 
-def _pump_scan_job():
+def _pscan_state(tf):
+    return _pscans.setdefault(tf, {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": []})
+
+
+def _pump_scan_job(tf="1D"):
+    _pscan = _pscan_state(tf)
     ts, cached = _stocks_cache
     res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
     idx = {i["symbol"] for i in tv_data.INDICES}
@@ -397,7 +403,7 @@ def _pump_scan_job():
     def getdf(sym):
         for _ in range(2):
             try:
-                df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=250))
+                df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=250, interval=tf))
                 if df is not None and len(df) >= 1:
                     return df
             except Exception:
@@ -441,12 +447,16 @@ def _pump_scan_job():
 
 
 @app.get("/api/pump-scan")
-async def pump_scan_api(refresh: int = 0):
+async def pump_scan_api(refresh: int = 0, tf: str = "1D"):
+    tf = {"D": "1D", "W": "1W"}.get(tf, tf)
+    if tf not in _PSCAN_TFS:
+        raise HTTPException(400, "فريم غير مدعوم")
+    _pscan = _pscan_state(tf)
     fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
     if _pscan["state"] != "running" and (refresh or not fresh):
-        threading.Thread(target=_pump_scan_job, daemon=True).start()
+        threading.Thread(target=_pump_scan_job, args=(tf,), daemon=True).start()
         await asyncio.sleep(0.2)
-    return {k: _pscan[k] for k in ("state", "done", "total", "bull", "bear", "nodata", "short")}
+    return {"tf": tf, **{k: _pscan[k] for k in ("state", "done", "total", "bull", "bear", "nodata", "short")}}
 
 
 

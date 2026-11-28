@@ -81,17 +81,23 @@ document.getElementById('pmgo').onclick=run;document.getElementById('pmind').onc
 document.getElementById('pmai').onclick=async()=>{const sym=S.sym;let box=document.getElementById('pmaibox');if(!box){await run();box=document.getElementById('pmaibox')}
  box.innerHTML='<div class="disc">🤖 جاري تحليل AI (ممكن ياخد دقيقة)...</div>';
  try{const r=await fetch('/api/pump-ai/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);box.innerHTML=`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px">${md(j.text)}<div class="disc">النموذج: ${esc(j.model)}</div></div>`}catch(e){box.textContent='⚠️ '+e.message}};
-let poll=null;
-async function scan(refresh){const box=document.getElementById('pmscanbox');showTab();
- try{const r=await fetch('/api/pump-scan'+(refresh?'?refresh=1':''));const j=await r.json();
+let poll=null,scanTF=null;
+const ARTF={'5':'5 دقايق','15':'15 دقيقة','30':'30 دقيقة','60':'ساعة','240':'4 ساعات','1D':'يومي','1W':'أسبوعي'};
+const apiTF=()=>S.tf==='D'?'1D':S.tf==='W'?'1W':S.tf;
+async function scan(refresh,tf){const box=document.getElementById('pmscanbox');showTab();
+ tf=tf||apiTF();scanTF=tf;
+ try{const r=await fetch('/api/pump-scan?tf='+tf+(refresh?'&refresh=1':''));const j=await r.json();
+  if(j.tf)tf=j.tf;scanTF=tf;const lbl=ARTF[tf]||tf;
   const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${esc(x.symbol)}</b> ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)</div>`;
-  if(j.state==='running'){box.innerHTML=`<div class="rep">🔍 جاري المسح... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب | 🔻 ${j.bear.length} دامب</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0),4000);return}
-  box.innerHTML=`<div class="rep"><b>مرشحات Pump/Dump (يومي، نقاط ≥ 10 أو ≤ -10)</b><br>🟢 شراء: ${j.bull.length} | 🔻 بيع/شورت: ${j.bear.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')}
+  if(j.state==='running'){box.innerHTML=`<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب | 🔻 ${j.bear.length} دامب</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0,tf),4000);return}
+  box.innerHTML=`<div class="rep"><b>مرشحات Pump/Dump (${lbl}، نقاط ≥ 10 أو ≤ -10)</b><br>🟢 شراء: ${j.bull.length} | 🔻 بيع/شورت: ${j.bear.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')}
  catch(e){box.textContent='⚠️ '+e.message}}
 document.getElementById('pmscan').onclick=()=>scan(1);
 /* toolbar button */
 const btn=document.createElement('button');btn.className='tbtn';btn.id='pumpbtn';btn.textContent='🔥 Pump';btn.onclick=()=>{showTab();run()};
 document.getElementById('indbtn').after(btn);
-setInterval(()=>{if(pane.classList.contains('on')&&lastSym&&lastSym!==S.sym)run()},1000);
+setInterval(()=>{if(!pane.classList.contains('on'))return;
+ if(lastSym&&lastSym!==S.sym)run();
+ if(scanTF&&scanTF!==apiTF())scan(0)},1000);
 setLines();
 })();
