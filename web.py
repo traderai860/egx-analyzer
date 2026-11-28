@@ -191,7 +191,8 @@ async def scan(direction: str = "long", limit: int = 10):
                     _ap = _atr_pct(_cdf)
                     row["atr_pct"] = _ap
                     row["wyckoff_phase"] = (_w or {}).get("phase")
-                    row["priority"] = bool(_is_wyk_event((_w or {}).get("phase")) and _ap is not None and _ap <= _prio_cap("1D"))
+                    row["wyckoff_score"] = (_w or {}).get("score")
+                    row["priority"] = bool(_is_wyk_event(_w) and _ap is not None and _ap <= _prio_cap("1D"))
             except Exception as _e:
                 print("scan priority error:", sym, _e, flush=True)
             res.append(row)
@@ -614,9 +615,12 @@ def _atr_pct(df):
         return None
 
 
-def _is_wyk_event(phase):
-    """True for an actual Wyckoff event (Spring/Test/SOS/LPS/Upthrust/SOW), not the neutral inside-range phase."""
-    return bool(phase) and not str(phase).startswith("⚪")
+def _is_wyk_event(w):
+    """True only for a bullish Phase D/E Wyckoff event (SOS or LPS). Springs/Tests are Phase C tests and
+    Upthrust/SOW are distribution: on the 1h backtest the star only carried an edge on Phase D/E."""
+    if not isinstance(w, dict):
+        return False
+    return bool(w.get("sos") or w.get("lps")) and not (w.get("upthrust") or w.get("sow"))
 
 
 def _wyk_line(phase):
@@ -649,7 +653,7 @@ def _scan_results_text(tf):
     elif len(bull) > 10:
         lines.append(f"…وفيه {len(bull) - 10} تانيين على الموقع.")
     if any(e.get("priority") for e in bull):
-        lines.append(f"⭐ = أولوية: حدث Wyckoff + تذبذب منخفض (ATR ≤ {_prio_cap(tf)}% على فريم {lbl})")
+        lines.append(f"⭐ = أولوية: حدث Wyckoff صاعد (Phase D/E) + تذبذب منخفض (ATR ≤ {_prio_cap(tf)}% على فريم {lbl})")
     if not st.get("mkt_gate", True):
         lines.append("⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة")
     return "\n".join(lines)
@@ -1000,7 +1004,7 @@ def _pump_scan_job(tf="1D"):
                         "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
             _ap = _atr_pct(df)
             e["atr_pct"] = _ap
-            e["priority"] = bool(_is_wyk_event(st.get("wyckoff_phase")) and _ap is not None and _ap <= _prio_cap(tf))
+            e["priority"] = bool(_is_wyk_event(st.get("wyckoff")) and _ap is not None and _ap <= _prio_cap(tf))
             if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning (per user msg 30610217)
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e); _tg_signal(tf, e, "pump", gate=_gate)

@@ -581,8 +581,8 @@ function renderTime(t){if(t.error){$('timebox').textContent=t.error;return}
  h+=`<p class="disc">${t.note}</p>`;$('timebox').innerHTML=h}
 async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></tr>';
  const r=await (await fetch('/api/scan?direction='+$('dir').value)).json();
- $('tbl').innerHTML='<tr><th>سهم</th><th>نقاط</th><th>دخول</th><th>وقف</th><th>هدف</th></tr>'+r.map(x=>`<tr class="sel" onclick="go('${x.symbol}')"><td>${x.priority?'<span title="أولوية: حدث Wyckoff + تذبذب منخفض (ATR ≤ 5.9% يومي)">⭐ </span>':''}${x.symbol}</td><td>${x.score}</td><td>${f(x.entry)}</td><td>${f(x.stop_loss)}</td><td>${f(x.target1)}</td></tr>`).join('')
- +(r.some(x=>x.priority)?'<tr><td colspan="5" style="color:#f0b90b;font-size:12px">⭐ أولوية: حدث Wyckoff + تذبذب منخفض (ATR ≤ 5.9% يومي) — الأسهم دي فوق في الترتيب</td></tr>':'')}
+ $('tbl').innerHTML='<tr><th>سهم</th><th>نقاط</th><th>دخول</th><th>وقف</th><th>هدف</th></tr>'+r.map(x=>`<tr class="sel" onclick="go('${x.symbol}')"><td>${x.priority?'<span title="أولوية: حدث Wyckoff صاعد (Phase D/E) + تذبذب منخفض (ATR ≤ 5.9% يومي)">⭐ </span>':''}${x.symbol}</td><td>${x.score}</td><td>${f(x.entry)}</td><td>${f(x.stop_loss)}</td><td>${f(x.target1)}</td></tr>`).join('')
+ +(r.some(x=>x.priority)?'<tr><td colspan="5" style="color:#f0b90b;font-size:12px">⭐ أولوية: حدث Wyckoff صاعد (Phase D/E) + تذبذب منخفض (ATR ≤ 5.9% يومي) — الأسهم دي فوق في الترتيب</td></tr>':'')}
 
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
