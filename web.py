@@ -734,7 +734,7 @@ def _tg_poll():
             time.sleep(5)
 
 
-def _tg_signal(tf, e, kind):
+def _tg_signal(tf, e, kind, gate=True):
     """One Telegram message per new signal to every active subscriber, deduped per tf/symbol/kind/day."""
     if not _TG_TOKEN:
         return
@@ -758,6 +758,8 @@ def _tg_signal(tf, e, kind):
         sign = "+" if kind == "pump" else "-"
         txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
                 f"\n🛑 وقف خسارة: {e['stop']} | RR 1:{e.get('rr', 0)}")
+    if not gate:
+        txt += "\n⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة"
     with _TG_LOCK:
         targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
     for cid in targets:
@@ -856,9 +858,9 @@ def _pump_scan_job(tf="1D"):
             e = _clean({"symbol": sym, "name": name, "price": st["price"], "change": st.get("price_change", 0),
                         "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
                         "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
-            if st["score"] >= 10 and _gate:
+            if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning (per user msg 30610217)
                 e.update(_scan_trade(df, sym + ".CA", "long"))
-                _pscan["bull"].append(e); _tg_signal(tf, e, "pump")
+                _pscan["bull"].append(e); _tg_signal(tf, e, "pump", gate=_gate)
             # dump/short picks removed per user decision: scan and signals are buy-only
         except Exception:
             _pscan["short"].append(sym)
