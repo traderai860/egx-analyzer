@@ -839,9 +839,7 @@ def _pump_scan_job(tf="1D"):
             if st["score"] >= 10:
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e); _tg_signal(tf, e, "pump")
-            elif st["score"] <= -10:
-                e.update(_scan_trade(df, sym + ".CA", "short"))
-                _pscan["bear"].append(e); _tg_signal(tf, e, "dump")
+            # dump/short picks removed per user decision: scan and signals are buy-only
         except Exception:
             _pscan["short"].append(sym)
         finally:

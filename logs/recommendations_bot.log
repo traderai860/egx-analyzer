@@ -1,2 +1,618 @@
 2026-11-28 07:52:47,356 - bot - INFO - 📊 تصنيف السيولة: small=38 mid=38 large=39
 2026-11-28 08:26:32,482 - bot - INFO - 📊 تصنيف السيولة: small=38 mid=38 large=39
+2026-11-28 15:52:46,374 - tv_data - WARNING - TradingView history failed for UNIP: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:46 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:47,213 - tv_data - WARNING - TradingView history failed for COMI: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:47 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:47,912 - tv_data - WARNING - TradingView history failed for ENGC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:47 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:48,715 - tv_data - WARNING - TradingView history failed for SMFR: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:48 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:49,212 - tv_data - WARNING - TradingView history failed for GGRN: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:49 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:49,710 - tv_data - WARNING - TradingView history failed for ENPI: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:49 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:50,212 - tv_data - WARNING - TradingView history failed for ASCM: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:50 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:50,710 - tv_data - WARNING - TradingView history failed for IDRE: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:50 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:54,251 - tv_data - WARNING - TradingView history failed for EGS65101C015: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:54 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:55,280 - tv_data - WARNING - TradingView history failed for MEGM: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:55 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:56,245 - tv_data - WARNING - TradingView history failed for MMHC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:56 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:52:58,246 - tv_data - WARNING - TradingView history failed for MIPH: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:52:58 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:01,246 - tv_data - WARNING - TradingView history failed for ODIN: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:01 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:02,245 - tv_data - WARNING - TradingView history failed for CCAP: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:02 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:04,249 - tv_data - WARNING - TradingView history failed for QNBE: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:04 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:05,251 - tv_data - WARNING - TradingView history failed for NEDA: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:05 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:07,247 - tv_data - WARNING - TradingView history failed for MOIL: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:07 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:08,246 - tv_data - WARNING - TradingView history failed for ADPC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:08 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:09,744 - tv_data - WARNING - TradingView history failed for SPHT: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:09 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:11,244 - tv_data - WARNING - TradingView history failed for EEII: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:11 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:12,746 - tv_data - WARNING - TradingView history failed for CCRS: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:12 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:18,204 - tv_data - WARNING - TradingView history failed for ICID: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:18 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:21,208 - tv_data - WARNING - TradingView history failed for DOMT: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:21 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:22,207 - tv_data - WARNING - TradingView history failed for ELSH: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:22 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:24,706 - tv_data - WARNING - TradingView history failed for EGWA: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:24 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:25,710 - tv_data - WARNING - TradingView history failed for ALUM: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:25 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:26,704 - tv_data - WARNING - TradingView history failed for TYCN: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:26 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:27,713 - tv_data - WARNING - TradingView history failed for CNFN: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:27 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:28,702 - tv_data - WARNING - TradingView history failed for COSG: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:28 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:29,704 - tv_data - WARNING - TradingView history failed for GTHE: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:29 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:30,704 - tv_data - WARNING - TradingView history failed for ALXD: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:30 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:32,204 - tv_data - WARNING - TradingView history failed for SCTS: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:32 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:34,708 - tv_data - WARNING - TradingView history failed for JUFO: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:34 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:35,709 - tv_data - WARNING - TradingView history failed for NFCI: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:35 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:37,204 - tv_data - WARNING - TradingView history failed for SDTI: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:37 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:38,211 - tv_data - WARNING - TradingView history failed for MPRC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:38 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:40,206 - tv_data - WARNING - TradingView history failed for HRHO: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:40 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:41,204 - tv_data - WARNING - TradingView history failed for BIDI: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:41 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:42,202 - tv_data - WARNING - TradingView history failed for LCSW: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:42 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:43,213 - tv_data - WARNING - TradingView history failed for ORHD: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:43 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:44,706 - tv_data - WARNING - TradingView history failed for ADRI: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:44 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:45,711 - tv_data - WARNING - TradingView history failed for FIRE: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:45 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:46,718 - tv_data - WARNING - TradingView history failed for AMII: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:46 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:47,701 - tv_data - WARNING - TradingView history failed for ATQA: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:47 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:48,705 - tv_data - WARNING - TradingView history failed for EASB: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:48 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:49,707 - tv_data - WARNING - TradingView history failed for MCQE: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:49 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:51,703 - tv_data - WARNING - TradingView history failed for EGS3I0S1C019: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:51 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:53,208 - tv_data - WARNING - TradingView history failed for EGS370O1C013: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:53 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:55,703 - tv_data - WARNING - TradingView history failed for OCAP: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:55 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:53:56,700 - tv_data - WARNING - TradingView history failed for MFPC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:53:56 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:07,196 - tv_data - WARNING - TradingView history failed for TRTO: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:07 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:08,194 - tv_data - WARNING - TradingView history failed for GGRN: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:08 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:09,194 - tv_data - WARNING - TradingView history failed for ASCM: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:09 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:10,736 - tv_data - WARNING - TradingView history failed for FTNS: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:10 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:11,740 - tv_data - WARNING - TradingView history failed for ENPI: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:11 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:12,695 - tv_data - WARNING - TradingView history failed for BIGP: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:12 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:13,694 - tv_data - WARNING - TradingView history failed for ZEOT: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:13 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:14,704 - tv_data - WARNING - TradingView history failed for CID: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:14 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:15,693 - tv_data - WARNING - TradingView history failed for INEG: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:15 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:17,195 - tv_data - WARNING - TradingView history failed for MMHC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:17 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:18,692 - tv_data - WARNING - TradingView history failed for KABO: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:18 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:19,697 - tv_data - WARNING - TradingView history failed for RACC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:19 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:21,153 - tv_data - WARNING - TradingView history failed for GOUR: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:21 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:21,740 - tv_data - WARNING - TradingView history failed for GOUR: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:21 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:22,697 - tv_data - WARNING - TradingView history failed for CCAP: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:22 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:23,699 - tv_data - WARNING - TradingView history failed for POCO: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:23 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:24,694 - tv_data - WARNING - TradingView history failed for QNBE: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:24 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:25,694 - tv_data - WARNING - TradingView history failed for NEDA: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:25 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:27,694 - tv_data - WARNING - TradingView history failed for VLMRA: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:27 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:28,691 - tv_data - WARNING - TradingView history failed for VERT: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:28 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:29,691 - tv_data - WARNING - TradingView history failed for SPHT: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:29 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:30,693 - tv_data - WARNING - TradingView history failed for KWIN: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:30 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:32,737 - tv_data - WARNING - TradingView history failed for CCRS: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:32 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:33,703 - tv_data - WARNING - TradingView history failed for PHGC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:33 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:34,697 - tv_data - WARNING - TradingView history failed for EGCH: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:34 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:35,697 - tv_data - WARNING - TradingView history failed for EPPK: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:35 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
+2026-11-28 15:55:36,698 - tv_data - WARNING - TradingView history failed for ANCC: Handshake status 429 Too Many Requests -+-+- {'date': 'Sat, 28 Nov 2026 13:55:36 GMT', 'content-type': 'text/html', 'content-length': '162', 'connection': 'keep-alive', 'server': 'tv'} -+-+- <html>
+<head><title>429 Too Many Requests</title></head>
+<body>
+<center><h1>429 Too Many Requests</h1></center>
+<hr><center>nginx</center>
+</body>
+</html>
+
