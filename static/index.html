@@ -489,7 +489,9 @@ const ONE=['hline','vline','text','emoji','hray'];
 function shouldCapture(x,y){if(!inPane(x,y))return false;if(D.creating||D.tool!=='cursor')return true;if(D.locked)return false;return !!hitAll(x,y)}
 function finish(d){D.creating=null;if(d.type==='zoom'){doZoom(d);D.tool='cursor';toolUI();dirty=true;return}if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
  D.list.push(d);D.sel=d.id;D.tool='cursor';saveDr();selUI();toolUI();dirty=true}
-function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;const{x,y}=rel(e);if(e.button>0)return;
+const UIQ='#selbar,#tplmenu,#ind,#emo,#left,#flyout,#favbar,#panel,#wl,#stocks,#topbar,#timebox';
+const inUI=e=>!!(e.target&&e.target.closest&&e.target.closest(UIQ));
+function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))return;const{x,y}=rel(e);if(e.button>0)return;
  if(!shouldCapture(x,y)){ if(inPane(x,y)&&D.sel){D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
  e.preventDefault();e.stopPropagation();
  if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
@@ -515,8 +517,8 @@ function onUp(e){const{x,y}=rel(e);
   if(d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){let s=snap(x,y);if(s){s=straightFrom(d,x,y,s);d.pts[1]=s}if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
  if(D.drag){D.drag=null;saveDr()}}
 wrap.addEventListener('pointerdown',onDown,true);
-wrap.addEventListener('mousedown',e=>{if(e.target&&e.target.tagName==='INPUT')return;const{x,y}=rel(e);if(D.creating||D.drag||(inPane(x,y)&&shouldCapture(x,y))){e.stopPropagation();e.preventDefault()}},true);
-wrap.addEventListener('touchstart',e=>{const{x,y}=rel(e);if(D.creating||D.tool!=='cursor'&&inPane(x,y)||shouldCapture(x,y)){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false});
+wrap.addEventListener('mousedown',e=>{if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))return;const{x,y}=rel(e);if(D.creating||D.drag||(inPane(x,y)&&shouldCapture(x,y))){e.stopPropagation();e.preventDefault()}},true);
+wrap.addEventListener('touchstart',e=>{if(inUI(e))return;const{x,y}=rel(e);if(D.creating||D.tool!=='cursor'&&inPane(x,y)||shouldCapture(x,y)){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false});
 wrap.addEventListener('touchmove',e=>{if(D.creating||D.drag){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false});
 window.addEventListener('pointermove',onMove);
 window.addEventListener('pointerup',onUp);
