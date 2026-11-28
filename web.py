@@ -393,6 +393,76 @@ def _pscan_state(tf):
 
 _tier_lock = threading.Lock()
 
+# ---------- Telegram signal push ----------
+import json as _json
+_TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", os.environ.get("BOT_TOKEN", ""))
+_TG_CHAT_ENV = os.environ.get("TG_CHAT_ID", "")
+_TG_FILE = Path("data/tg_signals.json")  # survives restarts of the same deploy (Render ephemeral disk)
+_TG_SENT = set()
+_TG_CHAT = ""
+_TG_LOCK = threading.Lock()
+_TG_TF_AR = {"5": "5 دقايق", "15": "15 دقيقة", "30": "30 دقيقة", "60": "ساعة", "240": "4 ساعات", "1D": "يومي", "1W": "أسبوعي"}
+try:
+    _d = _json.loads(_TG_FILE.read_text())
+    _TG_SENT = set(_d.get("sent", []))
+    _TG_CHAT = _d.get("chat_id", "")
+except Exception:
+    pass
+
+
+def _tg_store():
+    try:
+        _TG_FILE.parent.mkdir(exist_ok=True)
+        _TG_FILE.write_text(_json.dumps({"sent": sorted(_TG_SENT), "chat_id": _TG_CHAT}))
+    except Exception:
+        pass
+
+
+def _tg_chat_id():
+    """Env var wins; otherwise discover from the last private chat that messaged the bot."""
+    global _TG_CHAT
+    if _TG_CHAT_ENV:
+        return _TG_CHAT_ENV
+    if _TG_CHAT:
+        return _TG_CHAT
+    try:
+        r = _rq.get(f"https://api.telegram.org/bot{_TG_TOKEN}/getUpdates", timeout=8)
+        ups = r.json().get("result", [])
+        chats = [u["message"]["chat"]["id"] for u in ups if u.get("message", {}).get("chat", {}).get("type") == "private"]
+        if chats:
+            _TG_CHAT = str(chats[-1])
+            _tg_store()
+    except Exception:
+        pass
+    return _TG_CHAT
+
+
+def _tg_signal(tf, e, kind):
+    """One Telegram message per new signal, deduped per tf/symbol/kind/day (survives restarts)."""
+    if not _TG_TOKEN:
+        return
+    day = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 3600))  # Cairo (UTC+2)
+    key = f"{day}:{tf}:{e['symbol']}:{kind}"
+    with _TG_LOCK:
+        if key in _TG_SENT:
+            return
+        _TG_SENT.add(key)
+        _tg_store()
+    try:
+        chat = _tg_chat_id()
+        if not chat:
+            return
+        arrow = "🟢 بامب" if kind == "pump" else "🔻 دامب"
+        txt = (f"{arrow} | {e['symbol']} {e.get('name', '')}\n"
+               f"الإشارة: {e['signal']}\n"
+               f"نقاط: {e['score']} | RVOL: {e['rvol']}× | RSI: {e['rsi']}\n"
+               f"السعر: {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)\n"
+               f"الفريم: {_TG_TF_AR.get(tf, tf)}")
+        _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage",
+                 json={"chat_id": chat, "text": txt}, timeout=8)
+    except Exception:
+        pass
+
 
 def _pump_scan_job(tf="1D"):
     _pscan = _pscan_state(tf)
@@ -430,8 +500,10 @@ def _pump_scan_job(tf="1D"):
             e = _clean({"symbol": sym, "name": name, "price": st["price"], "change": st.get("price_change", 0),
                         "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
                         "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
-            if st["score"] >= 10: _pscan["bull"].append(e)
-            elif st["score"] <= -10: _pscan["bear"].append(e)
+            if st["score"] >= 10:
+                _pscan["bull"].append(e); _tg_signal(tf, e, "pump")
+            elif st["score"] <= -10:
+                _pscan["bear"].append(e); _tg_signal(tf, e, "dump")
         except Exception:
             _pscan["short"].append(sym)
         finally:

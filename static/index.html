@@ -196,7 +196,7 @@ async function loadBars(keep){
  clearTimeout(warmTimer);warmTimer=setTimeout(()=>{if(barsInFlight===key)$('status').textContent='السيرفر بيصحى من النوم — أول طلب بعد خمول ممكن ياخد ~40 ثانية...'},3000);
  try{const r=await fetch(`/api/bars/${sym}?tf=${tf}`);
   if(sym!==S.sym||tf!==S.tf)return;
-  if(!r.ok){$('status').textContent=(await r.json().catch(()=>({}))).detail||'لا توجد بيانات';S.bars=[];cs.setData([]);return}
+  if(!r.ok){$('status').textContent=(await r.json().catch(()=>({}))).detail||'لا توجد بيانات';if(!S.bars.length)cs.setData([]);return}
   const j=await r.json();S.bars=j.bars;applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة';S.live=true;
  }catch(e){$('status').textContent='تعذر تحميل البيانات'}
  finally{clearTimeout(warmTimer);if(barsInFlight===key)barsInFlight=null}}
