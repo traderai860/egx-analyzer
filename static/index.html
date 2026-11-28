@@ -297,9 +297,11 @@ function showEmo(on){let e=$('emo');if(!e){e=document.createElement('div');e.id=
 function resetZoom(){S.zoomP=null;S.free=false;SV('egx_free',false);applyScale();const n=S.bars.length;chart.priceScale('right').applyOptions({autoScale:true});ts().setVisibleLogicalRange({from:n-120,to:n+14});dirty=true}
 function doZoom(d){const[a,b]=d.pts,l1=t2l(a.t),l2=t2l(b.t);if(Math.abs(l1-l2)<3||Math.abs(a.p-b.p)<=0)return;
  S.zoomP={min:Math.min(a.p,b.p),max:Math.max(a.p,b.p)};ts().setVisibleLogicalRange({from:Math.min(l1,l2),to:Math.max(l1,l2)});dirty=true}
-function drawRange(){let lo=null,hi=null;const put=v=>{if(typeof v!=='number'||!isFinite(v))return;lo=lo==null?v:Math.min(lo,v);hi=hi==null?v:Math.max(hi,v)};
+function drawRange(){let lo=null,hi=null,fib=false;const put=v=>{if(typeof v!=='number'||!isFinite(v))return;lo=lo==null?v:Math.min(lo,v);hi=hi==null?v:Math.max(hi,v)};
  (D.list||[]).forEach(d=>{if(!d||!d.pts)return;d.pts.forEach(p=>put(p&&p.p));
+  if(d.type&&/fib/i.test(d.type))fib=true;
   if(d.type==='fib'){try{fibLevels(d).forEach(L=>put(L.p))}catch(e){}}});
+ if(fib&&lo!=null&&hi!=null&&hi>lo)hi+=(hi-lo)*0.62;
  return{lo,hi}}
 cs.applyOptions({autoscaleInfoProvider:base=>{
  if(S.zoomP)return{priceRange:{minValue:S.zoomP.min,maxValue:S.zoomP.max}};
