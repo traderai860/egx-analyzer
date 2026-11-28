@@ -423,7 +423,8 @@ def _subs_load():
             r = _rq.get(f"https://api.github.com/gists/{_GIST_ID}",
                         headers={"Authorization": f"Bearer {_GH_TOKEN}", "Accept": "application/vnd.github+json"}, timeout=10)
             data = _json.loads(r.json()["files"]["subscribers.json"]["content"])
-        except Exception:
+        except Exception as ex:
+            print(f"tg: gist load failed {type(ex).__name__}: {ex}", flush=True)
             data = None
     if data is None:
         try:
@@ -463,9 +464,11 @@ def _sub_active(cid):
 
 def _tg_send(cid, txt):
     try:
-        _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json={"chat_id": cid, "text": txt}, timeout=8)
-    except Exception:
-        pass
+        r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json={"chat_id": cid, "text": txt}, timeout=8)
+        if r.status_code != 200:
+            print(f"tg: sendMessage to {cid} HTTP {r.status_code}: {r.text[:150]}", flush=True)
+    except Exception as ex:
+        print(f"tg: sendMessage to {cid} error {type(ex).__name__}: {ex}", flush=True)
 
 
 def _tg_admin(cmd):
@@ -555,19 +558,31 @@ def _tg_handle(msg):
 
 
 def _tg_poll():
+    print("tg: poll thread started", flush=True)
     offset = 0
+    fails = 0
     while True:
         try:
             r = _rq.get(f"https://api.telegram.org/bot{_TG_TOKEN}/getUpdates",
                         params={"offset": offset, "timeout": 25}, timeout=35)
+            if r.status_code != 200:
+                fails += 1
+                if fails <= 5 or fails % 20 == 0:
+                    print(f"tg: getUpdates HTTP {r.status_code}: {r.text[:150]}", flush=True)
+                time.sleep(5)
+                continue
+            fails = 0
             for u in r.json().get("result", []):
                 offset = u["update_id"] + 1
                 try:
                     if u.get("message"):
                         _tg_handle(u["message"])
-                except Exception:
-                    pass
-        except Exception:
+                except Exception as ex:
+                    print(f"tg: handle error {type(ex).__name__}: {ex}", flush=True)
+        except Exception as ex:
+            fails += 1
+            if fails <= 5 or fails % 20 == 0:
+                print(f"tg: poll error {type(ex).__name__}: {ex}", flush=True)
             time.sleep(5)
 
 
@@ -599,7 +614,10 @@ def _tg_signal(tf, e, kind):
 
 if _TG_TOKEN:
     _subs_load()
+    print(f"tg: bot wiring up, admin={_TG_ADMIN}, subs={len(_TG_SUBS)}, gist={'yes' if (_GH_TOKEN and _GIST_ID) else 'no'}", flush=True)
     threading.Thread(target=_tg_poll, daemon=True).start()
+else:
+    print("tg: TELEGRAM_BOT_TOKEN missing - bot disabled", flush=True)
 
 
 def _pump_scan_job(tf="1D"):
