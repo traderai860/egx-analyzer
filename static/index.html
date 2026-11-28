@@ -412,7 +412,7 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;const{x,y}=rel
   const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:2};
   if(ONE.includes(d.type)){
    if(d.type==='emoji'){d.text=D.emoji;finish(d);return}
-   if(d.type==='text'){askText(x,y,t=>{d.text=t;finish(d)});return}
+   if(d.type==='text'||(window.XD&&XD.textTypes&&XD.textTypes.includes(d.type))){askText(x,y,t=>{d.text=t;finish(d)});return}
    finish(d);return}
   d.pts=[s,s];d.downX=x;d.downY=y;D.creating=d;dirty=true;return}
  const h=hitAll(x,y);if(h){D.list=D.list.filter(d=>!d.temp||d===h.d);D.sel=h.d.id;selUI();
@@ -493,4 +493,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=1"></script><script src="/static/tools.js?v=2"></script></body></html>
+</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=1"></script><script src="/static/tools.js?v=3"></script></body></html>

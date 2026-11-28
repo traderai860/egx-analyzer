@@ -24,6 +24,8 @@ function pen(c,rec,base){const segs=[],rings=[];
   if(rec){const n=Math.max(8,Math.ceil(Math.abs(a1-a0)*14));let px=null,py=null;for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n,x=cx+r*Math.cos(a),y=cy+r*Math.sin(a);if(px!=null)segs.push([px,py,x,y]);px=x;py=y}return}
   c.save();c.beginPath();c.arc(cx,cy,r,Math.min(a0,a1),Math.max(a0,a1));c.globalAlpha=o.a==null?1:o.a;c.strokeStyle=o.col||base.col;c.lineWidth=o.w||base.w;c.setLineDash(o.dash||[]);c.stroke();c.restore()},
  label(s,x,y,bg){if(rec||!isFinite(x+y))return;c.save();c.font='12px system-ui';const w=c.measureText(s).width+12;c.fillStyle=bg||base.col;c.globalAlpha=.92;c.fillRect(x,y-10,w,20);c.globalAlpha=1;c.fillStyle='#fff';c.fillText(s,x+6,y+4);c.restore()},
+ tbox(s,x,y,bg,fg){let w=s.length*7.5+16;if(rec){segs.push([x,y-16,x+w,y-16],[x+w,y-16,x+w,y+6],[x+w,y+6,x,y+6],[x,y+6,x,y-16],[x,y-16,x+w,y+6],[x,y+6,x+w,y-16],[x,y-5,x+w,y-5]);return w}
+  c.save();c.font='bold 13px system-ui';w=c.measureText(s).width+16;c.fillStyle=bg||base.col;c.globalAlpha=.95;c.fillRect(x,y-16,w,22);c.globalAlpha=1;c.fillStyle=fg||'#fff';c.fillText(s,x+8,y);c.restore();return w},
  text(s,x,y,col,al){if(rec||!isFinite(x+y))return;c.save();c.font='11px system-ui';c.fillStyle=col||base.col;c.textAlign=al||'left';c.fillText(s,x,y);c.restore()}};
  return P}
 const THIN=1;
@@ -149,8 +151,71 @@ reg('pitchfork',{n:3,draw(P,d,q){fork(P,d,q,'orig')}});
 reg('schiff',{n:3,draw(P,d,q){fork(P,d,q,'schiff')}});
 reg('modschiff',{n:3,draw(P,d,q){fork(P,d,q,'mod')}});
 
+
+/* ---- batch 3: patterns, forecasting, measure, shapes, annotations ---- */
+XD.textTypes=['note','comment','signpost'];
+['note','comment','signpost','arrowup','arrowdown','flag','pin','pricelabel'].forEach(t=>ONE.push(t));
+function pattern(P,d,q,letters,fills,dashes){const col=d.color||'#2962ff';
+ fills.forEach(t=>P.poly(t.map(i=>q[i]),{fill:col,fa:.12,nostroke:true,close:true}));
+ dashes.forEach(([i,j])=>P.line(q[i].x,q[i].y,q[j].x,q[j].y,{dash:[4,4],w:THIN}));
+ P.poly(q,{});letters.forEach((l,i)=>{if(l)P.text(l,q[i].x+6,q[i].y-6,'#d1d4dc')})}
+reg('xabcd',{n:5,draw(P,d,q){pattern(P,d,q,['X','A','B','C','D'],[[0,1,2],[2,3,4]],[[0,2],[1,3],[2,4],[0,4]])}});
+reg('cypher',{n:5,draw(P,d,q){pattern(P,d,q,['X','A','B','C','D'],[[0,1,2],[2,3,4]],[[0,2],[1,3],[2,4],[0,4]])}});
+reg('abcd',{n:4,draw(P,d,q){pattern(P,d,q,['A','B','C','D'],[],[[0,2],[1,3]])}});
+reg('threedrives',{n:7,draw(P,d,q){pattern(P,d,q,['0','1','2','3','4','5','6'],[],[[1,3],[3,5],[2,4],[4,6]])}});
+reg('trianglepattern',{n:4,draw(P,d,q){const[a,b,c,e]=q;P.poly(q,{});P.ray(a,c,{dash:[5,4],w:THIN});P.ray(b,e,{dash:[5,4],w:THIN});['A','B','C','D'].forEach((l,i)=>P.text(l,q[i].x+6,q[i].y-6,'#d1d4dc'))}});
+reg('headshoulders',{n:7,draw(P,d,q){const col=d.color||'#2962ff';
+ P.poly([q[2],q[3],q[4]],{fill:col,fa:.1,nostroke:true,close:true});P.poly(q,{});
+ P.ray(q[2],q[4],{dash:[5,4],w:THIN});P.ray(q[4],q[2],{dash:[5,4],w:THIN});
+ P.text('LS',q[1].x-6,q[1].y-8,'#d1d4dc');P.text('Head',q[3].x-10,q[3].y-8,'#d1d4dc');P.text('RS',q[5].x-6,q[5].y-8,'#d1d4dc')}});
+const pct=(a,b)=>((b-a)/a*100);
+function posBox(P,d,q,p,long){const[a,b]=q,x1=Math.min(a.x,b.x),x2=Math.max(Math.max(a.x,b.x),x1+60),ep=p[0].p,tp=p[1].p,sp=ep-(tp-ep)/2,ys=Y(sp);
+ if(ys==null)return;const ye=a.y,yt=b.y;
+ P.poly([{x:x1,y:ye},{x:x2,y:ye},{x:x2,y:yt},{x:x1,y:yt}],{fill:'#26a69a',fa:.22,close:true,col:'#26a69a',w:THIN});
+ P.poly([{x:x1,y:ye},{x:x2,y:ye},{x:x2,y:ys},{x:x1,y:ys}],{fill:'#ef5350',fa:.22,close:true,col:'#ef5350',w:THIN});
+ P.line(x1,ye,x2,ye,{col:'#d1d4dc',w:THIN});
+ P.tbox(`${long?'Long':'Short'} | Target ${f(tp)} (${pct(ep,tp)>=0?'+':''}${pct(ep,tp).toFixed(2)}%)`,x1,yt+(yt<ye?-8:22),'#26a69a');
+ P.tbox(`Stop ${f(sp)} (${pct(ep,sp)>=0?'+':''}${pct(ep,sp).toFixed(2)}%)  R/R 2.0`,x1,ys+(ys>ye?22:-8),'#ef5350')}
+reg('longpos',{n:2,draw(P,d,q,p){posBox(P,d,q,p,true)}});
+reg('shortpos',{n:2,draw(P,d,q,p){posBox(P,d,q,p,false)}});
+reg('forecast',{n:2,draw(P,d,q,p){const[a,b]=q,dp=p[1].p-p[0].p,bars=Math.round(t2l(p[1].t)-t2l(p[0].t));
+ P.line(a.x,a.y,b.x,b.y,{dash:[6,4]});P.circle(a.x,a.y,4,{fill:d.color||'#2962ff',fa:1});
+ P.tbox(`${dp>=0?'+':''}${f(dp)} (${pct(p[0].p,p[1].p).toFixed(2)}%)  ${bars} bars`,b.x+6,b.y+(dp>=0?-4:22),dp>=0?'#26a69a':'#ef5350')}});
+function arrowH(P,x,y,ang,sz,col){P.poly([{x,y},{x:x-sz*Math.cos(ang-.45),y:y-sz*Math.sin(ang-.45)},{x:x-sz*Math.cos(ang+.45),y:y-sz*Math.sin(ang+.45)}],{fill:col,fa:1,col,close:true,w:1})}
+reg('pricerange',{n:2,draw(P,d,q,p){const[a,b]=q,x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x)+1,mx=(x1+x2)/2,dp=p[1].p-p[0].p,col=dp>=0?'#2962ff':'#ef5350';
+ P.poly([{x:x1,y:a.y},{x:x2,y:a.y},{x:x2,y:b.y},{x:x1,y:b.y}],{fill:col,fa:.1,nostroke:true,close:true});
+ P.line(x1,a.y,x2,a.y,{col,w:THIN});P.line(x1,b.y,x2,b.y,{col,w:THIN});P.line(mx,a.y,mx,b.y,{col,w:1.5});arrowH(P,mx,b.y,Math.atan2(b.y-a.y,0),8,col);
+ P.tbox(`${dp>=0?'+':''}${f(dp)} (${pct(p[0].p,p[1].p).toFixed(2)}%)`,mx+6,(a.y+b.y)/2+4,col)}});
+reg('daterange',{n:2,draw(P,d,q,p){const[a,b]=q,y=(a.y+b.y)/2,bars=Math.round(t2l(p[1].t)-t2l(p[0].t)),col=bars>=0?'#2962ff':'#ef5350',days=Math.abs(p[1].t-p[0].t)/86400;
+ P.poly([{x:a.x,y:0},{x:b.x,y:0},{x:b.x,y:H()},{x:a.x,y:H()}],{fill:col,fa:.08,nostroke:true,close:true});
+ P.line(a.x,0,a.x,H(),{col,w:THIN});P.line(b.x,0,b.x,H(),{col,w:THIN});P.line(a.x,y,b.x,y,{col,w:1.5});arrowH(P,b.x,y,Math.atan2(0,b.x-a.x),8,col);
+ P.tbox(`${bars} bars, ${days<3?(days*24).toFixed(1)+'h':Math.round(days)+'d'}`,(a.x+b.x)/2-40,y-8,col)}});
+reg('datepricerange',{n:2,draw(P,d,q,p){const[a,b]=q,dp=p[1].p-p[0].p,bars=Math.round(t2l(p[1].t)-t2l(p[0].t)),col=dp>=0?'#2962ff':'#ef5350',mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+ P.poly([a,{x:b.x,y:a.y},b,{x:a.x,y:b.y}],{fill:col,fa:.12,close:true,col,w:THIN});
+ P.line(mx,a.y,mx,b.y,{col,w:1.5});arrowH(P,mx,b.y,Math.atan2(b.y-a.y,0),8,col);P.line(a.x,my,b.x,my,{col,w:1.5});arrowH(P,b.x,my,Math.atan2(0,b.x-a.x),8,col);
+ P.tbox(`${dp>=0?'+':''}${f(dp)} (${pct(p[0].p,p[1].p).toFixed(2)}%)  ${bars} bars`,Math.min(a.x,b.x),Math.min(a.y,b.y)-8,col)}});
+reg('circle',{n:2,draw(P,d,q){const[a,b]=q;P.circle(a.x,a.y,Math.hypot(b.x-a.x,b.y-a.y),{fill:d.color||'#2962ff',fa:.12})}});
+reg('rotrect',{n:3,draw(P,d,q){const[a,b,c]=q,dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1,nx=-dy/l,ny=dx/l,w=(c.x-a.x)*nx+(c.y-a.y)*ny;
+ P.poly([a,b,{x:b.x+nx*w,y:b.y+ny*w},{x:a.x+nx*w,y:a.y+ny*w}],{close:true,fill:d.color||'#2962ff',fa:.15})}});
+reg('curve',{n:3,draw(P,d,q){const[a,c,b]=q,pts=[];for(let i=0;i<=40;i++){const t=i/40,u=1-t;pts.push({x:u*u*a.x+2*u*t*c.x+t*t*b.x,y:u*u*a.y+2*u*t*c.y+t*t*b.y})}
+ P.line(a.x,a.y,c.x,c.y,{col:'#787b86',dash:[3,4],w:THIN,a:.6});P.line(c.x,c.y,b.x,b.y,{col:'#787b86',dash:[3,4],w:THIN,a:.6});P.poly(pts,{})}});
+reg('arc',{n:3,draw(P,d,q){const[a,b,c]=q,D2=2*(a.x*(b.y-c.y)+b.x*(c.y-a.y)+c.x*(a.y-b.y));
+ if(Math.abs(D2)<1e-6){P.line(a.x,a.y,b.x,b.y);return}
+ const ux=((a.x*a.x+a.y*a.y)*(b.y-c.y)+(b.x*b.x+b.y*b.y)*(c.y-a.y)+(c.x*c.x+c.y*c.y)*(a.y-b.y))/D2,uy=((a.x*a.x+a.y*a.y)*(c.x-b.x)+(b.x*b.x+b.y*b.y)*(a.x-c.x)+(c.x*c.x+c.y*c.y)*(b.x-a.x))/D2,r=Math.hypot(a.x-ux,a.y-uy);
+ const ta=Math.atan2(a.y-uy,a.x-ux),tc=Math.atan2(c.y-uy,c.x-ux),tb=Math.atan2(b.y-uy,b.x-ux),nm=x=>((x%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+ const dc=nm(tc-ta),db=nm(tb-ta),ccw=dc<=db,span=ccw?db:-(2*Math.PI-db),pts=[];
+ for(let i=0;i<=60;i++){const t=ta+span*i/60;pts.push({x:ux+r*Math.cos(t),y:uy+r*Math.sin(t)})}P.poly(pts,{})}});
+reg('note',{n:1,draw(P,d,q){const[a]=q;P.line(a.x,a.y,a.x+10,a.y-18,{col:'#f0b90b',w:1.5});P.tbox(d.text||'',a.x+10,a.y-20,'#f0b90b','#131722')}});
+reg('comment',{n:1,draw(P,d,q){const[a]=q;P.poly([{x:a.x,y:a.y},{x:a.x+6,y:a.y-14},{x:a.x+16,y:a.y-14}],{fill:d.color||'#2962ff',fa:1,nostroke:true,close:true});P.tbox(d.text||'',a.x+6,a.y-18,d.color||'#2962ff')}});
+reg('signpost',{n:1,draw(P,d,q){const[a]=q;P.line(a.x,a.y,a.x,a.y-44,{w:2});P.circle(a.x,a.y,3,{fill:d.color||'#2962ff',fa:1});P.tbox(d.text||'',a.x,a.y-30,d.color||'#2962ff')}});
+reg('pricelabel',{n:1,draw(P,d,q,p){const[a]=q;P.line(a.x,a.y,a.x+10,a.y,{w:1.5});P.tbox(f(p[0].p),a.x+10,a.y+4,d.color||'#2962ff')}});
+reg('arrowup',{n:1,draw(P,d,q){const[a]=q,col='#26a69a';P.poly([{x:a.x,y:a.y+4},{x:a.x-9,y:a.y+18},{x:a.x-4,y:a.y+18},{x:a.x-4,y:a.y+30},{x:a.x+4,y:a.y+30},{x:a.x+4,y:a.y+18},{x:a.x+9,y:a.y+18}],{fill:col,fa:1,col,close:true,w:1})}});
+reg('arrowdown',{n:1,draw(P,d,q){const[a]=q,col='#ef5350';P.poly([{x:a.x,y:a.y-4},{x:a.x-9,y:a.y-18},{x:a.x-4,y:a.y-18},{x:a.x-4,y:a.y-30},{x:a.x+4,y:a.y-30},{x:a.x+4,y:a.y-18},{x:a.x+9,y:a.y-18}],{fill:col,fa:1,col,close:true,w:1})}});
+reg('flag',{n:1,draw(P,d,q){const[a]=q;P.line(a.x,a.y,a.x,a.y-30,{w:2});P.poly([{x:a.x,y:a.y-30},{x:a.x+20,y:a.y-24},{x:a.x,y:a.y-16}],{fill:d.color||'#2962ff',fa:1,close:true,w:1})}});
+reg('pin',{n:1,draw(P,d,q){const[a]=q,col=d.color||'#2962ff';P.line(a.x,a.y,a.x,a.y-14,{w:1.5});P.circle(a.x,a.y-22,8,{fill:col,fa:1,w:1.5});P.circle(a.x,a.y-22,3,{fill:'#fff',fa:1,col:'#fff',w:1})}});
+
 /* ---- toolbar data ---- */
-const ICON={
+const ICON={xabcd:'<path d="M3 18l5-12 5 8 4-10 4 14"/>',cypher:'<path d="M3 18l5-12 6 9 3-9 4 12"/>',abcd:'<path d="M3 18l6-11 6 9 6-12"/>',headshoulders:'<path d="M2 17l4-5 3 3 3-9 3 9 3-3 4 5"/>',trianglepattern:'<path d="M3 6l18 4M3 19l18-6M3 6l5 13 6-9 5 3"/>',threedrives:'<path d="M2 19l3-6 2 3 3-8 2 5 3-8 2 6 3-7"/>',longpos:'<rect x="4" y="4" width="16" height="8" opacity=".5"/><rect x="4" y="12" width="16" height="6"/>',shortpos:'<rect x="4" y="12" width="16" height="8" opacity=".5"/><rect x="4" y="6" width="16" height="6"/>',forecast:'<path d="M4 18l8-6 3 2 5-7M20 7h-4M20 7v4"/>',pricerange:'<path d="M5 5h14M5 19h14M12 5v14M9 16l3 3 3-3"/>',daterange:'<path d="M5 5v14M19 5v14M5 12h14M16 9l3 3-3 3"/>',datepricerange:'<rect x="4" y="5" width="16" height="14"/><path d="M12 5v14M4 12h16"/>',circle:'<circle cx="12" cy="12" r="8"/>',rotrect:'<path d="M5 14l9-9 6 6-9 9z"/>',curve:'<path d="M4 19Q12 -2 20 19"/>',arc:'<path d="M4 18a10 10 0 0116 0"/>',note:'<path d="M5 4h14v12H10l-5 4z"/>',comment:'<path d="M4 5h16v11H11l-5 4v-4H4z"/>',signpost:'<path d="M7 21V3M7 5h12l-3 3 3 3H7"/>',pricelabel:'<path d="M3 12l5-5h13v10H8z"/>',arrowup:'<path d="M12 4l7 8h-4v8H9v-8H5z"/>',arrowdown:'<path d="M12 20l7-8h-4V4H9v8H5z"/>',flag:'<path d="M6 21V3M6 4h13l-3 4 3 4H6"/>',pin:'<circle cx="12" cy="9" r="5"/><path d="M12 14v8"/>',
  crossline:'<path d="M3 12h18M12 3v18"/>',infoline:'<path d="M4 19L20 5"/><rect x="9" y="4" width="11" height="6" rx="1"/>',trendangle:'<path d="M4 19L19 7M4 19h16"/><path d="M11 19a7 7 0 00-2-5"/>',regtrend:'<path d="M4 17L20 8"/><path d="M4 12L20 3M4 22L20 13" opacity=".6"/>',flatchannel:'<path d="M4 18L16 6M4 21h16"/>',disjoint:'<path d="M3 16L12 6M12 20l9-8"/>',pitchfork:'<path d="M3 18L21 12M9 5l12 7M9 21l12-9"/>',schiff:'<path d="M3 15L21 12M9 5l12 7M9 21l12-9"/><circle cx="3" cy="15" r="1.3"/>',modschiff:'<path d="M6 14L21 12M9 5l12 7M9 21l12-9"/><circle cx="6" cy="14" r="1.3"/>',
  fibext:'<path d="M4 19l5-9 5 5"/><path d="M12 6h8M12 10h8M12 14h8M12 18h8"/>',
  fibchannel:'<path d="M3 18L13 8M6 21L16 11"/><path d="M12 5l9-1M14 9l7 0" opacity=".6"/>',
@@ -166,10 +231,10 @@ const ICON={
  gannsq:'<rect x="4" y="4" width="16" height="16"/><path d="M4 8h16M4 12h16M4 16h16M8 4v16M12 4v16M16 4v16"/>',
  gannsqfix:'<rect x="4" y="4" width="16" height="16"/><path d="M4 4l16 16M4 20L20 4"/><circle cx="12" cy="12" r="8"/>',
  gannfan:'<path d="M4 20L20 4M4 20L20 8M4 20L20 12M4 20L20 16M4 20L16 4M4 20L12 4"/>'};
-const EN={crossline:'Cross Line',infoline:'Info Line',trendangle:'Trend Angle',regtrend:'Regression Trend',flatchannel:'Flat Top/Bottom',disjoint:'Disjoint Channel',pitchfork:'Pitchfork',schiff:'Schiff Pitchfork',modschiff:'Modified Schiff Pitchfork',cursor:'Cursor',trend:'Trend Line',ray:'Ray',extended:'Extended Line',hline:'Horizontal Line',hray:'Horizontal Ray',vline:'Vertical Line',arrow:'Arrow',channel:'Parallel Channel',
+const EN={xabcd:'XABCD Pattern',cypher:'Cypher Pattern',abcd:'ABCD Pattern',headshoulders:'Head and Shoulders',trianglepattern:'Triangle Pattern',threedrives:'Three Drives Pattern',longpos:'Long Position',shortpos:'Short Position',forecast:'Forecast',pricerange:'Price Range',daterange:'Date Range',datepricerange:'Date and Price Range',circle:'Circle',rotrect:'Rotated Rectangle',curve:'Curve',arc:'Arc',note:'Note',comment:'Comment',signpost:'Signpost',pricelabel:'Price Label',arrowup:'Arrow Mark Up',arrowdown:'Arrow Mark Down',flag:'Flag Mark',pin:'Pin',crossline:'Cross Line',infoline:'Info Line',trendangle:'Trend Angle',regtrend:'Regression Trend',flatchannel:'Flat Top/Bottom',disjoint:'Disjoint Channel',pitchfork:'Pitchfork',schiff:'Schiff Pitchfork',modschiff:'Modified Schiff Pitchfork',cursor:'Cursor',trend:'Trend Line',ray:'Ray',extended:'Extended Line',hline:'Horizontal Line',hray:'Horizontal Ray',vline:'Vertical Line',arrow:'Arrow',channel:'Parallel Channel',
  fib:'Fib Retracement',fibext:'Trend-Based Fib Extension',fibchannel:'Fib Channel',fibtime:'Fib Time Zone',fibfan:'Fib Speed Resistance Fan',fibtimeext:'Trend-Based Fib Time',fibcircles:'Fib Circles',fibspiral:'Fib Spiral',fibarcs:'Fib Speed Resistance Arcs',fibwedge:'Fib Wedge',pitchfan:'Pitchfan',
  gannbox:'Gann Box',gannsq:'Gann Square',gannsqfix:'Gann Square Fixed',gannfan:'Gann Fan',brush:'Brush',rect:'Rectangle',ellipse:'Ellipse',triangle:'Triangle',text:'Text',emoji:'Emoji',measure:'Measure',zoom:'Zoom In'};
-const AR={crossline:'خط متقاطع',infoline:'خط معلومات',trendangle:'زاوية الاتجاه',regtrend:'اتجاه الانحدار',flatchannel:'قناة علوية/سفلية مسطحة',disjoint:'قناة منفصلة',pitchfork:'شوكة أندروز',schiff:'شوكة شيف',modschiff:'شوكة شيف المعدلة',fibext:'امتداد فيبوناتشي (3 نقاط)',fibchannel:'قناة فيبوناتشي',fibtime:'مناطق فيبوناتشي الزمنية',fibtimeext:'زمن فيبوناتشي حسب الاتجاه',fibfan:'مروحة مقاومة السرعة',fibcircles:'دوائر فيبوناتشي',fibspiral:'حلزون فيبوناتشي',fibarcs:'أقواس مقاومة السرعة',fibwedge:'إسفين فيبوناتشي',pitchfan:'مروحة بيتش',gannbox:'صندوق غان',gannsq:'مربع غان',gannsqfix:'مربع غان ثابت',gannfan:'مروحة غان'};
+const AR={xabcd:'نموذج XABCD',cypher:'نموذج سايفر',abcd:'نموذج ABCD',headshoulders:'رأس وكتفين',trianglepattern:'نموذج المثلث',threedrives:'نموذج الدفعات الثلاث',longpos:'صفقة شراء',shortpos:'صفقة بيع',forecast:'توقع',pricerange:'نطاق السعر',daterange:'نطاق التاريخ',datepricerange:'نطاق التاريخ والسعر',circle:'دائرة',rotrect:'مستطيل مائل',curve:'منحنى',arc:'قوس',note:'ملاحظة',comment:'تعليق',signpost:'لافتة',pricelabel:'علامة سعر',arrowup:'سهم لأعلى',arrowdown:'سهم لأسفل',flag:'علم',pin:'دبوس',crossline:'خط متقاطع',infoline:'خط معلومات',trendangle:'زاوية الاتجاه',regtrend:'اتجاه الانحدار',flatchannel:'قناة علوية/سفلية مسطحة',disjoint:'قناة منفصلة',pitchfork:'شوكة أندروز',schiff:'شوكة شيف',modschiff:'شوكة شيف المعدلة',fibext:'امتداد فيبوناتشي (3 نقاط)',fibchannel:'قناة فيبوناتشي',fibtime:'مناطق فيبوناتشي الزمنية',fibtimeext:'زمن فيبوناتشي حسب الاتجاه',fibfan:'مروحة مقاومة السرعة',fibcircles:'دوائر فيبوناتشي',fibspiral:'حلزون فيبوناتشي',fibarcs:'أقواس مقاومة السرعة',fibwedge:'إسفين فيبوناتشي',pitchfan:'مروحة بيتش',gannbox:'صندوق غان',gannsq:'مربع غان',gannsqfix:'مربع غان ثابت',gannfan:'مروحة غان'};
 const TL={};TOOLS.forEach(t=>{if(t[0]!=='-')TL[t[0]]={name:EN[t[0]]||t[1],ar:t[1],icon:t[2]}});
 Object.keys(ICON).forEach(k=>TL[k]={name:EN[k],ar:AR[k],icon:ICON[k]});
 TL.fib.name='Fib Retracement';TL.fib.ar='فيبوناتشي ارتداد';
@@ -177,9 +242,10 @@ const GROUPS=[
  {id:'cur',tip:'Cursor',secs:[['',['cursor']]]},
  {id:'lines',tip:'Trend Line Tools',secs:[['LINES',['trend','ray','infoline','extended','trendangle','hline','hray','vline','crossline']],['CHANNELS',['channel','regtrend','flatchannel','disjoint']],['PITCHFORKS',['pitchfork','schiff','modschiff']]]},
  {id:'fib',tip:'Gann and Fibonacci Tools',secs:[['FIBONACCI',['fib','fibext','fibchannel','fibtime','fibfan','fibtimeext','fibcircles','fibspiral','fibarcs','fibwedge','pitchfan']],['GANN',['gannbox','gannsq','gannsqfix','gannfan']]]},
- {id:'shapes',tip:'Brushes and Shapes',secs:[['BRUSHES',['brush']],['SHAPES',['rect','ellipse','triangle']]]},
- {id:'text',tip:'Annotation Tools',secs:[['ANNOTATION',['text','emoji','arrow']]]},
- {id:'meas',tip:'Measure and Zoom',secs:[['MEASURER',['measure','zoom']]]}];
+ {id:'pat',tip:'Patterns',secs:[['PATTERNS',['xabcd','cypher','headshoulders','abcd','trianglepattern','threedrives']]]},
+ {id:'proj',tip:'Forecasting and Measurement Tools',secs:[['PROJECTION',['longpos','shortpos','forecast']],['MEASURER',['measure','pricerange','daterange','datepricerange','zoom']]]},
+ {id:'shapes',tip:'Brushes and Shapes',secs:[['BRUSHES',['brush']],['SHAPES',['rect','rotrect','circle','ellipse','triangle','arc','curve']]]},
+ {id:'text',tip:'Annotation Tools',secs:[['ANNOTATION',['text','note','comment','signpost','pricelabel']],['ICONS',['arrow','arrowup','arrowdown','flag','pin','emoji']]]}];
 GROUPS.forEach(g=>{g.tools=[].concat(...g.secs.map(s=>s[1]))});
 const UTIL=['magnet','lock','eye','trash','zoomreset'];
 const svg=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
