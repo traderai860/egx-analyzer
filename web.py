@@ -1073,7 +1073,11 @@ def _tg_signal(tf, e, kind, gate=True, owner=None):
     if owner:
         txt += "\n🔒 من مسحك الخاص — ليك بس"
     with _TG_LOCK:
-        targets = [owner] if owner else [cid for cid in _TG_SUBS if _sub_active(cid)]
+        if owner:
+            # DM only when the owner is a Telegram chat id; site-visitor vids get no Telegram send (never broadcast)
+            targets = [owner] if (str(owner).isdigit() and len(str(owner)) <= 11) else []
+        else:
+            targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
     for cid in targets:
         _tg_send(cid, txt)
 
