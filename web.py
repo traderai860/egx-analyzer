@@ -409,7 +409,8 @@ async def pump_ai(symbol: str):
 _pscans = {}
 _pscans_priv = {}  # "tf|owner" -> private scan state (site visitor id or subscriber chat id)
 _PSCAN_TFS = {"5", "15", "30", "60", "240", "1D", "1W"}
-_PSCAN_PREV = {}  # tf -> set of symbols from the previous auto-scan run (site loop button), for new-pick alerts
+_PSCAN_PREV = {}  # tf -> set of STRONG symbols from the previous auto-scan run, for new-pick alerts
+_PSCAN_PREV_SENT = {}  # tf -> symbols covered by the previous batch message, so fallback picks are not repeated
 _MAX_SCANS = 2     # concurrent scan jobs cap: TradingView rate limits
 
 
@@ -686,55 +687,82 @@ def _daily_prev_load():
         return set()
 
 
-def _daily_prev_save(cur, admin_only=False):
+def _daily_prev_load_sent():
+    """Symbols covered by the last daily batch message (strong or fallback), for fallback dedupe."""
+    try:
+        return set(_json.loads(_TG_DAILY_FILE.read_text()).get("sent", []))
+    except Exception:
+        return set()
+
+
+def _daily_prev_save(cur, admin_only=False, sent=None):
     try:
         _TG_DAILY_FILE.parent.mkdir(exist_ok=True)
         _TG_DAILY_FILE.write_text(_json.dumps({"batch_date": _tg_today(), "admin_only": admin_only,
-                                               "symbols": sorted(cur)}, ensure_ascii=False))
+                                               "symbols": sorted(cur),
+                                               "sent": sorted(cur if sent is None else sent)}, ensure_ascii=False))
     except Exception:
         pass
 
 
 def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
-    """Auto-scan batch: one Telegram message listing the NEW strong-buy picks since the previous
-    auto run on this timeframe, sent to the admin AND every active, approved subscriber (status
-    active + not expired; pending/inactive/removed never get it). Quiet when nothing new.
-    The baseline is the previous run's STRONG set (_PSCAN_PREV, plus the disk copy for 1D), so a
-    symbol that was bullish-but-not-strong last run and turns strong now counts as a new pick, not
-    a repeat. The baseline advances only after the admin copy is sent successfully, so a failed
-    run still sees its picks as new next time (the daily endpoint is single-flight and idempotent
-    per day, and the intraday loops are dormant, so the after-send save does not double-alert).
+    """Auto-scan batch: one Telegram message to the admin AND every active, approved subscriber
+    (status active + not expired; pending/inactive/removed never get it). Contents:
+    - normally: the NEW strong-buy picks since the previous auto run on this timeframe;
+    - on a negative-market day (gate False = EGX30 under its 50-day SMA) with no new strong picks:
+      the new bullish picks instead, with an explicit negative-market warning and its reason in
+      plain words, per the user's standing instruction (signals still arrive in a negative market,
+      with the warning written clearly).
+    Quiet when nothing new. Two baselines, each advanced only after the admin copy is sent
+    successfully: _PSCAN_PREV = the prior STRONG set (a symbol that was bullish-but-not-strong
+    last run and turns strong now counts as new, not a repeat), and _PSCAN_PREV_SENT = symbols
+    covered by the last batch message (fallback picks are not repeated). Both have a disk copy
+    for 1D. A failed send leaves both untouched, so the next run still sees its picks as new (the
+    daily endpoint is single-flight and idempotent per day, and the intraday loops are dormant,
+    so the after-send save does not double-alert). A quiet 1D day still writes the date marker,
+    so a late cron retry skips instead of re-scanning.
     admin_only=True is the dry-run mode: admin receives it marked as a test, subscribers get
-    nothing, and the run does not advance the dedupe baseline, so the real run still sees its
-    picks as new.
+    nothing, and no baseline advances, so the real run still sees its picks as new.
     Manual scans and bot scan buttons are untouched: those still use _tg_signal per pick."""
     if not _TG_TOKEN or not _TG_ADMIN:
         return
     bull = pscan.get("bull", [])
     strong = [x for x in bull if x.get("strong")]
-    cur = {x["symbol"] for x in strong}  # baseline is the prior STRONG set, not every bullish symbol
     prev = _PSCAN_PREV.get(tf)
     if prev is None and str(tf) == "1D":
         prev = _daily_prev_load()
     prev = prev or set()
+    prev_sent = _PSCAN_PREV_SENT.get(tf)
+    if prev_sent is None and str(tf) == "1D":
+        prev_sent = _daily_prev_load_sent()
+    prev_sent = prev_sent or set()
     new = [x for x in strong if x["symbol"] not in prev]
+    fallback = False
+    if not new and not gate:
+        # negative market with no new strong picks: deliver the new bullish picks with the warning
+        fallback = True
+        new = [x for x in bull if x["symbol"] not in prev and x["symbol"] not in prev_sent]
     if not new:
         if not admin_only and str(tf) == "1D":
-            _daily_prev_save(prev)  # a quiet day still marks today as run, so a late cron retry skips; baseline symbols unchanged
+            _daily_prev_save(prev, sent=prev_sent)  # a quiet day still marks today as run, so a late cron retry skips; baselines unchanged
         return
     lbl = _TG_TF_AR.get(tf, tf)
-    lines = [f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({len(new)}):"]
+    if fallback:
+        lines = [f"⏱ سكان تلقائي ({lbl}): مفيش إشارات قوية جديدة النهارده، دي فرص الشراء الجديدة ({len(new)}):"]
+    else:
+        lines = [f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({len(new)}):"]
     for x in new[:10]:
         lines.append(f"⭐ {x['symbol']} {x.get('name', '')} | نقاط {x['score']} | RVOL {x['rvol']}× | {x['price']} ({'+' if x.get('change', 0) >= 0 else ''}{x.get('change', 0)}%)")
         if x.get("entry") and x.get("target") and x.get("stop"):
             lines.append(f"   📥 دخول {x['entry']} | 🎯 {x['target']} (+{x.get('t_pct', 0)}%) | 🛑 {x['stop']} | RR 1:{x.get('rr', 0)}")
     if len(new) > 10:
         lines.append(f"+{len(new) - 10} غيرهم على الموقع")
-    lines.append("💪 القوي = Wyckoff صاعد (SOS/LPS) + تذبذب منخفض + حجم ≥ 0.75× + قريب من قمة 20 شمعة")
+    if not fallback:
+        lines.append("💪 القوي = Wyckoff صاعد (SOS/LPS) + تذبذب منخفض + حجم ≥ 0.75× + قريب من قمة 20 شمعة")
     if str(tf) == "1D":
         lines.append("📌 الدخول الطبيعي يكون على فتح الجلسة الجاية مش سعر الإقفال — الفجوات ممكن تاكل حوالي 0.5-0.7% من الصفقة")
     if not gate:
-        lines.append("⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة")
+        lines.append("⚠️ تحذير: السوق سلبي. السبب: مؤشر EGX30 تحت متوسط 50 يوم، فخد بالك من المخاطرة.")
     lines.append("بيانات متأخرة ~15 دقيقة. للمعلومة فقط مش نصيحة مالية.")
     body = "\n".join(lines)
     subs = [] if admin_only else [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
@@ -742,10 +770,13 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     ok = _tg_send(_TG_ADMIN, body + footer)
     for cid in subs:
         _tg_send(cid, body)
-    if not admin_only and ok:  # advance the baseline only after the admin copy actually went out
-        _PSCAN_PREV[tf] = cur
+    pscan["batch"] = {"kind": "fallback" if fallback else "strong", "picks": [x["symbol"] for x in new],
+                      "subs": len(subs), "admin_ok": ok, "t": time.time()}
+    if not admin_only and ok:  # advance the baselines only after the admin copy actually went out
+        _PSCAN_PREV[tf] = {x["symbol"] for x in strong}
+        _PSCAN_PREV_SENT[tf] = {x["symbol"] for x in new}
         if str(tf) == "1D":
-            _daily_prev_save(cur)
+            _daily_prev_save(_PSCAN_PREV[tf], sent=_PSCAN_PREV_SENT[tf])
 
 
 def _is_wyk_event(w):
@@ -823,7 +854,7 @@ def _tg_scan_press(cid, tf):
             _tg_send(cid, _scan_results_text(tf))
             return
         if not busy:
-            glob.update(state="prep", done=0, total=0, error="", loop=False, dry=False)
+            glob.update(state="prep", done=0, total=0, error="", batch=None, loop=False, dry=False)
             threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
             _tg_send(cid, f"🔍 بدأ مسح ({lbl}) — أول مسح بياخد 4-8 دقايق. النتايج هتظهر للكل وتوصلك هنا.")
         else:
@@ -846,7 +877,7 @@ def _tg_scan_press(cid, tf):
     if _scans_busy() >= _MAX_SCANS:
         _tg_send(cid, "⏳ السيرفر مشغول بمسح تاني دلوقتي — جرب تاني بعد شوية.")
         return
-    priv.update(state="prep", done=0, total=0, error="", loop=False)
+    priv.update(state="prep", done=0, total=0, error="", batch=None, loop=False)
     threading.Thread(target=_pump_scan_job_safe, args=(tf, cid), daemon=True).start()
     _tg_send(cid, f"🔍 بدأ مسح ({lbl}) — 4-8 دقايق. ده مسح خاص بيك: نتايجه ليك بس 🔒")
     threading.Thread(target=_tg_scan_waiter, args=(cid, tf, cid), daemon=True).start()
@@ -1154,7 +1185,7 @@ def _pump_scan_job(tf="1D", owner=None):
     loop_mode = shared and bool(_pscan.get("loop"))  # set by the site auto-scan button (admin key only)
     admin_only = bool(_pscan.get("admin_only"))  # dry-run flag from /api/daily-scan?admin=1
     dry = bool(_pscan.get("dry"))  # admin preview from the site: shared results, no Telegram signals
-    _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="", mkt_gate=_gate)
+    _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="", batch=None, mkt_gate=_gate)
     ts, cached = _stocks_cache
     res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
     idx = {i["symbol"] for i in tv_data.INDICES}
@@ -1271,7 +1302,7 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     _pscan = _pscan_state("1D")
     if _pscan["state"] in ("running", "prep"):
         return {"started": False, "reason": "daily scan already running"}
-    _pscan.update(state="prep", done=0, total=0, error="", loop=True, admin_only=bool(admin), dry=False)
+    _pscan.update(state="prep", done=0, total=0, error="", batch=None, loop=True, admin_only=bool(admin), dry=False)
     threading.Thread(target=_pump_scan_job_safe, args=("1D",), daemon=True).start()
     return {"started": True, "tf": "1D", "admin_only": bool(admin)}
 
@@ -1305,7 +1336,7 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: i
     if want:
         if is_adm:
             if glob["state"] not in ("running", "prep"):
-                glob.update(state="prep", done=0, total=0, error="", loop=bool(loop), dry=bool(dry))  # mark busy before the thread's slow gate check, so the first poll never sees a stale idle
+                glob.update(state="prep", done=0, total=0, error="", batch=None, loop=bool(loop), dry=bool(dry))  # mark busy before the thread's slow gate check, so the first poll never sees a stale idle
                 threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
                 await asyncio.sleep(0.2)
             show = glob
@@ -1314,13 +1345,13 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: i
                 if _scans_busy() >= _MAX_SCANS:
                     busy_note = "السيرفر مشغول بمسح تاني دلوقتي — جرب بعد دقايق."
                 else:
-                    priv.update(state="prep", done=0, total=0, error="", loop=False)
+                    priv.update(state="prep", done=0, total=0, error="", batch=None, loop=False)
                     threading.Thread(target=_pump_scan_job_safe, args=(tf, vid), daemon=True).start()
                     await asyncio.sleep(0.2)
             show = priv if _pscan_vis(priv) else glob
         # a poll without vid and without the admin key never triggers anything
 
-    out = {"tf": tf, **{k: show.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate")}}
+    out = {"tf": tf, **{k: show.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate", "batch")}}
     out["private"] = show is not glob
     if is_adm:
         out["admin"] = True
