@@ -3,7 +3,8 @@
 const css=document.createElement('style');css.textContent=`#p-pm{padding:0 0 20px}#p-pm .pb{display:flex;gap:6px;flex-wrap:wrap;padding:8px}
 #p-pm .pb button{background:#2a2e39;padding:6px 10px}#p-pm .pb button.hot{background:#c62828;color:#fff}
 #p-pm .pb button.auto{background:#1b5e20;color:#fff}
-#p-pm .rep{padding:8px 12px;line-height:1.8;font-size:13px}.badge{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:700}
+#p-pm .rep{padding:8px 12px;line-height:1.8;font-size:13px}
+#p-pm .pf{display:flex;gap:6px;flex-wrap:wrap;padding:6px 0;direction:rtl}#p-pm .pf input{width:86px;background:#131722;border:1px solid var(--line);border-radius:6px;padding:4px 6px}#p-pm .pf input#pfq{width:120px}#p-pm .pf select{background:#131722;border:1px solid var(--line);border-radius:6px;padding:4px;max-width:150px}#p-pm .pf label{display:flex;align-items:center;gap:3px}#p-pm .pf button{background:#2a2e39;padding:4px 10px}.badge{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:700}
 .badge.bu{background:#1b5e20}.badge.be{background:#7f1d1d}.badge.ne{background:#37474f}
 #p-pm ul{padding-right:18px;margin:4px 0}#p-pm .sc{border-top:1px solid var(--line);padding:6px 12px;cursor:pointer;direction:rtl}
 #p-pm .sc:hover{background:var(--hov)}#macdwrap{height:22%;min-height:110px;border-top:1px solid var(--line);position:relative;display:none}
@@ -120,6 +121,60 @@ document.getElementById('pmai').onclick=async()=>{const sym=S.sym;let box=docume
  box.innerHTML='<div class="disc">🤖 جاري تحليل AI (ممكن ياخد دقيقة)...</div>';
  try{const r=await fetch('/api/pump-ai/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);box.innerHTML=`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px">${md(j.text)}<div class="disc">النموذج: ${esc(j.model)}</div></div>`}catch(e){box.textContent='⚠️ '+e.message}};
 let poll=null,scanTF=null;
+/* ---- screener filters over scan results (works on the Pump scan too): free filters on
+   RSI / RVOL / change% / sector / Wyckoff phase / score / strong / priority, with sort.
+   Client-side over the loaded results; persisted per browser; re-renders without refetch. */
+const secF=s=>(typeof secOf==='function')?secOf(s):(((typeof SECTORS!=='undefined'&&SECTORS[s])||'أخرى'));
+const FILT=Object.assign({q:'',score:'',rvol:'',rsimin:'',rsimax:'',chmin:'',chmax:'',sector:'',wyk:'',strong:false,star:false,sort:'score',_open:false},LS('egx_pfilters',{}));
+let lastScanJ=null,lastScanLbl='';
+const saveF=()=>SV('egx_pfilters',FILT);
+const num=v=>{const n=parseFloat(v);return isNaN(n)?null:n};
+function applyF(a){let out=a.filter(x=>{
+ if(FILT.q){const q=FILT.q.toUpperCase();if(!(x.symbol.toUpperCase().includes(q)||(x.name||'').toUpperCase().includes(q)||(x.name||'').includes(FILT.q)))return false}
+ let n;if((n=num(FILT.score))!=null&&!((x.score||0)>=n))return false;
+ if((n=num(FILT.rvol))!=null&&!((x.rvol||0)>=n))return false;
+ if((n=num(FILT.rsimin))!=null&&!((x.rsi||0)>=n))return false;
+ if((n=num(FILT.rsimax))!=null&&!((x.rsi||0)<=n))return false;
+ if((n=num(FILT.chmin))!=null&&!((x.change||0)>=n))return false;
+ if((n=num(FILT.chmax))!=null&&!((x.change||0)<=n))return false;
+ if(FILT.sector&&secF(x.symbol)!==FILT.sector)return false;
+ if(FILT.wyk&&String(x.wyckoff_phase||'')!==FILT.wyk)return false;
+ if(FILT.strong&&!x.strong)return false;
+ if(FILT.star&&!x.priority)return false;
+ return true});
+ const m={score:x=>x.score||0,rvol:x=>x.rvol||0,rsi:x=>x.rsi||0,ch:x=>x.change||0,rs:x=>x.rs==null?-999:x.rs}[FILT.sort]||(x=>x.score||0);
+ return out.sort((a,b)=>m(b)-m(a))}
+const gateNoteOf=j=>j.mkt_gate===false?'<div class="rep">⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة</div>':'';
+const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${scanTF&&autoPrev[scanTF]&&!autoPrev[scanTF].has(x.symbol)?'🆕 ':''}${esc(x.symbol)}</b>${x.strong?' 💪':x.priority?' ⭐':''} ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)${x.volbrk?' <b style="color:#ffd54f">🚨 كسر مؤكد بالحجم</b>':''}${x.rs!=null?` | 💪 مقابل المؤشر ${x.rs>=0?'+':''}${f2(x.rs)}%`:''}${x.entry?`<br>📥 دخول <b>${f2(x.entry)}</b> | 🎯 هدف <b>${f2(x.target)}</b> | 🛑 وقف <b>${f2(x.stop)}</b> | RR 1:${f2(x.rr)}`:''}${(x.wyckoff_phase&&x.wyckoff_phase.indexOf('⚪')!==0)?`<br>🧭 Wyckoff: ${esc(x.wyckoff_phase)}`:''}</div>`;
+function filtHTML(j){const all=[...(j.bull||[]),...(j.bear||[])];const f=FILT;
+ const wyks=[...new Set(all.map(x=>x.wyckoff_phase).filter(Boolean))];
+ const secs=[...new Set(all.map(x=>secF(x.symbol)))].sort();
+ return `<details class="rep" id="pmfildet"${f._open?' open':''}><summary>🎛 فلاتر النتايج (ظاهر ${applyF(all).length} من ${all.length})</summary><div class="pf">
+ <input id="pfq" placeholder="بحث رمز/اسم" value="${esc(f.q)}">
+ <input id="pfscore" type="number" placeholder="نقاط ≥" value="${f.score}">
+ <input id="pfrvol" type="number" step="0.1" placeholder="RVOL ≥" value="${f.rvol}">
+ <input id="pfrsimin" type="number" placeholder="RSI من" value="${f.rsimin}">
+ <input id="pfrsimax" type="number" placeholder="RSI إلى" value="${f.rsimax}">
+ <input id="pfchmin" type="number" step="0.5" placeholder="تغير% من" value="${f.chmin}">
+ <input id="pfchmax" type="number" step="0.5" placeholder="تغير% إلى" value="${f.chmax}">
+ <select id="pfsector"><option value="">كل القطاعات</option>${secs.map(x=>`<option${x===f.sector?' selected':''}>${esc(x)}</option>`).join('')}</select>
+ <select id="pfwyk"><option value="">أي مرحلة Wyckoff</option>${wyks.map(x=>`<option${x===f.wyk?' selected':''}>${esc(x)}</option>`).join('')}</select>
+ <select id="pfsort"><option value="score"${f.sort==='score'?' selected':''}>ترتيب: النقاط</option><option value="rvol"${f.sort==='rvol'?' selected':''}>ترتيب: RVOL</option><option value="rsi"${f.sort==='rsi'?' selected':''}>ترتيب: RSI</option><option value="ch"${f.sort==='ch'?' selected':''}>ترتيب: التغير%</option><option value="rs"${f.sort==='rs'?' selected':''}>ترتيب: مقابل المؤشر</option></select>
+ <label><input type="checkbox" id="pfstrong"${f.strong?' checked':''}> 💪 قوي بس</label>
+ <label><input type="checkbox" id="pfstar"${f.star?' checked':''}> ⭐ أولوية بس</label>
+ <button id="pfclr">مسح الفلاتر</button></div></details>`}
+function bindFilt(){const g=id=>document.getElementById(id);if(!g('pfq'))return;
+ const rerender=()=>{if(lastScanJ)renderDone(lastScanJ,lastScanLbl)};
+ [['pfq','q'],['pfscore','score'],['pfrvol','rvol'],['pfrsimin','rsimin'],['pfrsimax','rsimax'],['pfchmin','chmin'],['pfchmax','chmax']].forEach(([id,k])=>{g(id).oninput=e=>{FILT[k]=e.target.value;saveF();rerender()}});
+ [['pfsector','sector'],['pfwyk','wyk'],['pfsort','sort']].forEach(([id,k])=>{g(id).onchange=e=>{FILT[k]=e.target.value;saveF();rerender()}});
+ g('pfstrong').onchange=e=>{FILT.strong=e.target.checked;saveF();rerender()};
+ g('pfstar').onchange=e=>{FILT.star=e.target.checked;saveF();rerender()};
+ g('pfclr').onclick=()=>{Object.keys(FILT).forEach(k=>{if(k!=='_open'&&k!=='sort')FILT[k]=typeof FILT[k]==='boolean'?false:''});FILT.sort='score';saveF();rerender()};
+ const det=g('pmfildet');if(det)det.ontoggle=()=>{FILT._open=det.open;saveF()}}
+function renderDone(j,lbl){const box=document.getElementById('pmscanbox');
+ const bs=applyF(j.bull||[]),br=applyF(j.bear||[]);
+ box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج دي ظاهرة ليك بس على جهازك، ومفيش إشارات اتبعتت منها.</div>':''}<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 10)</b><br>🟢 شراء: ${j.bull.length} · مطابق للفلاتر: ${bs.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+filtHTML(j)+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(bs.length?'<div class="rep"><b>🟢 Pump</b></div>'+bs.map(x=>row(x,'up')).join(''):'')+(br.length?'<div class="rep"><b>🔻 Dump</b></div>'+br.map(x=>row(x,'dn')).join(''):'')+(!bs.length&&!br.length?'<div class="rep">مفيش نتايج مطابقة للفلاتر الحالية — خففها شوية.</div>':'')+gateNoteOf(j);
+ bindFilt()}
 /* visitor identity + admin key: every browser gets a random vid; the admin opens the ?adm= link
    once (bot command /site) and his scans become the shared ones everyone sees. Without the key
    a scan is private: only polls carrying the same vid see it, and nothing is broadcast. */
@@ -146,13 +201,12 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
  tf=tf||apiTF();scanTF=tf;
  try{const r=await fetch(scanURL(tf,refresh,auto,refresh&&autoTF===tf));const j=await r.json();
   if(j.tf)tf=j.tf;scanTF=tf;const lbl=ARTF[tf]||tf;
-  const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${autoPrev[tf]&&!autoPrev[tf].has(x.symbol)?'🆕 ':''}${esc(x.symbol)}</b>${x.strong?' 💪':x.priority?' ⭐':''} ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)${x.volbrk?' <b style="color:#ffd54f">🚨 كسر مؤكد بالحجم</b>':''}${x.rs!=null?` | 💪 مقابل المؤشر ${x.rs>=0?'+':''}${f2(x.rs)}%`:''}${x.entry?`<br>📥 دخول <b>${f2(x.entry)}</b> | 🎯 هدف <b>${f2(x.target)}</b> | 🛑 وقف <b>${f2(x.stop)}</b> | RR 1:${f2(x.rr)}`:''}${(x.wyckoff_phase&&x.wyckoff_phase.indexOf('⚪')!==0)?`<br>🧭 Wyckoff: ${esc(x.wyckoff_phase)}`:''}</div>`;
   const gateNote=j.mkt_gate===false?'<div class="rep">⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة</div>':'';
   if(j.busy_note){box.innerHTML=`<div class="rep">⏳ ${esc(j.busy_note)}</div>`;return}
   if(j.state==='prep'){box.innerHTML=`<div class="rep">⚙️ جاري تجهيز بيانات السيولة (${lbl}) — أول مسح بعد تحديث الموقع بياخد دقايق، استنى...</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
   if(j.state==='running'){
-   const bs=[...(j.bull||[])].sort((a,b)=>b.score-a.score),br=[...(j.bear||[])].sort((a,b)=>a.score-b.score);
-   box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج ظاهرة ليك بس على جهازك.</div>':''}<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب</div>`
+   const bs=applyF(j.bull||[]),br=applyF(j.bear||[]);
+   box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج ظاهرة ليك بس على جهازك.</div>':''}<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب</div>`+filtHTML(j)
     +(bs.length?'<div class="rep"><b>🟢 Pump لحد دلوقتي</b></div>'+bs.map(x=>row(x,'up')).join(''):'')
     +(br.length?'<div class="rep"><b>🔻 Dump لحد دلوقتي</b></div>'+br.map(x=>row(x,'dn')).join(''):'');
    clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
@@ -162,7 +216,7 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
   if(j.state==='idle'){box.innerHTML=`<div class="rep">مفيش مسح جاهز على فريم (${lbl}). اضغط "Scan" للبدء — بياخد 4-8 دقايق.</div>`;
   if(autoTF===tf){clearTimeout(autoTimer);const w=AUTO_WAIT[tf]||5;autoSt(`<div class="rep">⏱ التلقائي شغال (${lbl}) — السيرفر اتعمله ريستارت، هيكمل من جديد بعد ~${w} دقيقة</div>`);autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}
   return}
-  box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج دي ظاهرة ليك بس على جهازك، ومفيش إشارات اتبعتت منها.</div>':''}<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 10)</b><br>🟢 شراء: ${j.bull.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')+gateNote;
+  lastScanJ=j;lastScanLbl=lbl;renderDone(j,lbl);
   if(autoTF===tf){
    autoPrev[tf]=new Set([...(j.bull||[]),...(j.bear||[])].map(x=>x.symbol));
    clearTimeout(autoTimer);
