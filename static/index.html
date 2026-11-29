@@ -516,12 +516,12 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))ret
    finish(d);return}
   d.pts=[s,s];d.downX=x;d.downY=y;D.creating=d;dirty=true;return}
  const h=hitAll(x,y);if(h){D.list=D.list.filter(d=>!d.temp||d===h.d);D.sel=h.d.id;selUI();
-  D.drag={d:h.d,h:h.h.h,start:{x,y},orig:JSON.parse(JSON.stringify(h.d.pts)),l0:ts().coordinateToLogical(x),p0:toP(y)};dirty=true}}
+  D.drag={d:h.d,h:h.h.h,start:{x,y},orig:JSON.parse(JSON.stringify(h.d.pts)),origStop:h.d.stop,l0:ts().coordinateToLogical(x),p0:toP(y)};dirty=true}}
 function onMove(e){const{x,y}=rel(e);
  if(D.creating){let s=snap(x,y);if(!s)return;if(D.creating.type!=='brush')s=straightFrom(D.creating,x,y,s);if(D.creating.type==='brush'){const l=D.creating.pts;l.push(s)}else D.creating.pts[D.creating.pts.length-1]=s;dirty=true;if(e.cancelable&&e.touches)e.preventDefault();return}
  if(D.drag){const g=D.drag;const l=ts().coordinateToLogical(x),p=toP(y);if(l==null||p==null)return;
-  if(g.h!=null&&g.h!==undefined){let s=snap(x,y);if(s){s=straightFrom(g.d,x,y,s);g.d.pts[g.h]=s}}
-  else{const dl=l-g.l0,dp=p-g.p0;g.d.pts=g.orig.map(o=>({t:l2t(t2l(o.t)+dl),p:o.p+dp}))}
+  if(g.h!=null&&g.h!==undefined){let s=snap(x,y);if(s){if(g.h==='stop'){g.d.stop=s.p}else{s=straightFrom(g.d,x,y,s);g.d.pts[g.h]=s}}}
+  else{const dl=l-g.l0,dp=p-g.p0;g.d.pts=g.orig.map(o=>({t:l2t(t2l(o.t)+dl),p:o.p+dp}));if(g.origStop!=null)g.d.stop=g.origStop+dp}
   dirty=true;if(e.cancelable)e.preventDefault();return}
  // مؤشر الماوس فوق الرسم
  if(D.tool==='cursor'&&!D.locked&&e.pointerType!=='touch'){const h=inPane(x,y)?hitAll(x,y):null;wrap.style.cursor=h?(h.d.id===D.sel?'move':'pointer'):''}}
@@ -610,4 +610,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=3"></script><script src="/static/tools.js?v=4"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=3"></script><script src="/static/tools.js?v=5"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("/sw.js")})}</script></body></html>
