@@ -635,10 +635,12 @@ def _strong_buy(e, df):
 
 
 def _tg_auto_batch(tf, pscan, gate=True):
-    """Site auto-scan (loop button): one batched Telegram message to the ADMIN only, listing the
-    NEW strong-buy picks since the previous auto run on this timeframe. Quiet when nothing new.
-    Manual scans and bot scan buttons are untouched: those still use _tg_signal per pick to
-    active subscribers."""
+    """Site auto-scan (loop button): one batched Telegram message listing the NEW strong-buy
+    picks since the previous auto run on this timeframe, sent to the admin AND every active,
+    approved subscriber (status active + not expired; pending/inactive/removed never get it).
+    Quiet when nothing new. _PSCAN_PREV updates before any send, so a second loop/tab on the
+    same timeframe finds nothing new and never double-sends. Manual scans and bot scan buttons
+    are untouched: those still use _tg_signal per pick to active subscribers."""
     if not _TG_TOKEN or not _TG_ADMIN:
         return
     bull = pscan.get("bull", [])
@@ -660,7 +662,12 @@ def _tg_auto_batch(tf, pscan, gate=True):
     if not gate:
         lines.append("⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة")
     lines.append("بيانات متأخرة ~15 دقيقة. للمعلومة فقط مش نصيحة مالية.")
-    _tg_send(_TG_ADMIN, "\n".join(lines))
+    body = "\n".join(lines)
+    subs = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+    # admin copy gets a recipient-count footer so the fan-out is verifiable from the admin chat
+    _tg_send(_TG_ADMIN, body + f"\n📨 اتبعت لـ {len(subs)} مشترك مفعّل")
+    for cid in subs:
+        _tg_send(cid, body)
 
 
 def _is_wyk_event(w):
@@ -1058,7 +1065,7 @@ def _pump_scan_job(tf="1D"):
             if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e)
-                if not loop_mode:  # auto-scan runs notify the admin once per run via _tg_auto_batch instead
+                if not loop_mode:  # auto-scan runs notify admin + active subscribers once per run via _tg_auto_batch instead
                     _tg_signal(tf, e, "pump", gate=_gate)
             # dump/short picks removed per user decision: scan and signals are buy-only
         except Exception:
