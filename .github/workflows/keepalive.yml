@@ -1,0 +1,25 @@
+name: keep-alive
+# Render's free tier suspends the service after ~15 min without inbound HTTP, and the
+# Telegram bot (a polling thread inside web.py) goes deaf with it. Ping the site every
+# ~6 min so it never suspends. Public repo = free Actions minutes; 24/7 uptime fits the
+# 750 free Render instance-hours/month (~720). Retries ride out a cold start if a ping
+# ever lands while the service is resuming.
+on:
+  schedule:
+    - cron: '*/6 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the site
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 "https://egx-analyzer-eyma.onrender.com/" || true)
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          echo "site unreachable after 3 attempts"
+          exit 1
