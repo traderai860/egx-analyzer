@@ -236,7 +236,7 @@ async function loadBars(keep){
  finally{clearTimeout(warmTimer);if(barsInFlight===key)barsInFlight=null}}
 function setTF(tf){S.tf=tf;SV('egx_tf',tf);document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===tf));loadBars(false)}
 document.querySelectorAll('.tfb').forEach(b=>b.onclick=()=>setTF(b.dataset.tf));
-setInterval(()=>{if(!document.hidden)loadBars(true)},60000);
+setInterval(()=>{if(!document.hidden)loadBars(true).then(()=>setTimeout(alertTick,300))},60000);
 $('reload').onclick=()=>loadBars(true);
 
 /* ---------- المؤشرات ---------- */
@@ -264,9 +264,51 @@ const COLORS=['#2962ff','#ef5350','#26a69a','#f0b90b','#ab47bc','#ffffff'];
 const dkey=()=>'egx_dr_'+S.sym;
 let UNDO=[],REDO=[],lastSer=null;
 function loadDr(){D.list=LS(dkey(),[]);D.sel=null;D.creating=null;UNDO=[];REDO=[];lastSer=JSON.stringify(D.list.filter(d=>!d.temp));selUI()}
-function saveDr(){const v=D.list.filter(d=>!d.temp);const ser=JSON.stringify(v);if(ser!==lastSer){if(lastSer!==null){UNDO.push(lastSer);if(UNDO.length>60)UNDO.shift()}lastSer=ser;REDO=[]}SV(dkey(),v)}
+function saveDr(){const v=D.list.filter(d=>!d.temp);const ser=JSON.stringify(v);if(ser!==lastSer){if(lastSer!==null){UNDO.push(lastSer);if(UNDO.length>60)UNDO.shift()}lastSer=ser;REDO=[]}if(typeof AL==='object')AL={};SV(dkey(),v)}
 function undoDr(){if(!UNDO.length)return;REDO.push(lastSer);lastSer=UNDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
 function redoDr(){if(!REDO.length)return;UNDO.push(lastSer);lastSer=REDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
+
+/* ---- per-tool default styles: every tool remembers its last used color/width ---- */
+let TCFG=LS('egx_toolcfg',{});
+function cfgFor(t){return TCFG[t]||null}
+function saveCfg(d){if(!d||!d.type)return;TCFG[d.type]={color:d.color,lw:d.lw||2};SV('egx_toolcfg',TCFG)}
+let CLIP=null;
+
+/* ---- alerts on drawn lines/levels (in-tab: sound + banner) ---- */
+var ALERTS=LS('egx_linealerts',true);
+const AL_TYPES=['trend','ray','extended','hline','hray'];
+let AL={},AC=null;
+function lineAt(d,t){const a=d.pts[0],b=d.pts[1]||d.pts[0];
+ if(d.type==='hline'||d.type==='hray')return a.p;
+ if(a.t===b.t)return null;
+ if(d.type==='trend'){const lo=Math.min(a.t,b.t),hi=Math.max(a.t,b.t);if(t<lo||t>hi)return null}
+ if(d.type==='ray'){const fwd=b.t>=a.t;if(fwd&&t<a.t)return null;if(!fwd&&t>a.t)return null}
+ return a.p+(b.p-a.p)*(t-a.t)/(b.t-a.t)}
+function beep(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume();
+ [880,1174].forEach((fr,i)=>{const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=fr;o.type='sine';
+  g.gain.setValueAtTime(.001,AC.currentTime+i*.18);g.gain.exponentialRampToValueAtTime(.25,AC.currentTime+i*.18+.02);
+  g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+i*.18+.16);o.connect(g);g.connect(AC.destination);
+  o.start(AC.currentTime+i*.18);o.stop(AC.currentTime+i*.18+.17)})}catch(e){}}
+function toast(msg){let c=$('alerts');if(!c){c=document.createElement('div');c.id='alerts';
+ c.style.cssText='position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none';
+ wrap.appendChild(c)}
+ const t=document.createElement('div');t.textContent=msg;
+ t.style.cssText='background:#1e222d;border:1px solid #f0b90b;color:#ffe9a8;border-radius:8px;padding:8px 16px;font-size:14px;box-shadow:0 6px 20px #000b;direction:rtl';
+ c.appendChild(t);while(c.children.length>3)c.firstChild.remove();setTimeout(()=>t.remove(),7000)}
+function fireAlert(d,lp,px){beep();const nm={trend:'خط اتجاه',ray:'شعاع',extended:'خط ممتد',hline:'خط أفقي',hray:'شعاع أفقي'}[d.type]||'خط';
+ const up=px>=lp;toast(`🔔 ${S.sym} — السعر (${f(px)}) ${up?'اخترق فوق':'كسر تحت'} ${nm} عند ${f(lp)}`);
+ if(window.Notification&&Notification.permission==='granted'){try{new Notification(`🔔 تنبيه ${S.sym}`,{body:`السعر (${f(px)}) ${up?'اخترق فوق':'كسر تحت'} ${nm} عند ${f(lp)}`})}catch(e){}}}
+function checkAlerts(px,t){if(!ALERTS||px==null)return;
+ D.list.forEach(d=>{if(!AL_TYPES.includes(d.type)||d.temp)return;const lp=lineAt(d,t);if(lp==null)return;
+  const side=px>=lp?1:-1,prev=AL[d.id];AL[d.id]=side;
+  if(prev!=null&&prev!==side)fireAlert(d,lp,px)})}
+function alertTick(){try{if(document.hidden)return;
+ const q=S.quotes&&S.quotes[S.sym];
+ const px=(q&&q.c!=null?q.c:null)||(S.bars.length?S.bars[S.bars.length-1].close:null);
+ const t=S.bars.length?S.bars[S.bars.length-1].time:Math.floor(Date.now()/1000);
+ checkAlerts(px,t)}catch(e){}}
+setInterval(alertTick,15000);
+document.addEventListener('pointerdown',()=>{try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}},{once:true})
 const uid=()=>Math.random().toString(36).slice(2,9);
 const paneW=()=>OW-chart.priceScale('right').width();
 const paneH=()=>OH-ts().height();
@@ -295,6 +337,7 @@ const TOOLS=[
  ['magnet','مغناطيس (التقاط الأسعار)','<path d="M6 3v7a6 6 0 0012 0V3h-4v7a2 2 0 01-4 0V3z"/>'],
  ['lock','قفل الرسومات','<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/>'],
  ['eye','إخفاء/إظهار الرسومات','<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'],
+ ['alerts','تنبيهات خطوط الرسم (L) — صوت وإشعار لما السعر يكسر خط ترند أو مستوى','<path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/>'],
  ['trash','حذف كل الرسومات','<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>'],
  ['savefile','حفظ التحليل في ملف','<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'],
  ['loadfile','استعادة التحليل من ملف','<path d="M3 7h6l2 2h10v11H3z"/><path d="M12 18v-6M9 15l3-3 3 3"/>']];
@@ -360,9 +403,9 @@ function selUI(){const sb=$('selbar'),d=D.list.find(x=>x.id===D.sel);
   +[1,2,3,4].map(w=>`<button class="lw${(d.lw||2)===w?' on':''}" data-w="${w}">${w}px</button>`).join('')
   +`<button id="tplb" title="قوالب الرسم">📋 قالب</button>`
   +`<button id="delb">🗑 حذف</button>`;
- sb.querySelectorAll('i').forEach(i=>i.onclick=()=>{d.color=i.dataset.c;D.color=d.color;SV('egx_color',D.color);saveDr();selUI();dirty=true});
- $('ccol').oninput=e=>{d.color=e.target.value;D.color=d.color;SV('egx_color',D.color);saveDr();dirty=true};
- sb.querySelectorAll('button.lw').forEach(b=>b.onclick=()=>{d.lw=+b.dataset.w;D.lw=d.lw;SV('egx_lw',D.lw);saveDr();selUI();dirty=true});
+ sb.querySelectorAll('i').forEach(i=>i.onclick=()=>{d.color=i.dataset.c;D.color=d.color;SV('egx_color',D.color);saveCfg(d);saveDr();selUI();dirty=true});
+ $('ccol').oninput=e=>{d.color=e.target.value;D.color=d.color;SV('egx_color',D.color);saveCfg(d);saveDr();dirty=true};
+ sb.querySelectorAll('button.lw').forEach(b=>b.onclick=()=>{d.lw=+b.dataset.w;D.lw=d.lw;SV('egx_lw',D.lw);saveCfg(d);saveDr();selUI();dirty=true});
  $('tplb').onclick=()=>tplMenu(d);
  $('delb').onclick=()=>delSel()}
 function exportDr(){const data={app:'egx-analyzer',version:1,sym:S.sym,savedAt:new Date().toISOString(),drawings:D.list.filter(d=>!d.temp)};
@@ -526,7 +569,7 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))ret
  e.preventDefault();e.stopPropagation();
  if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
  if(D.tool!=='cursor'){const s=snap(x,y);if(!s)return;D.list=D.list.filter(d=>!d.temp);
-  const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:D.lw||2};
+  const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:D.lw||2};const cfg=cfgFor(D.tool);if(cfg){d.color=cfg.color||d.color;d.lw=cfg.lw||d.lw}
   if(ONE.includes(d.type)){
    if(d.type==='emoji'){d.text=D.emoji;finish(d);return}
    if(d.type==='text'||(window.XD&&XD.textTypes&&XD.textTypes.includes(d.type))){askText(x,y,t=>{d.text=t;finish(d)});return}
@@ -559,10 +602,15 @@ window.addEventListener('keydown',e=>{modKeys(e);if(/INPUT|TEXTAREA|SELECT/.test
  if((e.ctrlKey||e.metaKey)&&kl==='z'&&!e.shiftKey){undoDr();e.preventDefault();return}
  if((e.ctrlKey||e.metaKey)&&(kl==='y'||(e.shiftKey&&kl==='z'))){redoDr();e.preventDefault();return}
  if((e.ctrlKey||e.metaKey)&&kl==='s'){exportDr();e.preventDefault();return}
+ if((e.ctrlKey||e.metaKey)&&kl==='c'&&D.sel){const d=D.list.find(x=>x.id===D.sel);if(d){CLIP=JSON.parse(JSON.stringify(d));e.preventDefault()}return}
+ if((e.ctrlKey||e.metaKey)&&kl==='v'&&CLIP){const n=JSON.parse(JSON.stringify(CLIP));n.id=uid();
+  const b=S.bars,step=b.length>1?Math.abs(b[b.length-1].time-b[b.length-2].time):86400;
+  if(n.pts)n.pts=n.pts.map(p=>({...p,t:p.t+step*6}));D.list=D.list.filter(x=>!x.temp);D.list.push(n);D.sel=n.id;saveDr();selUI();toolUI();dirty=true;e.preventDefault();return}
  if((e.key==='Delete'||e.key==='Backspace')&&D.sel){delSel();e.preventDefault();return}
  if(e.ctrlKey||e.metaKey||e.altKey)return;
- if(KM[kl]){D.creating=null;D.tool=KM[kl];if(KM[kl]!=='cursor'){D.sel=null;selUI()}showEmo(false);toolUI();dirty=true;e.preventDefault()}
- else if(kl==='g'){D.magnet=!D.magnet;SV('egx_magnet',D.magnet);toolUI();e.preventDefault()}});
+ if(!e.ctrlKey&&!e.metaKey&&KM[kl]){D.creating=null;D.tool=KM[kl];if(KM[kl]!=='cursor'){D.sel=null;selUI()}showEmo(false);toolUI();dirty=true;e.preventDefault()}
+ else if(!e.ctrlKey&&!e.metaKey&&kl==='g'){D.magnet=!D.magnet;SV('egx_magnet',D.magnet);toolUI();e.preventDefault()}
+ else if(!e.ctrlKey&&!e.metaKey&&kl==='l'){ALERTS=!ALERTS;SV('egx_linealerts',ALERTS);toolUI();toast(ALERTS?'🔔 تنبيهات خطوط الرسم: شغالة':'🔕 تنبيهات خطوط الرسم: مقفولة');e.preventDefault()}});
 window.addEventListener('keyup',e=>{modKeys(e)});
 window.addEventListener('blur',()=>{ctrlDown=false;shiftDown=false;toolUI()});
 
@@ -634,4 +682,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=3"></script><script src="/static/tools.js?v=5"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=3"></script><script src="/static/tools.js?v=6"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("/sw.js")})}</script></body></html>
