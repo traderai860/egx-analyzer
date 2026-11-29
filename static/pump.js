@@ -73,7 +73,7 @@ mc.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk||!r)return;lk=true;t
 const fitM=()=>{if(mw.style.display!=='none')mc.resize(mw.clientWidth,mw.clientHeight)};
 new ResizeObserver(fitM).observe(document.getElementById('mid'));
 /* keep both panes' price scales exactly as wide as the main chart's, so the same logical range maps to the same x on every pane */
-const syncPW=()=>{try{const w=chart.priceScale('right').width();if(w>0){oc.applyOptions({rightPriceScale:{minimumWidth:w}});mc.applyOptions({rightPriceScale:{minimumWidth:w}})}}catch(e){}};
+let lastPW=0;const syncPW=()=>{try{const w=chart.priceScale('right').width();if(w>0&&w!==lastPW){lastPW=w;oc.applyOptions({rightPriceScale:{minimumWidth:w}});mc.applyOptions({rightPriceScale:{minimumWidth:w}})}}catch(e){}};
 chart.timeScale().subscribeVisibleLogicalRangeChange(syncPW);
 /* ---- chart indicators ---- */
 const sdev=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let m=0;for(let j=i-n+1;j<=i;j++)m+=a[j];m/=n;let v=0;for(let j=i-n+1;j<=i;j++)v+=(a[j]-m)**2;return Math.sqrt(v/(n-1))});
