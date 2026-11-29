@@ -591,8 +591,11 @@ def _tg_send(cid, txt, kb=None):
         r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json=payload, timeout=8)
         if r.status_code != 200:
             print(f"tg: sendMessage to {cid} HTTP {r.status_code}: {r.text[:150]}", flush=True)
+            return False
+        return True
     except Exception as ex:
         print(f"tg: sendMessage to {cid} error {type(ex).__name__}: {ex}", flush=True)
+        return False
 
 
 def _tg_answer_cb(qid, txt=""):
@@ -696,24 +699,25 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     """Auto-scan batch: one Telegram message listing the NEW strong-buy picks since the previous
     auto run on this timeframe, sent to the admin AND every active, approved subscriber (status
     active + not expired; pending/inactive/removed never get it). Quiet when nothing new.
-    _PSCAN_PREV (plus the disk copy for 1D) updates before any send, so a second loop/tab/cron
-    retry on the same timeframe finds nothing new and never double-sends. admin_only=True is the
-    dry-run mode: admin receives it marked as a test, subscribers get nothing, and the run does
-    not advance the dedupe baseline, so the real run still sees its picks as new.
+    The baseline is the previous run's STRONG set (_PSCAN_PREV, plus the disk copy for 1D), so a
+    symbol that was bullish-but-not-strong last run and turns strong now counts as a new pick, not
+    a repeat. The baseline advances only after the admin copy is sent successfully, so a failed
+    run still sees its picks as new next time (the daily endpoint is single-flight and idempotent
+    per day, and the intraday loops are dormant, so the after-send save does not double-alert).
+    admin_only=True is the dry-run mode: admin receives it marked as a test, subscribers get
+    nothing, and the run does not advance the dedupe baseline, so the real run still sees its
+    picks as new.
     Manual scans and bot scan buttons are untouched: those still use _tg_signal per pick."""
     if not _TG_TOKEN or not _TG_ADMIN:
         return
     bull = pscan.get("bull", [])
-    cur = {x["symbol"] for x in bull}
+    strong = [x for x in bull if x.get("strong")]
+    cur = {x["symbol"] for x in strong}  # baseline is the prior STRONG set, not every bullish symbol
     prev = _PSCAN_PREV.get(tf)
     if prev is None and str(tf) == "1D":
         prev = _daily_prev_load()
     prev = prev or set()
-    new = [x for x in bull if x["symbol"] not in prev and x.get("strong")]
-    if not admin_only:
-        _PSCAN_PREV[tf] = cur
-        if str(tf) == "1D":
-            _daily_prev_save(cur)
+    new = [x for x in strong if x["symbol"] not in prev]
     if not new:
         return
     lbl = _TG_TF_AR.get(tf, tf)
@@ -733,9 +737,13 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     body = "\n".join(lines)
     subs = [] if admin_only else [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
     footer = "\n📨 تجريبي: للأدمن بس (مش للمشتركين)" if admin_only else f"\n📨 اتبعت لـ {len(subs)} مشترك مفعّل"
-    _tg_send(_TG_ADMIN, body + footer)
+    ok = _tg_send(_TG_ADMIN, body + footer)
     for cid in subs:
         _tg_send(cid, body)
+    if not admin_only and ok:  # advance the baseline only after the admin copy actually went out
+        _PSCAN_PREV[tf] = cur
+        if str(tf) == "1D":
+            _daily_prev_save(cur)
 
 
 def _is_wyk_event(w):
