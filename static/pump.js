@@ -114,7 +114,9 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
   if(j.state==='error'){box.innerHTML=`<div class="rep">⚠️ المسح وقف بمشكلة (${lbl}): ${esc(j.error||'غير معروفة')}<br>اضغط "Scan" للمحاولة تاني.</div>`;
   if(autoTF===tf){clearTimeout(autoTimer);const w=AUTO_WAIT[tf]||5;autoSt(`<div class="rep">⚠️ مسح (${lbl}) فشل — هحاول تاني بعد ~${w} دقيقة</div>`);autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}
   return}
-  if(j.state==='idle'){box.innerHTML=`<div class="rep">مفيش مسح جاهز على فريم (${lbl}). اضغط "Scan" للبدء — بياخد 4-8 دقايق.</div>`;return}
+  if(j.state==='idle'){box.innerHTML=`<div class="rep">مفيش مسح جاهز على فريم (${lbl}). اضغط "Scan" للبدء — بياخد 4-8 دقايق.</div>`;
+  if(autoTF===tf){clearTimeout(autoTimer);const w=AUTO_WAIT[tf]||5;autoSt(`<div class="rep">⏱ التلقائي شغال (${lbl}) — السيرفر اتعمله ريستارت، هيكمل من جديد بعد ~${w} دقيقة</div>`);autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}
+  return}
   box.innerHTML=`<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 10)</b><br>🟢 شراء: ${j.bull.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')+gateNote;
   if(autoTF===tf){
    autoPrev[tf]=new Set([...(j.bull||[]),...(j.bear||[])].map(x=>x.symbol));
