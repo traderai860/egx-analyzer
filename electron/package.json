@@ -1,0 +1,32 @@
+{
+  "name": "egx-analyzer",
+  "version": "1.0.0",
+  "description": "EGX Analyzer - Windows desktop app that opens the live EGX Analyzer site in its own window",
+  "main": "main.js",
+  "author": "traderai860",
+  "license": "MIT",
+  "private": true,
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.traderai860.egxanalyzer",
+    "productName": "EGX Analyzer",
+    "files": [ "main.js", "icon.png" ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "EGX Analyzer"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  }
+}
