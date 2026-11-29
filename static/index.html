@@ -196,6 +196,13 @@ function applyBars(keep){
  chart.applyOptions({timeScale:{timeVisible:INTRA(S.tf)}});
  setLines();
  if(r)chart.timeScale().setVisibleLogicalRange(r);else{const n=S.bars.length;const show=Math.min(n,INTRA(S.tf)?140:160);chart.timeScale().setVisibleLogicalRange({from:n-show,to:n+14})}
+ if(!keep){ // symbol or timeframe switch: the price axis must follow the NEW data. autoScale is
+  // off when the user dragged the axis or turned on free scale, and then the old symbol's range
+  // survives the switch and the candles land off-screen. Force one refit; free scale stays free
+  // but restarts fitted on the new symbol instead of keeping the old symbol's prices.
+  const ps=chart.priceScale('right');
+  ps.applyOptions({autoScale:false});ps.applyOptions({autoScale:true});
+  if(S.free)setTimeout(()=>{ps.applyOptions({autoScale:false});dirty=true},100)}
  updLegend(null);dirty=true}
 function updLegend(b){const last=S.bars[S.bars.length-1];b=b||last;if(!b){$('legend').innerHTML='';return}
  const i=S.bars.indexOf(b),prev=i>0?S.bars[i-1]:null,ch=prev?b.close-prev.close:0,pc=prev?ch/prev.close*100:0,cl=ch>=0?'up':'dn';
