@@ -97,6 +97,7 @@ h3,h4{margin:10px 0 6px}
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
  <button class="tbtn" id="reload" title="تحديث">⟳</button>
+ <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v10</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button>
  <button class="tbtn" id="panelbtn" style="margin-left:auto">☰ القائمة</button>
 </div>
 <div id="ind">
@@ -248,6 +249,7 @@ function setTF(tf){S.tf=tf;SV('egx_tf',tf);document.querySelectorAll('.tfb').for
 document.querySelectorAll('.tfb').forEach(b=>b.onclick=()=>setTF(b.dataset.tf));
 setInterval(()=>{if(!document.hidden)loadBars(true).then(()=>setTimeout(alertTick,300))},60000);
 $('reload').onclick=()=>loadBars(true);
+$('forceupd').onclick=async()=>{$('forceupd').textContent='...بيتحدث';try{const r=await navigator.serviceWorker.getRegistrations();for(const x of r)await x.unregister();const ks=await caches.keys();for(const k of ks)await caches.delete(k)}catch(e){}location.reload()};
 
 /* ---------- المؤشرات ---------- */
 document.querySelectorAll('#ind input').forEach(i=>{i.checked=!!S.tgl[i.dataset.i];i.onchange=()=>{S.tgl[i.dataset.i]=i.checked;SV('egx_tgl',S.tgl);setLines();setPriceLines();dirty=true}});
