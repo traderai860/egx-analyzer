@@ -7,12 +7,12 @@ const lc=l=>LCOL[l]||'#787b86';
 const xL=l=>ts().logicalToCoordinate(l);
 
 /* ---- pen: one drawing routine serves both painting and hit-testing ---- */
-function pen(c,rec,base){const segs=[],rings=[];
- const P={segs,rings,
+function pen(c,rec,base){const segs=[],rings=[],fills=[];
+ const P={segs,rings,fills,
  line(x1,y1,x2,y2,o){if(![x1,y1,x2,y2].every(isFinite))return;if(rec){segs.push([x1,y1,x2,y2]);return}o=o||{};
   c.save();c.strokeStyle=o.col||base.col;c.lineWidth=o.w||base.w;c.setLineDash(o.dash||[]);c.globalAlpha=o.a==null?1:o.a;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.restore()},
  ray(a,b,o){const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy);if(!l)return;const k=5000/l;P.line(a.x,a.y,a.x+dx*k,a.y+dy*k,o)},
- poly(pts,o){o=o||{};if(rec){for(let i=1;i<pts.length;i++)segs.push([pts[i-1].x,pts[i-1].y,pts[i].x,pts[i].y]);if(o.close&&pts.length>2)segs.push([pts[pts.length-1].x,pts[pts.length-1].y,pts[0].x,pts[0].y]);return}
+ poly(pts,o){o=o||{};if(rec){if(o.fill)fills.push(pts.map(p=>[p.x,p.y]));for(let i=1;i<pts.length;i++)segs.push([pts[i-1].x,pts[i-1].y,pts[i].x,pts[i].y]);if(o.close&&pts.length>2)segs.push([pts[pts.length-1].x,pts[pts.length-1].y,pts[0].x,pts[0].y]);return}
   if(pts.some(p=>!isFinite(p.x)||!isFinite(p.y)))return;
   c.save();c.setLineDash(o.dash||[]);c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));if(o.close)c.closePath();
   if(o.fill){c.globalAlpha=o.fa==null?.1:o.fa;c.fillStyle=o.fill;c.fill()}
@@ -35,13 +35,18 @@ function reg(id,def){XD.types[id]=def;NEED[id]=def.n}
 const padPts=(d,n)=>{const a=d.pts.slice();while(a.length<n)a.push(a[a.length-1]);return a};
 XD.draw=function(c,d,q0,sel){const T=XD.types[d.type],q=q0.slice();while(q.length<T.n)q.push(q[q.length-1]);
  const P=pen(c,false,{col:d.color||'#2962ff',w:d.lw||2});c.save();c.setLineDash([]);T.draw(P,d,q,padPts(d,T.n));c.restore();
- if(sel)q0.forEach(p=>{c.fillStyle='#131722';c.strokeStyle=d.color||'#2962ff';c.lineWidth=2;c.beginPath();c.arc(p.x,p.y,5,0,7);c.fill();c.stroke()})};
+ if(sel){q0.forEach(p=>{c.fillStyle='#131722';c.strokeStyle=d.color||'#2962ff';c.lineWidth=2;c.beginPath();c.arc(p.x,p.y,5,0,7);c.fill();c.stroke()});
+  if(d.type==='longpos'||d.type==='shortpos'){const hp=posStopHandle(d,q0);if(hp){c.fillStyle='#131722';c.strokeStyle='#ef5350';c.lineWidth=2;c.beginPath();c.arc(hp.x,hp.y,5,0,7);c.fill();c.stroke()}}}};
 const dseg2=(x,y,s)=>{const dx=s[2]-s[0],dy=s[3]-s[1],l=dx*dx+dy*dy;let t=l?((x-s[0])*dx+(y-s[1])*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(x-(s[0]+t*dx),y-(s[1]+t*dy))};
-XD.hit=function(d,q0,x,y){if(d.id===D.sel)for(let i=0;i<q0.length;i++)if(Math.hypot(x-q0[i].x,y-q0[i].y)<=9)return{h:i};
+const inPoly2=(x,y,vs)=>{let c=false;for(let i=0,j=vs.length-1;i<vs.length;j=i++){const[a,b]=vs[i],[u,v]=vs[j];if((b>y)!==(v>y)&&x<(u-a)*(y-b)/(v-b)+a)c=!c}return c};
+function posStopHandle(d,q0){const pts=padPts(d,2),ep=pts[0].p,tp=pts[1].p,sp=d.stop!=null?d.stop:ep-(tp-ep)/2,y=Y(sp);if(y==null)return null;const x=Math.max(Math.max(q0[0].x,q0[1].x),Math.min(q0[0].x,q0[1].x)+60);return{x,y}}
+XD.hit=function(d,q0,x,y){if(d.id===D.sel){if(d.type==='longpos'||d.type==='shortpos'){const hp=posStopHandle(d,q0);if(hp&&Math.hypot(x-hp.x,y-hp.y)<=9)return{h:'stop'}}
+ for(let i=0;i<q0.length;i++)if(Math.hypot(x-q0[i].x,y-q0[i].y)<=9)return{h:i}}
  const T=XD.types[d.type],q=q0.slice();while(q.length<T.n)q.push(q[q.length-1]);
  const P=pen(null,true,{col:'',w:1});T.draw(P,d,q,padPts(d,T.n));
  for(const s of P.segs)if(dseg2(x,y,s)<=7)return{b:1};
  for(const r of P.rings)if(Math.abs(Math.hypot(x-r[0],y-r[1])-r[2])<=7)return{b:1};
+ for(const fp of P.fills)if(inPoly2(x,y,fp))return{b:1};
  return null};
 
 const W=()=>paneW(),H=()=>paneH();
@@ -169,13 +174,13 @@ reg('headshoulders',{n:7,draw(P,d,q){const col=d.color||'#2962ff';
  P.ray(q[2],q[4],{dash:[5,4],w:THIN});P.ray(q[4],q[2],{dash:[5,4],w:THIN});
  P.text('LS',q[1].x-6,q[1].y-8,'#d1d4dc');P.text('Head',q[3].x-10,q[3].y-8,'#d1d4dc');P.text('RS',q[5].x-6,q[5].y-8,'#d1d4dc')}});
 const pct=(a,b)=>((b-a)/a*100);
-function posBox(P,d,q,p,long){const[a,b]=q,x1=Math.min(a.x,b.x),x2=Math.max(Math.max(a.x,b.x),x1+60),ep=p[0].p,tp=p[1].p,sp=ep-(tp-ep)/2,ys=Y(sp);
+function posBox(P,d,q,p,long){const[a,b]=q,x1=Math.min(a.x,b.x),x2=Math.max(Math.max(a.x,b.x),x1+60),ep=p[0].p,tp=p[1].p,sp=d.stop!=null?d.stop:ep-(tp-ep)/2,ys=Y(sp),rr=Math.abs(ep-sp)>1e-12?Math.abs(tp-ep)/Math.abs(ep-sp):0;
  if(ys==null)return;const ye=a.y,yt=b.y;
  P.poly([{x:x1,y:ye},{x:x2,y:ye},{x:x2,y:yt},{x:x1,y:yt}],{fill:'#26a69a',fa:.22,close:true,col:'#26a69a',w:THIN});
  P.poly([{x:x1,y:ye},{x:x2,y:ye},{x:x2,y:ys},{x:x1,y:ys}],{fill:'#ef5350',fa:.22,close:true,col:'#ef5350',w:THIN});
  P.line(x1,ye,x2,ye,{col:'#d1d4dc',w:THIN});
  P.tbox(`${long?'Long':'Short'} | Target ${f(tp)} (${pct(ep,tp)>=0?'+':''}${pct(ep,tp).toFixed(2)}%)`,x1,yt+(yt<ye?-8:22),'#26a69a');
- P.tbox(`Stop ${f(sp)} (${pct(ep,sp)>=0?'+':''}${pct(ep,sp).toFixed(2)}%)  R/R 2.0`,x1,ys+(ys>ye?22:-8),'#ef5350')}
+ P.tbox(`Stop ${f(sp)} (${pct(ep,sp)>=0?'+':''}${pct(ep,sp).toFixed(2)}%)  R/R ${rr.toFixed(1)}`,x1,ys+(ys>ye?22:-8),'#ef5350')}
 reg('longpos',{n:2,draw(P,d,q,p){posBox(P,d,q,p,true)}});
 reg('shortpos',{n:2,draw(P,d,q,p){posBox(P,d,q,p,false)}});
 reg('forecast',{n:2,draw(P,d,q,p){const[a,b]=q,dp=p[1].p-p[0].p,bars=Math.round(t2l(p[1].t)-t2l(p[0].t));
