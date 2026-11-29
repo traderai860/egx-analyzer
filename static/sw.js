@@ -1,5 +1,5 @@
 // EGX Analyzer service worker: offline app shell. API data is always live (network only).
-const CACHE = 'egx-shell-v12';
+const CACHE = 'egx-shell-v13';
 const SHELL = [
   '/',
   '/static/index.html',
@@ -39,13 +39,18 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // App shell: network first so updates land immediately; cache is the offline fallback.
+  // App shell: stale-while-revalidate. Cached copy paints instantly (the server
+  // may be waking from sleep); the fresh copy replaces it in the background and
+  // the controllerchange reload in index.html applies the update.
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(e.request).then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-        return res;
-      }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || Response.error()))
+      caches.match(e.request, { ignoreSearch: true }).then((hit) => {
+        const upd = fetch(e.request).then((res) => {
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+          return res;
+        }).catch(() => null);
+        return hit || upd.then((res) => res || Response.error());
+      })
     );
   }
 });
