@@ -448,6 +448,9 @@ $('drfile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)importDr
 function delSel(){if(!D.sel)return;D.list=D.list.filter(x=>x.id!==D.sel);D.sel=null;saveDr();selUI();dirty=true}
 
 const NEED={trend:2,ray:2,extended:2,arrow:2,fib:2,rect:2,ellipse:2,measure:2,zoom:2,channel:3,triangle:3};
+/* multi-point tools: path/polyline are open-ended; Elliott tools auto-finish at a fixed anchor count and label each anchor */
+const ELL={elliott5:['0','1','2','3','4','5'],elliott3:['A','B','C'],elliotttri:['A','B','C','D','E'],elliottdbl:['W','X','Y'],elliotttpl:['W','X','Y','X','Z']};
+const isPath=t=>t==='path'||t==='polyline'||!!ELL[t];
 const ext=(a,b,both)=>{const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1,k=4000/l;return[both?{x:a.x-dx*k,y:a.y-dy*k}:a,{x:a.x+dx*k,y:a.y+dy*k}]};
 function chanDy(d){if(d.pts.length<3)return 0;const[a,b,c]=d.pts,l0=t2l(a.t),l1=t2l(b.t),l2=t2l(c.t);if(l1===l0)return 0;const lp=a.p+(b.p-a.p)*(l2-l0)/(l1-l0);const y1=Y(c.p),y2=Y(lp);return y1==null||y2==null?0:y1-y2}
 const px=d=>d.pts.map(p=>({x:X(p.t),y:Y(p.p)}));
@@ -471,7 +474,7 @@ function hit(d,x,y){const q=px(d);if(q.some(p=>p.x==null||p.y==null))return null
   if(dseg(x,y,q[0],q[1])<=T)return{b:1};
   for(const L of fibLevels(d)){const yy=Y(L.p);if(yy!=null&&Math.abs(y-yy)<=T)return{b:1}}return null}
  case'text':case'emoji':{const w=(d.text||'').length*(d.type==='emoji'?26:9)+8,h=d.type==='emoji'?30:20;return x>=q[0].x-4&&x<=q[0].x+w&&y>=q[0].y-h&&y<=q[0].y+4?{b:1}:null}
- case'brush':case'path':case'polyline':for(let i=1;i<q.length;i++)if(q[i].x!=null&&q[i-1].x!=null&&dseg(x,y,q[i-1],q[i])<=T)return{b:1};return null}
+ case'brush':case'path':case'polyline':case'elliott5':case'elliott3':case'elliotttri':case'elliottdbl':case'elliotttpl':for(let i=1;i<q.length;i++)if(q[i].x!=null&&q[i-1].x!=null&&dseg(x,y,q[i-1],q[i])<=T)return{b:1};return null}
  return null}
 function hitAll(x,y){if(D.hidden)return null;for(let i=D.list.length-1;i>=0;i--){const h=hit(D.list[i],x,y);if(h)return{d:D.list[i],h}}return null}
 
@@ -501,6 +504,15 @@ function drawOne(c,d,sel){const q=px(d);if(q.some(p=>p.x==null||p.y==null))retur
  case'path':case'polyline':{c.lineJoin='round';c.lineCap='round';c.beginPath();q.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.stroke();
   if(d.type==='path'&&q.length>1){const a=q[q.length-2],b=q[q.length-1],dx=b.x-a.x,dy=b.y-a.y;
    if(dx||dy){const an=Math.atan2(dy,dx),hs=7+(d.lw||2)*2;c.beginPath();c.moveTo(b.x,b.y);c.lineTo(b.x-hs*Math.cos(an-.42),b.y-hs*Math.sin(an-.42));c.lineTo(b.x-hs*Math.cos(an+.42),b.y-hs*Math.sin(an+.42));c.closePath();c.fill()}}
+  break}
+ case'elliott5':case'elliott3':case'elliotttri':case'elliottdbl':case'elliotttpl':{
+  c.lineJoin='round';c.lineCap='round';c.beginPath();q.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.stroke();
+  const LBS=ELL[d.type];
+  c.font='bold 11px system-ui';c.textAlign='center';c.textBaseline='middle';
+  q.forEach((p,i)=>{if(i>=LBS.length)return;const ly=p.y+(i%2===0?16:-16);
+   c.globalAlpha=.92;c.fillStyle=col;c.beginPath();c.arc(p.x,ly,9,0,7);c.fill();c.globalAlpha=1;
+   c.fillStyle='#fff';c.fillText(LBS[i],p.x,ly)});
+  c.textAlign='start';c.textBaseline='alphabetic';
   break}
  case'measure':{const a=d.pts[0],b=d.pts[1],dp=b.p-a.p,pc=dp/a.p*100,bars=Math.round(t2l(b.t)-t2l(a.t)),up=dp>=0,mc=up?'#2962ff':'#ef5350';
   c.strokeStyle=mc;c.fillStyle=mc;c.globalAlpha=.15;c.fillRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);c.globalAlpha=1;
@@ -578,7 +590,7 @@ function shouldCapture(x,y){if(!inPane(x,y))return false;if(D.creating||D.tool!=
 function finish(d){D.creating=null;if(d.type==='zoom'){doZoom(d);D.tool='cursor';toolUI();dirty=true;return}if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
  D.list.push(d);D.sel=d.id;D.tool='cursor';saveDr();selUI();toolUI();dirty=true}
 /* end a multi-point path/polyline: drop the live preview anchor, keep it when it has 2+ real anchors */
-function endPath(n){const c=D.creating;if(!c||(c.type!=='path'&&c.type!=='polyline'))return false;
+function endPath(n){const c=D.creating;if(!c||!isPath(c.type))return false;
  n=n||1;while(n-->0&&c.pts.length>1)c.pts.pop();
  if(c.pts.length>1){finish(c)}else{D.creating=null;D.tool='cursor';selUI();toolUI();dirty=true}
  return true}
@@ -588,7 +600,7 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))ret
  if(shiftDown&&D.tool==='cursor'&&!D.locked&&!D.creating&&inPane(x,y)&&!hitAll(x,y)){const s=snap(x,y);if(s){D.list=D.list.filter(d=>!d.temp);const d={id:uid(),type:'measure',pts:[s,s],color:D.color,lw:2};d.downX=x;d.downY=y;D.creating=d;e.preventDefault();e.stopPropagation();dirty=true;return}}
  if(!shouldCapture(x,y)){ if(inPane(x,y)&&D.sel){D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
  e.preventDefault();e.stopPropagation();
- if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(c.type==='path'||c.type==='polyline'){c.pts.push(s);dirty=true;return}if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
+ if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(isPath(c.type)){c.pts.push(s);const nd=(ELL[c.type]||[]).length;if(nd&&c.pts.length>nd){c.pts.pop();finish(c)}dirty=true;return}if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
  if(D.tool!=='cursor'){const s=snap(x,y);if(!s)return;D.list=D.list.filter(d=>!d.temp);
   const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:D.lw||2};const cfg=cfgFor(D.tool);if(cfg){d.color=cfg.color||d.color;d.lw=cfg.lw||d.lw}
   if(ONE.includes(d.type)){
@@ -608,7 +620,7 @@ function onMove(e){const{x,y}=rel(e);
  if(D.tool==='cursor'&&!D.locked&&e.pointerType!=='touch'){const h=inPane(x,y)?hitAll(x,y):null;wrap.style.cursor=h?(h.d.id===D.sel?'move':'pointer'):''}}
 function onUp(e){const{x,y}=rel(e);
  if(D.creating){const d=D.creating;if(d.type==='brush'){if(d.pts.length>2)finish(d);else D.creating=null;return}
-  if(d.type!=='path'&&d.type!=='polyline'&&d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){let s=snap(x,y);if(s){if(d.type!=='measure')s=straightFrom(d,x,y,s);d.pts[1]=s}if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
+  if(!isPath(d.type)&&d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){let s=snap(x,y);if(s){if(d.type!=='measure')s=straightFrom(d,x,y,s);d.pts[1]=s}if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
  if(D.drag){D.drag=null;saveDr()}}
 wrap.addEventListener('pointerdown',onDown,true);
 wrap.addEventListener('dblclick',e=>{if(!D.creating)return;if(endPath(2)){e.preventDefault();e.stopPropagation()}},true);
@@ -726,4 +738,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=8"></script><script src="/static/tools.js?v=7"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=8"></script><script src="/static/tools.js?v=8"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
