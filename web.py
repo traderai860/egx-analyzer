@@ -407,12 +407,40 @@ async def pump_ai(symbol: str):
 
 
 _pscans = {}
+_pscans_priv = {}  # "tf|owner" -> private scan state (site visitor id or subscriber chat id)
 _PSCAN_TFS = {"5", "15", "30", "60", "240", "1D", "1W"}
 _PSCAN_PREV = {}  # tf -> set of symbols from the previous auto-scan run (site loop button), for new-pick alerts
+_MAX_SCANS = 2     # concurrent scan jobs cap: TradingView rate limits
 
 
-def _pscan_state(tf):
-    return _pscans.setdefault(tf, {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": [], "mkt_gate": True})
+def _new_pscan():
+    return {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": [], "mkt_gate": True}
+
+
+def _pscan_state(tf, owner=None):
+    if owner:
+        return _pscans_priv.setdefault(f"{tf}|{owner}", _new_pscan())
+    return _pscans.setdefault(tf, _new_pscan())
+
+
+def _pscan_gc():
+    # Drop idle private scans older than ~2h.
+    try:
+        for k in [k for k, s in _pscans_priv.items() if s.get("state") not in ("running", "prep") and time.time() - s.get("t", 0) > 7200]:
+            _pscans_priv.pop(k, None)
+    except Exception:
+        pass
+
+
+def _scans_busy():
+    return sum(1 for s in list(_pscans.values()) + list(_pscans_priv.values()) if s.get("state") in ("running", "prep"))
+
+
+def _is_admin_key(key):
+    # The site's admin key is the same shared secret as the daily-scan cron.
+    import secrets as _sec
+    secret = os.environ.get("DAILY_SCAN_SECRET", "")
+    return bool(secret and key) and _sec.compare_digest(str(key), secret)
 
 
 _tier_lock = threading.Lock()
@@ -725,13 +753,13 @@ def _wyk_line(phase):
     return f"🧭 Wyckoff: {phase}"
 
 
-def _scan_results_text(tf):
+def _scan_results_text(tf, owner=None):
     """Summary of the last finished scan on tf, with entry/target/stop and the market caution line."""
-    st = _pscan_state(tf)
+    st = _pscan_state(tf, owner)
     lbl = _TG_TF_AR.get(tf, tf)
     bull = sorted(st["bull"], key=lambda x: (not x.get("priority"), -x["score"]))
     scanned = st["total"] - len(st["nodata"]) - len(st["short"])
-    lines = [f"🔍 نتايج مسح البامب ({lbl}، شراء فقط)",
+    lines = [f"🔍 نتايج مسح البامب ({lbl}، شراء فقط)" + (" — 🔒 مسح خاص بيك" if owner else ""),
              f"🟢 شراء: {len(bull)} | اتمسح {scanned} من {st['total']} سهم"]
     for e in bull[:10]:
         ln = (f"{'⭐ ' if e.get('priority') else ''}🟢 {e['symbol']} {e.get('name', '')} | نقاط {e['score']} | RVOL {e['rvol']}× | RSI {e['rsi']}"
@@ -753,15 +781,15 @@ def _scan_results_text(tf):
     return "\n".join(lines)
 
 
-def _tg_scan_waiter(cid, tf):
+def _tg_scan_waiter(cid, tf, owner=None):
     """Wait for the tf scan to finish, then deliver results to the chat that asked."""
     lbl = _SCAN_BTN_TFS.get(tf, tf)
     t0 = time.time()
     while time.time() - t0 < 900:
         time.sleep(10)
-        st = _pscan_state(tf)
+        st = _pscan_state(tf, owner)
         if st["state"] == "done":
-            _tg_send(cid, _scan_results_text(tf))
+            _tg_send(cid, _scan_results_text(tf, owner))
             return
         if st["state"] == "error":
             _tg_send(cid, f"⚠️ المسح ({lbl}) وقف بمشكلة: {st.get('error', 'غير معروفة')}\nجرب /scan تاني.")
@@ -770,23 +798,47 @@ def _tg_scan_waiter(cid, tf):
 
 
 def _tg_scan_press(cid, tf):
-    """A scan button press: only ever starts a scan on demand, never automatically."""
+    """A scan button press: only ever starts a scan on demand, never automatically.
+    The admin's scan is THE shared scan (everyone sees it, picks go out as signals);
+    any other user's scan is private - results go to them only, nothing is broadcast."""
     lbl = _SCAN_BTN_TFS.get(tf)
     if not lbl:
         return
-    _pscan = _pscan_state(tf)
-    fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
-    busy = _pscan["state"] in ("running", "prep")
-    if fresh:
-        _tg_send(cid, _scan_results_text(tf))
+    glob = _pscan_state(tf)
+    if cid == _TG_ADMIN:
+        fresh = glob["state"] == "done" and time.time() - glob["t"] < 900
+        busy = glob["state"] in ("running", "prep")
+        if fresh:
+            _tg_send(cid, _scan_results_text(tf))
+            return
+        if not busy:
+            glob.update(state="prep", done=0, total=0, error="", loop=False, dry=False)
+            threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
+            _tg_send(cid, f"🔍 بدأ مسح ({lbl}) — أول مسح بياخد 4-8 دقايق. النتايج هتظهر للكل وتوصلك هنا.")
+        else:
+            _tg_send(cid, f"⏳ فيه مسح شغال على ({lbl}) دلوقتي — هبعتلك النتايج أول ما يخلص.")
+        threading.Thread(target=_tg_scan_waiter, args=(cid, tf, None), daemon=True).start()
         return
-    if not busy:
-        _pscan.update(state="prep", done=0, total=0, error="", loop=False)
-        threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
-        _tg_send(cid, f"🔍 بدأ مسح ({lbl}) — أول مسح بياخد 4-8 دقايق. هبعتلك النتايج هنا أول ما يخلص.")
-    else:
-        _tg_send(cid, f"⏳ فيه مسح شغال على ({lbl}) دلوقتي — هبعتلك النتايج أول ما يخلص.")
-    threading.Thread(target=_tg_scan_waiter, args=(cid, tf), daemon=True).start()
+    if glob["state"] in ("running", "prep"):
+        # a shared scan is public anyway: attach them to it instead of doubling the load
+        _tg_send(cid, f"⏳ فيه مسح عام شغال على ({lbl}) دلوقتي — هبعتلك نتايجه أول ما يخلص.")
+        threading.Thread(target=_tg_scan_waiter, args=(cid, tf, None), daemon=True).start()
+        return
+    priv = _pscan_state(tf, cid)
+    if priv["state"] == "done" and time.time() - priv["t"] < 900:
+        _tg_send(cid, _scan_results_text(tf, cid))
+        return
+    if priv["state"] in ("running", "prep"):
+        _tg_send(cid, f"⏳ مسحك على ({lbl}) لسه شغال — هبعتلك النتايج أول ما يخلص.")
+        threading.Thread(target=_tg_scan_waiter, args=(cid, tf, cid), daemon=True).start()
+        return
+    if _scans_busy() >= _MAX_SCANS:
+        _tg_send(cid, "⏳ السيرفر مشغول بمسح تاني دلوقتي — جرب تاني بعد شوية.")
+        return
+    priv.update(state="prep", done=0, total=0, error="", loop=False)
+    threading.Thread(target=_pump_scan_job_safe, args=(tf, cid), daemon=True).start()
+    _tg_send(cid, f"🔍 بدأ مسح ({lbl}) — 4-8 دقايق. ده مسح خاص بيك: نتايجه ليك بس 🔒")
+    threading.Thread(target=_tg_scan_waiter, args=(cid, tf, cid), daemon=True).start()
 
 
 def _tg_callback(q):
@@ -882,7 +934,14 @@ def _tg_admin(cmd):
         _subs_save()
         _tg_send(cid, "🎉 اشتراكك اتفعل" + (f" حتى {exp}." if exp else " بدون تاريخ انتهاء.") + " إشارات البامب (شراء فقط) هتوصلك هنا، وابعت /scan تدوس مسح على أي فريم.")
         return f"✅ اتفعل {s.get('name', '')} ({cid})" + (f" حتى {exp}" if exp else " بدون انتهاء")
-    return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id>"
+    if parts[0] == "/site":
+        secret = os.environ.get("DAILY_SCAN_SECRET", "")
+        if not secret:
+            return "مفيش مفتاح أدمن متظبط على السيرفر (DAILY_SCAN_SECRET)."
+        return ("🔗 لينك الموقع كأدمن — افتحه مرة على جهازك والمتصفح هيفتكرك:\n"
+                f"https://egx-analyzer-eyma.onrender.com/?adm={secret}\n\n"
+                "باللينك ده: مسحك على الموقع يظهر للكل وتوصل إشاراته للمشتركين، والسكان التلقائي يشتغل. من غيره هتبقى زائر: مسحك خاص بيك بس. متبعت اللينك ده لحد ⚠️")
+    return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id> • /site"
 
 
 def _tg_handle(msg):
@@ -1063,11 +1122,13 @@ def _market_gate_ok():
     return ok
 
 
-def _pump_scan_job(tf="1D"):
+def _pump_scan_job(tf="1D", owner=None):
     _gate = _market_gate_ok()
-    loop_mode = bool(_pscan_state(tf).get("loop"))  # set by /api/pump-scan?loop=1 (site auto-scan button)
-    admin_only = bool(_pscan_state(tf).get("admin_only"))  # dry-run flag from /api/daily-scan?admin=1
-    _pscan = _pscan_state(tf)
+    _pscan = _pscan_state(tf, owner)
+    shared = owner is None  # global scan: visible to everyone and allowed to notify
+    loop_mode = shared and bool(_pscan.get("loop"))  # set by the site auto-scan button (admin key only)
+    admin_only = bool(_pscan.get("admin_only"))  # dry-run flag from /api/daily-scan?admin=1
+    dry = bool(_pscan.get("dry"))  # admin preview from the site: shared results, no Telegram signals
     _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="", mkt_gate=_gate)
     ts, cached = _stocks_cache
     res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
@@ -1115,7 +1176,7 @@ def _pump_scan_job(tf="1D"):
             if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e)
-                if not loop_mode:  # auto-scan runs notify admin + active subscribers once per run via _tg_auto_batch instead
+                if shared and not loop_mode and not dry:  # auto-scan loops notify once per run via _tg_auto_batch; private scans never notify anyone
                     _tg_signal(tf, e, "pump", gate=_gate)
             # dump/short picks removed per user decision: scan and signals are buy-only
         except Exception:
@@ -1135,18 +1196,18 @@ def _pump_scan_job(tf="1D"):
         time.sleep(1)
     _pscan["bull"].sort(key=lambda x: (not x.get("priority"), -x["score"])); _pscan["bear"].sort(key=lambda x: x["score"])
     _pscan.update(state="done", t=time.time())
-    if loop_mode:
+    if shared and loop_mode:
         try:
             _tg_auto_batch(tf, _pscan, gate=_gate, admin_only=admin_only)
         except Exception as ex:
             print(f"tg: auto batch error {type(ex).__name__}: {ex}", flush=True)
 
 
-def _pump_scan_job_safe(tf="1D"):
+def _pump_scan_job_safe(tf="1D", owner=None):
     try:
-        _pump_scan_job(tf)
+        _pump_scan_job(tf, owner)
     except Exception as e:
-        _pscan_state(tf).update(state="error", error=str(e)[:200])
+        _pscan_state(tf, owner).update(state="error", error=str(e)[:200], t=time.time())
 
 
 def _egx_traded_today():
@@ -1183,26 +1244,63 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     _pscan = _pscan_state("1D")
     if _pscan["state"] in ("running", "prep"):
         return {"started": False, "reason": "daily scan already running"}
-    _pscan.update(state="prep", done=0, total=0, error="", loop=True, admin_only=bool(admin))
+    _pscan.update(state="prep", done=0, total=0, error="", loop=True, admin_only=bool(admin), dry=False)
     threading.Thread(target=_pump_scan_job_safe, args=("1D",), daemon=True).start()
     return {"started": True, "tf": "1D", "admin_only": bool(admin)}
 
 
+def _pscan_vis(s):
+    # worth showing to its owner right now: active, recently finished, or a fresh error
+    if s["state"] in ("running", "prep"):
+        return True
+    dt = time.time() - s.get("t", 0)
+    return (s["state"] == "done" and dt < 1800) or (s["state"] == "error" and dt < 600)
+
+
 @app.get("/api/pump-scan")
-async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: int = 0):
+async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: int = 0, vid: str = "", key: str = "", dry: int = 0):
+    """Scan state. The global (shared) scan belongs to the admin: only a trigger carrying the
+    admin key touches it. Anyone else who triggers gets a private scan keyed by their vid,
+    visible only to polls carrying the same vid, and never broadcast to Telegram."""
     tf = {"D": "1D", "W": "1W"}.get(tf, tf)
     if tf not in _PSCAN_TFS:
         raise HTTPException(400, "فريم غير مدعوم")
-    _pscan = _pscan_state(tf)
-    fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
-    busy = _pscan["state"] in ("running", "prep")
-    if not busy and (refresh or (not fresh and not auto)):
-        _pscan.update(state="prep", done=0, total=0, error="", loop=bool(loop))  # mark busy before the thread's slow gate check, so the first poll never sees a stale idle
-        threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
-        await asyncio.sleep(0.2)
-    out = {"tf": tf, **{k: _pscan.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate")}}
-    if _pscan.get("error"):
-        out["error"] = _pscan["error"]
+    _pscan_gc()
+    is_adm = _is_admin_key(key)
+    vid = (vid or "")[:64]
+    glob = _pscan_state(tf)
+    priv = _pscan_state(tf, vid) if vid else None
+    own = priv if (priv and _pscan_vis(priv)) else None
+    show = own or glob
+
+    busy_note = ""
+    want = bool(refresh) or (not auto and own is None and not _pscan_vis(glob))
+    if want:
+        if is_adm:
+            if glob["state"] not in ("running", "prep"):
+                glob.update(state="prep", done=0, total=0, error="", loop=bool(loop), dry=bool(dry))  # mark busy before the thread's slow gate check, so the first poll never sees a stale idle
+                threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
+                await asyncio.sleep(0.2)
+            show = glob
+        elif vid:
+            if priv["state"] not in ("running", "prep"):
+                if _scans_busy() >= _MAX_SCANS:
+                    busy_note = "السيرفر مشغول بمسح تاني دلوقتي — جرب بعد دقايق."
+                else:
+                    priv.update(state="prep", done=0, total=0, error="", loop=False)
+                    threading.Thread(target=_pump_scan_job_safe, args=(tf, vid), daemon=True).start()
+                    await asyncio.sleep(0.2)
+            show = priv if _pscan_vis(priv) else glob
+        # a poll without vid and without the admin key never triggers anything
+
+    out = {"tf": tf, **{k: show.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate")}}
+    out["private"] = show is not glob
+    if is_adm:
+        out["admin"] = True
+    if busy_note:
+        out["busy_note"] = busy_note
+    if show.get("error"):
+        out["error"] = show["error"]
     return out
 
 
