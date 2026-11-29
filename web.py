@@ -457,6 +457,7 @@ _TG_FILE = Path("data/tg_signals.json")            # dedupe keys: survives resta
 _TG_SUBS_FILE = Path("data/tg_subscribers.json")   # local cache; the secret gist is the durable copy
 _TG_DAILY_FILE = Path("data/tg_daily_prev.json")   # last daily-scan batch: date + symbols, survives restarts of the same deploy
 _TG_SENT = set()
+_TG_SENT_PRIV = {}  # owner -> set of dedup keys: private-scan signals, in-memory only (the shared scan's broadcast dedup in _TG_SENT must stay untouched)
 _TG_SUBS = {}   # chat_id(str) -> {name, username, status(pending/active/inactive), expires}
 _TG_STORE = "local"   # repo | gist | local
 _TG_REPO_SHA = None
@@ -1028,20 +1029,28 @@ def _tg_poll():
             time.sleep(5)
 
 
-def _tg_signal(tf, e, kind, gate=True):
-    """One Telegram message per new signal to every active subscriber, deduped per tf/symbol/kind/day."""
+def _tg_signal(tf, e, kind, gate=True, owner=None):
+    """One Telegram message per new signal, deduped per tf/symbol/kind/day. Shared scan: to every
+    active subscriber. Private scan (owner set): DM to the owner only, per-owner in-memory dedup."""
     if not _TG_TOKEN:
         return
     key = f"{_tg_today()}:{tf}:{e['symbol']}:{kind}"
-    with _TG_LOCK:
-        if key in _TG_SENT:
-            return
-        _TG_SENT.add(key)
-        try:
-            _TG_FILE.parent.mkdir(exist_ok=True)
-            _TG_FILE.write_text(_json.dumps({"sent": sorted(_TG_SENT)}))
-        except Exception:
-            pass
+    if owner:
+        with _TG_LOCK:
+            seen = _TG_SENT_PRIV.setdefault(owner, set())
+            if key in seen:
+                return
+            seen.add(key)
+    else:
+        with _TG_LOCK:
+            if key in _TG_SENT:
+                return
+            _TG_SENT.add(key)
+            try:
+                _TG_FILE.parent.mkdir(exist_ok=True)
+                _TG_FILE.write_text(_json.dumps({"sent": sorted(_TG_SENT)}))
+            except Exception:
+                pass
     arrow = "🟢 بامب" if kind == "pump" else "🔻 دامب"
     txt = (f"{arrow} | {e['symbol']} {e.get('name', '')}\n"
            f"الإشارة: {e['signal']}\n"
@@ -1061,8 +1070,10 @@ def _tg_signal(tf, e, kind, gate=True):
                 f"\n🛑 وقف خسارة: {e['stop']} | RR 1:{e.get('rr', 0)}")
     if not gate:
         txt += "\n⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة"
+    if owner:
+        txt += "\n🔒 من مسحك الخاص — ليك بس"
     with _TG_LOCK:
-        targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
+        targets = [owner] if owner else [cid for cid in _TG_SUBS if _sub_active(cid)]
     for cid in targets:
         _tg_send(cid, txt)
 
@@ -1176,8 +1187,10 @@ def _pump_scan_job(tf="1D", owner=None):
             if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e)
-                if shared and not loop_mode and not dry:  # auto-scan loops notify once per run via _tg_auto_batch; private scans never notify anyone
+                if shared and not loop_mode and not dry:  # auto-scan loops notify once per run via _tg_auto_batch
                     _tg_signal(tf, e, "pump", gate=_gate)
+                elif not shared:  # private scan: signals DM'd to the owner only
+                    _tg_signal(tf, e, "pump", gate=_gate, owner=owner)
             # dump/short picks removed per user decision: scan and signals are buy-only
         except Exception:
             _pscan["short"].append(sym)
