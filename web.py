@@ -1117,3 +1117,22 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/manifest.webmanifest")
+def webmanifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/icons/{name}.png")
+def app_icon(name: str):
+    import icons
+    from fastapi import Response
+    if name not in icons.B64:
+        return Response(status_code=404)
+    return Response(icons.png(name), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/sw.js")
+def service_worker():
+    return FileResponse(STATIC / "sw.js", media_type="application/javascript")
