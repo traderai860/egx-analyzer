@@ -1,0 +1,26 @@
+name: daily-egx-scan
+# Fires the post-close daily pump scan on the live site, Sun-Thu ~15:00 Africa/Cairo (13:00 UTC,
+# EGX closes 14:30). The endpoint is protected by DAILY_SCAN_SECRET and is idempotent per day, so
+# GitHub cron jitter or a manual re-run never causes duplicate scans or messages.
+on:
+  schedule:
+    - cron: '0 13 * * 0-4'
+  workflow_dispatch: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render and trigger the daily scan
+        run: |
+          url="https://egx-analyzer-eyma.onrender.com/api/daily-scan?key=${{ secrets.DAILY_SCAN_SECRET }}"
+          for i in $(seq 1 12); do
+            body=$(curl -s --max-time 60 "$url" || true)
+            echo "attempt $i: $body"
+            case "$body" in
+              *'"started"'*) exit 0;;   # started:true, or a legitimate skip (holiday / already ran today)
+            esac
+            sleep 45   # Render free tier cold start is ~50s
+          done
+          echo "daily-scan endpoint unreachable after retries"
+          exit 1
