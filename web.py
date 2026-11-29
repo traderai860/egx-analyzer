@@ -417,6 +417,7 @@ _SUBS_TOKEN = os.environ.get("GH_SUBS_TOKEN", "")
 _SUBS_REPO = os.environ.get("GH_SUBS_REPO", "")   # e.g. traderai860/egx-subs (private)
 _TG_FILE = Path("data/tg_signals.json")            # dedupe keys: survives restarts of the same deploy (Render ephemeral disk)
 _TG_SUBS_FILE = Path("data/tg_subscribers.json")   # local cache; the secret gist is the durable copy
+_TG_DAILY_FILE = Path("data/tg_daily_prev.json")   # last daily-scan batch: date + symbols, survives restarts of the same deploy
 _TG_SENT = set()
 _TG_SUBS = {}   # chat_id(str) -> {name, username, status(pending/active/inactive), expires}
 _TG_STORE = "local"   # repo | gist | local
@@ -634,20 +635,46 @@ def _strong_buy(e, df):
         return False
 
 
-def _tg_auto_batch(tf, pscan, gate=True):
-    """Site auto-scan (loop button): one batched Telegram message listing the NEW strong-buy
-    picks since the previous auto run on this timeframe, sent to the admin AND every active,
-    approved subscriber (status active + not expired; pending/inactive/removed never get it).
-    Quiet when nothing new. _PSCAN_PREV updates before any send, so a second loop/tab on the
-    same timeframe finds nothing new and never double-sends. Manual scans and bot scan buttons
-    are untouched: those still use _tg_signal per pick to active subscribers."""
+def _daily_prev_load():
+    """Symbols from the last completed daily (1D) auto batch, kept on disk so a server restart
+    between the cron trigger and the scan finish does not re-alert the same picks."""
+    try:
+        return set(_json.loads(_TG_DAILY_FILE.read_text()).get("symbols", []))
+    except Exception:
+        return set()
+
+
+def _daily_prev_save(cur, admin_only=False):
+    try:
+        _TG_DAILY_FILE.parent.mkdir(exist_ok=True)
+        _TG_DAILY_FILE.write_text(_json.dumps({"batch_date": _tg_today(), "admin_only": admin_only,
+                                               "symbols": sorted(cur)}, ensure_ascii=False))
+    except Exception:
+        pass
+
+
+def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
+    """Auto-scan batch: one Telegram message listing the NEW strong-buy picks since the previous
+    auto run on this timeframe, sent to the admin AND every active, approved subscriber (status
+    active + not expired; pending/inactive/removed never get it). Quiet when nothing new.
+    _PSCAN_PREV (plus the disk copy for 1D) updates before any send, so a second loop/tab/cron
+    retry on the same timeframe finds nothing new and never double-sends. admin_only=True is the
+    dry-run mode: admin receives it marked as a test, subscribers get nothing, and the run does
+    not advance the dedupe baseline, so the real run still sees its picks as new.
+    Manual scans and bot scan buttons are untouched: those still use _tg_signal per pick."""
     if not _TG_TOKEN or not _TG_ADMIN:
         return
     bull = pscan.get("bull", [])
     cur = {x["symbol"] for x in bull}
-    prev = _PSCAN_PREV.get(tf, set())
+    prev = _PSCAN_PREV.get(tf)
+    if prev is None and str(tf) == "1D":
+        prev = _daily_prev_load()
+    prev = prev or set()
     new = [x for x in bull if x["symbol"] not in prev and x.get("strong")]
-    _PSCAN_PREV[tf] = cur
+    if not admin_only:
+        _PSCAN_PREV[tf] = cur
+        if str(tf) == "1D":
+            _daily_prev_save(cur)
     if not new:
         return
     lbl = _TG_TF_AR.get(tf, tf)
@@ -659,13 +686,15 @@ def _tg_auto_batch(tf, pscan, gate=True):
     if len(new) > 10:
         lines.append(f"+{len(new) - 10} غيرهم على الموقع")
     lines.append("💪 القوي = Wyckoff صاعد (SOS/LPS) + تذبذب منخفض + حجم ≥ 0.75× + قريب من قمة 20 شمعة")
+    if str(tf) == "1D":
+        lines.append("📌 الدخول الطبيعي يكون على فتح الجلسة الجاية مش سعر الإقفال — الفجوات ممكن تاكل حوالي 0.5-0.7% من الصفقة")
     if not gate:
         lines.append("⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة")
     lines.append("بيانات متأخرة ~15 دقيقة. للمعلومة فقط مش نصيحة مالية.")
     body = "\n".join(lines)
-    subs = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
-    # admin copy gets a recipient-count footer so the fan-out is verifiable from the admin chat
-    _tg_send(_TG_ADMIN, body + f"\n📨 اتبعت لـ {len(subs)} مشترك مفعّل")
+    subs = [] if admin_only else [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+    footer = "\n📨 تجريبي: للأدمن بس (مش للمشتركين)" if admin_only else f"\n📨 اتبعت لـ {len(subs)} مشترك مفعّل"
+    _tg_send(_TG_ADMIN, body + footer)
     for cid in subs:
         _tg_send(cid, body)
 
@@ -1023,6 +1052,7 @@ def _market_gate_ok():
 def _pump_scan_job(tf="1D"):
     _gate = _market_gate_ok()
     loop_mode = bool(_pscan_state(tf).get("loop"))  # set by /api/pump-scan?loop=1 (site auto-scan button)
+    admin_only = bool(_pscan_state(tf).get("admin_only"))  # dry-run flag from /api/daily-scan?admin=1
     _pscan = _pscan_state(tf)
     _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="", mkt_gate=_gate)
     ts, cached = _stocks_cache
@@ -1087,7 +1117,7 @@ def _pump_scan_job(tf="1D"):
     _pscan.update(state="done", t=time.time())
     if loop_mode:
         try:
-            _tg_auto_batch(tf, _pscan, gate=_gate)
+            _tg_auto_batch(tf, _pscan, gate=_gate, admin_only=admin_only)
         except Exception as ex:
             print(f"tg: auto batch error {type(ex).__name__}: {ex}", flush=True)
 
@@ -1097,6 +1127,45 @@ def _pump_scan_job_safe(tf="1D"):
         _pump_scan_job(tf)
     except Exception as e:
         _pscan_state(tf).update(state="error", error=str(e)[:200])
+
+
+def _egx_traded_today():
+    """True when TradingView shows an EGX30 daily bar dated today (Cairo): keeps the scheduled
+    daily scan off on EGX holidays and data outages without a hardcoded holiday list."""
+    try:
+        idx = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=5, interval="1D"))
+        return bool(idx is not None and len(idx) and idx.index[-1].strftime("%Y-%m-%d") == _tg_today())
+    except Exception:
+        return False
+
+
+@app.get("/api/daily-scan")
+async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
+    """External scheduler trigger (GitHub Actions cron, Sun-Thu ~15:00 Cairo, after the 14:30
+    close): runs the daily (1D) pump scan; on completion the NEW strong-buy batch goes to the
+    admin and all active approved subscribers. Protected by the DAILY_SCAN_SECRET env var and
+    hidden as a plain 404 when it is unset or the key is wrong. Idempotent: one real run per
+    trading day (force=1 overrides); the batch itself also dedupes via the persisted prev file.
+    admin=1 is the dry run: admin-only, marked as a test, and it does not advance the baseline."""
+    import secrets as _sec
+    secret = os.environ.get("DAILY_SCAN_SECRET", "")
+    if not secret or not key or not _sec.compare_digest(key, secret):
+        raise HTTPException(404)
+    if not _egx_traded_today():
+        return {"started": False, "reason": "no EGX bar today (holiday or data unavailable)"}
+    if not force:
+        try:
+            d = _json.loads(_TG_DAILY_FILE.read_text())
+            if d.get("batch_date") == _tg_today() and not d.get("admin_only"):
+                return {"started": False, "reason": "already ran today"}
+        except Exception:
+            pass
+    _pscan = _pscan_state("1D")
+    if _pscan["state"] in ("running", "prep"):
+        return {"started": False, "reason": "daily scan already running"}
+    _pscan.update(state="prep", done=0, total=0, error="", loop=True, admin_only=bool(admin))
+    threading.Thread(target=_pump_scan_job_safe, args=("1D",), daemon=True).start()
+    return {"started": True, "tf": "1D", "admin_only": bool(admin)}
 
 
 @app.get("/api/pump-scan")
