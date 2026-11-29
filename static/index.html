@@ -122,7 +122,7 @@ h3,h4{margin:10px 0 6px}
  </div>
  <div id="right">
   <div id="tabs"><button class="on" data-p="wl">قائمة المتابعة</button><button data-p="an">التحليل</button><button data-p="sec">🗺 القطاعات</button></div>
-  <div class="pane on" id="p-wl"><select id="wsector"></select><input id="wfilter" placeholder="بحث بالرمز أو الاسم..."><div id="wh"><span>رمز</span><span>آخر</span><span>التغير%</span></div><div id="wlist"></div></div>
+  <div class="pane on" id="p-wl"><select id="wsector"></select><input id="wfilter" placeholder="بحث بالرمز أو الاسم..."><select id="wsort" title="ترتيب القايمة"><option value="az">أبجدي</option><option value="ch">التغير%</option></select><div id="wh"><span>رمز</span><span>آخر</span><span>التغير%</span></div><div id="wlist"></div></div>
   <div class="pane" id="p-sec"><div id="secmap"></div></div>
   <div class="pane" id="p-an">
    <div class="card"><h3 id="title" style="margin-top:0">...</h3><div class="grid" id="grid"></div><h4>الأسباب</h4><ul id="reasons" style="padding-right:18px;margin:0;line-height:1.7"></ul></div>
@@ -632,11 +632,19 @@ $('wsector').innerHTML='<option value="">كل القطاعات</option>'+[...new
 $('wsector').value=S.sector;
 $('wsector').onchange=e=>{S.sector=e.target.value;SV('egx_sector',S.sector);renderWL()};
 function renderWL(){const q=$('wfilter').value.trim().toUpperCase();
- $('wlist').innerHTML=S.stocks.filter(s=>(!S.sector||secOf(s.symbol)===S.sector||['EGX30','EGX70','EGX100'].includes(s.symbol))&&(!q||s.symbol.includes(q)||(s.name||'').toUpperCase().includes(q)||(s.name||'').includes(q))).map(s=>{
+ const l=S.stocks.filter(s=>(!S.sector||secOf(s.symbol)===S.sector||['EGX30','EGX70','EGX100'].includes(s.symbol))&&(!q||s.symbol.includes(q)||(s.name||'').toUpperCase().includes(q)||(s.name||'').includes(q)));
+ const idx=['EGX30','EGX70','EGX100'].map(x=>l.find(s=>s.symbol===x)).filter(Boolean);
+ const rest=l.filter(s=>!['EGX30','EGX70','EGX100'].includes(s.symbol));
+ if(S.wsort==='ch')rest.sort((a,b)=>{const x=(S.quotes[a.symbol]||{}).ch,y=(S.quotes[b.symbol]||{}).ch;return(y==null?-1e9:y)-(x==null?-1e9:x)});
+ else rest.sort((a,b)=>a.symbol.localeCompare(b.symbol));
+ $('wlist').innerHTML=[...idx,...rest].map(s=>{
   const k=S.quotes[s.symbol]||{},cl=k.ch>0?'up':k.ch<0?'dn':'';
   return `<div class="wl${s.symbol===S.sym?' cur':''}" data-s="${s.symbol}"><div class="s">${s.symbol}<small>${s.name||''}</small></div><div class="p">${k.c!=null?f(k.c):''}</div><div class="c ${cl}">${k.ch!=null?(k.ch>0?'+':'')+k.ch.toFixed(2)+'%':''}</div></div>`}).join('');
  const cur=document.querySelector('.wl.cur');}
 $('wlist').addEventListener('click',e=>{const el=e.target.closest('.wl');if(el)go(el.dataset.s)});
+S.wsort=LS('egx_wsort','az');
+$('wsort').value=S.wsort;
+$('wsort').onchange=e=>{S.wsort=e.target.value;SV('egx_wsort',S.wsort);renderWL()};
 $('wfilter').oninput=renderWL;
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.p))});
 document.querySelector('#tabs button[data-p=sec]').addEventListener('click',()=>renderHeat());
