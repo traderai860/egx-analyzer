@@ -719,6 +719,8 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     prev = prev or set()
     new = [x for x in strong if x["symbol"] not in prev]
     if not new:
+        if not admin_only and str(tf) == "1D":
+            _daily_prev_save(prev)  # a quiet day still marks today as run, so a late cron retry skips; baseline symbols unchanged
         return
     lbl = _TG_TF_AR.get(tf, tf)
     lines = [f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({len(new)}):"]
