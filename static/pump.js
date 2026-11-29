@@ -27,7 +27,8 @@ const oa=oc.addAreaSeries({lineColor:'#26a69a',topColor:'rgba(38,166,154,.25)',b
 let lk2=false;
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk2||!r||ow.style.display==='none')return;lk2=true;try{oc.timeScale().setVisibleLogicalRange(r)}catch(e){}lk2=false});
 oc.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk2||!r)return;lk2=true;try{chart.timeScale().setVisibleLogicalRange(r)}catch(e){}lk2=false});
-new ResizeObserver(()=>{if(ow.style.display!=='none')oc.resize(ow.clientWidth,ow.clientHeight)}).observe(document.getElementById('mid'));
+const fitO=()=>{if(ow.style.display!=='none')oc.resize(ow.clientWidth,ow.clientHeight)};
+new ResizeObserver(fitO).observe(document.getElementById('mid'));
 const mc=LightweightCharts.createChart(document.getElementById('macd'),{layout:{background:{color:'#131722'},textColor:'#b2b5be',fontSize:11},
  grid:{vertLines:{color:'#1c2030'},horzLines:{color:'#1c2030'}},rightPriceScale:{borderColor:'#2a2e39'},timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
 const mh=mc.addHistogramSeries({priceLineVisible:false,lastValueVisible:false}),ml=mc.addLineSeries({color:'#2962ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false}),ms=mc.addLineSeries({color:'#ff9800',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
@@ -72,7 +73,7 @@ setLines=function(){baseSet();
  else if(bbS.vwap){chart.removeSeries(bbS.vwap);delete bbS.vwap}
  /* OBV pane */
  if(S.tgl.obv&&n>2){let o=0;const od=c.map((_,i)=>{if(i===0)return{time:S.T[0],value:0};o+=(c[i]>c[i-1]?1:c[i]<c[i-1]?-1:0)*(S.bars[i].value||0);return{time:S.T[i],value:o}});
-  ow.style.display='block';fit();oa.setData(od);
+  ow.style.display='block';fit();fitO();oa.setData(od);
   try{const r=chart.timeScale().getVisibleLogicalRange();if(r)oc.timeScale().setVisibleLogicalRange(r)}catch(e){}}
  else if(ow.style.display!=='none'){ow.style.display='none';fit()}
  /* RS vs EGX30 (% normalized from first visible bar) */
