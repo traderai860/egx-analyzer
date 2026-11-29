@@ -874,7 +874,7 @@ def fetch_pump_data(symbol: str) -> Optional[pd.DataFrame]:
     return None
 
 
-def detect_strong_setup(df: pd.DataFrame, symbol: str = "") -> Optional[dict]:
+def detect_strong_setup(df: pd.DataFrame, symbol: str = "", idx_df: Optional[pd.DataFrame] = None) -> Optional[dict]:
     if len(df) < 30:
         return None
     tier = get_stock_tier(symbol) if symbol else "mid"
@@ -1072,6 +1072,63 @@ def detect_strong_setup(df: pd.DataFrame, symbol: str = "") -> Optional[dict]:
             reasons.extend(wyckoff["reasons"])
             wyckoff_phase = wyckoff["phase"]
 
+        # 🧲 VWAP (20 شمعة): متوسط السعر المرجح بالحجم — مين كسبان، المشتري ولا البائع
+        vwap_last = None
+        if len(df) >= 22:
+            tp = (high + low + close) / 3
+            vroll = volume.rolling(20).sum().replace(0, np.nan)
+            vwap = (tp * volume).rolling(20).sum() / vroll
+            v_last = vwap.iloc[-1]
+            if not pd.isna(v_last):
+                vwap_last = float(v_last)
+                above = price > v_last
+                cross_up = (not pd.isna(vwap.iloc[-2])) and close.iloc[-2] <= vwap.iloc[-2] and above
+                if cross_up:
+                    score += 2
+                    reasons.append(f"⚡ السعر قطع فوق VWAP ({v_last:.2f})")
+                elif above:
+                    score += 1
+                    reasons.append(f"🧲 السعر فوق VWAP ({v_last:.2f}) — المشتري كسبان")
+                else:
+                    score -= 1
+                    reasons.append(f"🧲 السعر تحت VWAP ({v_last:.2f}) — البائع كسبان")
+
+        # 📈 OBV: الحجم التراكمي — هل الحجم بيأكد حركة السعر ولا ضدها
+        obv_rising = None
+        if len(close) >= 15:
+            obv = (np.sign(close.diff().fillna(0)) * volume).cumsum()
+            obv_rising = bool(obv.iloc[-5:].mean() > obv.iloc[-10:-5].mean())
+            price_chg5 = close.iloc[-1] - close.iloc[-5]
+            if obv_rising and price_chg5 >= 0:
+                score += 2
+                reasons.append("📈 OBV صاعد — الحجم بيأكد الصعود")
+            elif obv_rising:
+                score += 1
+                reasons.append("🔎 OBV صاعد والسعر نازل — تراكم محتمل (دايفرجنس)")
+            elif price_chg5 <= 0:
+                score -= 2
+                reasons.append("📉 OBV هابط — الحجم بيأكد الهبوط")
+            else:
+                score -= 1
+                reasons.append("⚠️ السعر صاعد وOBV هابط — صعود بدون حجم")
+
+        # 💪 القوة النسبية مقابل المؤشر على 20 شمعة
+        rs_pct = None
+        if idx_df is not None and len(idx_df) >= 21 and len(close) >= 21:
+            try:
+                stock_ret = (close.iloc[-1] / close.iloc[-21] - 1) * 100
+                ic = idx_df["Close"]
+                idx_ret = (ic.iloc[-1] / ic.iloc[-21] - 1) * 100
+                rs_pct = float(stock_ret - idx_ret)
+                if rs_pct >= 3:
+                    score += 2
+                    reasons.append(f"💪 أقوى من المؤشر ({rs_pct:+.1f}% في 20 شمعة)")
+                elif rs_pct <= -3:
+                    score -= 1
+                    reasons.append(f"🪫 أضعف من المؤشر ({rs_pct:+.1f}% في 20 شمعة)")
+            except Exception:
+                rs_pct = None
+
         price_change = ((close.iloc[-1] - close.iloc[-2]) / close.iloc[-2]) * 100
         conditions_met = sum([
             accum_signal,
@@ -1135,12 +1192,17 @@ def detect_strong_setup(df: pd.DataFrame, symbol: str = "") -> Optional[dict]:
             "reasons":       reasons,
             "wyckoff":       wyckoff,
             "wyckoff_phase": wyckoff_phase,
+            "vol_breakout":  bool(breakout and rvol >= 1.5),
+            "vwap":          round(vwap_last, 2) if vwap_last else None,
+            "obv_rising":    obv_rising,
+            "rs_pct":        round(rs_pct, 1) if rs_pct is not None else None,
         }
     except Exception as e:
         return {"signal": "ERROR", "direction": "neutral", "score": 0, "price": 0, "price_change": 0,
                 "rsi": 0, "rvol": 0, "bb_squeeze": False, "breakout": False, "breakdown": False,
                 "accum": False, "dist": False, "core_pump": False, "core_dump": False,
-                "reasons": [str(e)], "wyckoff": None, "wyckoff_phase": None}
+                "reasons": [str(e)], "wyckoff": None, "wyckoff_phase": None,
+                "vol_breakout": False, "vwap": None, "obv_rising": None, "rs_pct": None}
 
 
 def detect_wyckoff(df: pd.DataFrame, symbol: str = "", range_window: int = 40) -> Optional[dict]:
