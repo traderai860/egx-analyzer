@@ -353,7 +353,7 @@ const TOOLS=[
  ['trash','حذف كل الرسومات','<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>'],
  ['savefile','حفظ التحليل في ملف','<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'],
  ['loadfile','استعادة التحليل من ملف','<path d="M3 7h6l2 2h10v11H3z"/><path d="M12 18v-6M9 15l3-3 3 3"/>']];
-const KM={t:'trend',h:'hline',v:'vline',f:'fib',r:'rect',b:'brush',n:'text',x:'extended',a:'arrow',e:'ellipse',c:'channel',m:'measure',z:'zoom',q:'cursor'};
+const KM={t:'trend',h:'hline',v:'vline',f:'fib',r:'rect',b:'brush',n:'text',x:'extended',a:'arrow',e:'ellipse',c:'channel',m:'measure',z:'zoom',q:'cursor',p:'path'};
 $('left').innerHTML=TOOLS.map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}" title="${t[1]}"><svg viewBox="0 0 24 24">${t[2]}</svg></button>`).join('');
 function toolUI(){document.querySelectorAll('#left button').forEach(b=>{const t=b.dataset.t;
  b.classList.toggle('on',t===D.tool||(t==='magnet'&&(D.magnet||ctrlDown))||(t==='lock'&&D.locked)||(t==='eye'&&D.hidden))});
@@ -471,7 +471,7 @@ function hit(d,x,y){const q=px(d);if(q.some(p=>p.x==null||p.y==null))return null
   if(dseg(x,y,q[0],q[1])<=T)return{b:1};
   for(const L of fibLevels(d)){const yy=Y(L.p);if(yy!=null&&Math.abs(y-yy)<=T)return{b:1}}return null}
  case'text':case'emoji':{const w=(d.text||'').length*(d.type==='emoji'?26:9)+8,h=d.type==='emoji'?30:20;return x>=q[0].x-4&&x<=q[0].x+w&&y>=q[0].y-h&&y<=q[0].y+4?{b:1}:null}
- case'brush':for(let i=1;i<q.length;i++)if(q[i].x!=null&&q[i-1].x!=null&&dseg(x,y,q[i-1],q[i])<=T)return{b:1};return null}
+ case'brush':case'path':case'polyline':for(let i=1;i<q.length;i++)if(q[i].x!=null&&q[i-1].x!=null&&dseg(x,y,q[i-1],q[i])<=T)return{b:1};return null}
  return null}
 function hitAll(x,y){if(D.hidden)return null;for(let i=D.list.length-1;i>=0;i--){const h=hit(D.list[i],x,y);if(h)return{d:D.list[i],h}}return null}
 
@@ -498,6 +498,10 @@ function drawOne(c,d,sel){const q=px(d);if(q.some(p=>p.x==null||p.y==null))retur
  case'text':c.font='bold 15px system-ui';c.fillText(d.text||'',q[0].x,q[0].y);break;
  case'emoji':c.font='26px system-ui';c.fillText(d.text||'',q[0].x,q[0].y);break;
  case'brush':c.lineJoin='round';c.beginPath();q.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.stroke();break;
+ case'path':case'polyline':{c.lineJoin='round';c.lineCap='round';c.beginPath();q.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.stroke();
+  if(d.type==='path'&&q.length>1){const a=q[q.length-2],b=q[q.length-1],dx=b.x-a.x,dy=b.y-a.y;
+   if(dx||dy){const an=Math.atan2(dy,dx),hs=7+(d.lw||2)*2;c.beginPath();c.moveTo(b.x,b.y);c.lineTo(b.x-hs*Math.cos(an-.42),b.y-hs*Math.sin(an-.42));c.lineTo(b.x-hs*Math.cos(an+.42),b.y-hs*Math.sin(an+.42));c.closePath();c.fill()}}
+  break}
  case'measure':{const a=d.pts[0],b=d.pts[1],dp=b.p-a.p,pc=dp/a.p*100,bars=Math.round(t2l(b.t)-t2l(a.t)),up=dp>=0,mc=up?'#2962ff':'#ef5350';
   c.strokeStyle=mc;c.fillStyle=mc;c.globalAlpha=.15;c.fillRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);c.globalAlpha=1;
   c.setLineDash([]);c.lineWidth=1;c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(q[1].x,q[1].y);c.stroke();
@@ -565,7 +569,7 @@ const inPane=(x,y)=>x>=0&&y>=0&&x<paneW()&&y<paneH();
 function snap(x,y){let t=toT(x),p=toP(y);if(t==null||p==null)return null;
  if(D.magnet||ctrlDown){const l=Math.round(ts().coordinateToLogical(x));const b=S.bars[l];if(b){t=b.time;const o=[b.open,b.high,b.low,b.close];let bp=o[0],bd=1e18;o.forEach(v=>{const dd=Math.abs(Y(v)-y);if(dd<bd){bd=dd;bp=v}});if(bd<40)p=bp}}
  return{t,p}}
-function straightFrom(d,x,y,s){if(!shiftDown||!d||d.pts.length<2)return s;const q=px(d),a=q[0];if(!a||a.x==null)return s;
+function straightFrom(d,x,y,s){if(!shiftDown||!d||d.pts.length<2)return s;const q=px(d),a=q.length>2?q[q.length-2]:q[0];if(!a||a.x==null)return s;
  const dx=x-a.x,dy=y-a.y,len=Math.hypot(dx,dy);if(len<1)return s;
  const ang=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4);
  const t=toT(a.x+Math.cos(ang)*len),p=toP(a.y+Math.sin(ang)*len);if(t==null||p==null)return s;return{t,p}}
@@ -573,13 +577,18 @@ const ONE=['hline','vline','text','emoji','hray'];
 function shouldCapture(x,y){if(!inPane(x,y))return false;if(D.creating||D.tool!=='cursor')return true;if(D.locked)return false;return !!hitAll(x,y)}
 function finish(d){D.creating=null;if(d.type==='zoom'){doZoom(d);D.tool='cursor';toolUI();dirty=true;return}if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
  D.list.push(d);D.sel=d.id;D.tool='cursor';saveDr();selUI();toolUI();dirty=true}
+/* end a multi-point path/polyline: drop the live preview anchor, keep it when it has 2+ real anchors */
+function endPath(n){const c=D.creating;if(!c||(c.type!=='path'&&c.type!=='polyline'))return false;
+ n=n||1;while(n-->0&&c.pts.length>1)c.pts.pop();
+ if(c.pts.length>1){finish(c)}else{D.creating=null;D.tool='cursor';selUI();toolUI();dirty=true}
+ return true}
 const UIQ='#selbar,#tplmenu,#ind,#emo,#left,#flyout,#favbar,#panel,#wl,#stocks,#topbar,#timebox';
 const inUI=e=>!!(e.target&&e.target.closest&&e.target.closest(UIQ));
 function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))return;const{x,y}=rel(e);if(e.button>0)return;
  if(shiftDown&&D.tool==='cursor'&&!D.locked&&!D.creating&&inPane(x,y)&&!hitAll(x,y)){const s=snap(x,y);if(s){D.list=D.list.filter(d=>!d.temp);const d={id:uid(),type:'measure',pts:[s,s],color:D.color,lw:2};d.downX=x;d.downY=y;D.creating=d;e.preventDefault();e.stopPropagation();dirty=true;return}}
  if(!shouldCapture(x,y)){ if(inPane(x,y)&&D.sel){D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
  e.preventDefault();e.stopPropagation();
- if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
+ if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(c.type==='path'||c.type==='polyline'){c.pts.push(s);dirty=true;return}if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
  if(D.tool!=='cursor'){const s=snap(x,y);if(!s)return;D.list=D.list.filter(d=>!d.temp);
   const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:D.lw||2};const cfg=cfgFor(D.tool);if(cfg){d.color=cfg.color||d.color;d.lw=cfg.lw||d.lw}
   if(ONE.includes(d.type)){
@@ -599,9 +608,10 @@ function onMove(e){const{x,y}=rel(e);
  if(D.tool==='cursor'&&!D.locked&&e.pointerType!=='touch'){const h=inPane(x,y)?hitAll(x,y):null;wrap.style.cursor=h?(h.d.id===D.sel?'move':'pointer'):''}}
 function onUp(e){const{x,y}=rel(e);
  if(D.creating){const d=D.creating;if(d.type==='brush'){if(d.pts.length>2)finish(d);else D.creating=null;return}
-  if(d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){let s=snap(x,y);if(s){if(d.type!=='measure')s=straightFrom(d,x,y,s);d.pts[1]=s}if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
+  if(d.type!=='path'&&d.type!=='polyline'&&d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){let s=snap(x,y);if(s){if(d.type!=='measure')s=straightFrom(d,x,y,s);d.pts[1]=s}if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
  if(D.drag){D.drag=null;saveDr()}}
 wrap.addEventListener('pointerdown',onDown,true);
+wrap.addEventListener('dblclick',e=>{if(!D.creating)return;if(endPath(2)){e.preventDefault();e.stopPropagation()}},true);
 wrap.addEventListener('mousedown',e=>{if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))return;const{x,y}=rel(e);if(D.creating||D.drag||(inPane(x,y)&&shouldCapture(x,y))){e.stopPropagation();e.preventDefault()}},true);
 wrap.addEventListener('touchstart',e=>{if(inUI(e))return;const{x,y}=rel(e);if(D.creating||D.tool!=='cursor'&&inPane(x,y)||shouldCapture(x,y)){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false});
 wrap.addEventListener('touchmove',e=>{if(D.creating||D.drag){e.stopPropagation();if(e.cancelable)e.preventDefault()}},{capture:true,passive:false});
@@ -609,7 +619,7 @@ window.addEventListener('pointermove',onMove);
 window.addEventListener('pointerup',onUp);
 const modKeys=e=>{const c=!!e.ctrlKey,sh=!!e.shiftKey;const ch=(c!==ctrlDown)||(sh!==shiftDown);ctrlDown=c;shiftDown=sh;if(ch)toolUI()};
 window.addEventListener('keydown',e=>{modKeys(e);if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
- if(e.key==='Escape'){D.creating=null;D.tool='cursor';D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();toolUI();dirty=true;return}
+ if(e.key==='Escape'){if(endPath())return;D.creating=null;D.tool='cursor';D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();toolUI();dirty=true;return}
  const kl=e.key.toLowerCase();
  if((e.ctrlKey||e.metaKey)&&kl==='z'&&!e.shiftKey){undoDr();e.preventDefault();return}
  if((e.ctrlKey||e.metaKey)&&(kl==='y'||(e.shiftKey&&kl==='z'))){redoDr();e.preventDefault();return}
@@ -620,7 +630,7 @@ window.addEventListener('keydown',e=>{modKeys(e);if(/INPUT|TEXTAREA|SELECT/.test
   if(n.pts)n.pts=n.pts.map(p=>({...p,t:p.t+step*6}));D.list=D.list.filter(x=>!x.temp);D.list.push(n);D.sel=n.id;saveDr();selUI();toolUI();dirty=true;e.preventDefault();return}
  if((e.key==='Delete'||e.key==='Backspace')&&D.sel){delSel();e.preventDefault();return}
  if(e.ctrlKey||e.metaKey||e.altKey)return;
- if(!e.ctrlKey&&!e.metaKey&&KM[kl]){D.creating=null;D.tool=KM[kl];if(KM[kl]!=='cursor'){D.sel=null;selUI()}showEmo(false);toolUI();dirty=true;e.preventDefault()}
+ if(!e.ctrlKey&&!e.metaKey&&KM[kl]){endPath();D.creating=null;D.tool=KM[kl];if(KM[kl]!=='cursor'){D.sel=null;selUI()}showEmo(false);toolUI();dirty=true;e.preventDefault()}
  else if(!e.ctrlKey&&!e.metaKey&&kl==='g'){D.magnet=!D.magnet;SV('egx_magnet',D.magnet);toolUI();e.preventDefault()}
  else if(!e.ctrlKey&&!e.metaKey&&kl==='l'){ALERTS=!ALERTS;SV('egx_linealerts',ALERTS);toolUI();toast(ALERTS?'🔔 تنبيهات خطوط الرسم: شغالة':'🔕 تنبيهات خطوط الرسم: مقفولة');e.preventDefault()}});
 window.addEventListener('keyup',e=>{modKeys(e)});
@@ -716,4 +726,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=8"></script><script src="/static/tools.js?v=6"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/gann.js?v=7"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=8"></script><script src="/static/tools.js?v=7"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
