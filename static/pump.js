@@ -120,6 +120,13 @@ document.getElementById('pmai').onclick=async()=>{const sym=S.sym;let box=docume
  box.innerHTML='<div class="disc">🤖 جاري تحليل AI (ممكن ياخد دقيقة)...</div>';
  try{const r=await fetch('/api/pump-ai/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);box.innerHTML=`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px">${md(j.text)}<div class="disc">النموذج: ${esc(j.model)}</div></div>`}catch(e){box.textContent='⚠️ '+e.message}};
 let poll=null,scanTF=null;
+/* visitor identity + admin key: every browser gets a random vid; the admin opens the ?adm= link
+   once (bot command /site) and his scans become the shared ones everyone sees. Without the key
+   a scan is private: only polls carrying the same vid see it, and nothing is broadcast. */
+const VID=localStorage.getItem('egx_vid')||(()=>{const v=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2)+Date.now();localStorage.setItem('egx_vid',v);return v})();
+{const q=new URLSearchParams(location.search);const a=q.get('adm');if(a){localStorage.setItem('egx_skey',a);history.replaceState(null,'',location.pathname)}}
+const SKEY=localStorage.getItem('egx_skey')||'';
+const scanURL=(tf,refresh,auto,loop)=>'/api/pump-scan?tf='+tf+'&vid='+encodeURIComponent(VID)+(SKEY?'&key='+encodeURIComponent(SKEY):'')+(refresh?'&refresh=1':'')+(auto?'&auto=1':'')+(loop?'&loop=1':'');
 /* auto scan (5m/30m): one press starts a loop of full scans for the session, next press stops. One loop at a time. */
 const AUTO_WAIT={'5':2,'30':10}; /* minutes to wait AFTER a run finishes; data is ~15min delayed, faster gains nothing */
 let autoTF=null,autoTimer=null;const autoPrev={};
@@ -137,14 +144,15 @@ const ARTF={'5':'5 دقايق','15':'15 دقيقة','30':'30 دقيقة','60':'�
 const apiTF=()=>S.tf==='D'?'1D':S.tf==='W'?'1W':S.tf;
 async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbox');showTab();
  tf=tf||apiTF();scanTF=tf;
- try{const r=await fetch('/api/pump-scan?tf='+tf+(refresh?'&refresh=1':'')+(auto?'&auto=1':'')+(refresh&&autoTF===tf?'&loop=1':''));const j=await r.json();
+ try{const r=await fetch(scanURL(tf,refresh,auto,refresh&&autoTF===tf));const j=await r.json();
   if(j.tf)tf=j.tf;scanTF=tf;const lbl=ARTF[tf]||tf;
   const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${autoPrev[tf]&&!autoPrev[tf].has(x.symbol)?'🆕 ':''}${esc(x.symbol)}</b>${x.strong?' 💪':x.priority?' ⭐':''} ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)${x.volbrk?' <b style="color:#ffd54f">🚨 كسر مؤكد بالحجم</b>':''}${x.rs!=null?` | 💪 مقابل المؤشر ${x.rs>=0?'+':''}${f2(x.rs)}%`:''}${x.entry?`<br>📥 دخول <b>${f2(x.entry)}</b> | 🎯 هدف <b>${f2(x.target)}</b> | 🛑 وقف <b>${f2(x.stop)}</b> | RR 1:${f2(x.rr)}`:''}${(x.wyckoff_phase&&x.wyckoff_phase.indexOf('⚪')!==0)?`<br>🧭 Wyckoff: ${esc(x.wyckoff_phase)}`:''}</div>`;
   const gateNote=j.mkt_gate===false?'<div class="rep">⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة</div>':'';
+  if(j.busy_note){box.innerHTML=`<div class="rep">⏳ ${esc(j.busy_note)}</div>`;return}
   if(j.state==='prep'){box.innerHTML=`<div class="rep">⚙️ جاري تجهيز بيانات السيولة (${lbl}) — أول مسح بعد تحديث الموقع بياخد دقايق، استنى...</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
   if(j.state==='running'){
    const bs=[...(j.bull||[])].sort((a,b)=>b.score-a.score),br=[...(j.bear||[])].sort((a,b)=>a.score-b.score);
-   box.innerHTML=`<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب</div>`
+   box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج ظاهرة ليك بس على جهازك.</div>':''}<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب</div>`
     +(bs.length?'<div class="rep"><b>🟢 Pump لحد دلوقتي</b></div>'+bs.map(x=>row(x,'up')).join(''):'')
     +(br.length?'<div class="rep"><b>🔻 Dump لحد دلوقتي</b></div>'+br.map(x=>row(x,'dn')).join(''):'');
    clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
@@ -154,7 +162,7 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
   if(j.state==='idle'){box.innerHTML=`<div class="rep">مفيش مسح جاهز على فريم (${lbl}). اضغط "Scan" للبدء — بياخد 4-8 دقايق.</div>`;
   if(autoTF===tf){clearTimeout(autoTimer);const w=AUTO_WAIT[tf]||5;autoSt(`<div class="rep">⏱ التلقائي شغال (${lbl}) — السيرفر اتعمله ريستارت، هيكمل من جديد بعد ~${w} دقيقة</div>`);autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}
   return}
-  box.innerHTML=`<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 10)</b><br>🟢 شراء: ${j.bull.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')+gateNote;
+  box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج دي ظاهرة ليك بس على جهازك، ومفيش إشارات اتبعتت منها.</div>':''}<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 10)</b><br>🟢 شراء: ${j.bull.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')+gateNote;
   if(autoTF===tf){
    autoPrev[tf]=new Set([...(j.bull||[]),...(j.bear||[])].map(x=>x.symbol));
    clearTimeout(autoTimer);
@@ -164,8 +172,10 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
    autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}}
  catch(e){box.textContent='⚠️ '+e.message+' — هحاول تاني تلقائياً';clearTimeout(poll);poll=setTimeout(()=>scan(0,scanTF||apiTF(),1),8000)}}
 document.getElementById('pmscan').onclick=()=>scan(1);
-document.getElementById('pmauto5').onclick=()=>{autoTF==='5'?stopAuto('⏹ السكان التلقائي (5د) اتوقف.'):startAuto('5')};
-document.getElementById('pmauto30').onclick=()=>{autoTF==='30'?stopAuto('⏹ السكان التلقائي (30د) اتوقف.'):startAuto('30')};
+/* auto-scan loop buttons are admin-only: hidden for visitors, and the server also ignores loop without the key */
+if(!SKEY){const a5=document.getElementById('pmauto5'),a30=document.getElementById('pmauto30');if(a5)a5.style.display='none';if(a30)a30.style.display='none'}
+document.getElementById('pmauto5').onclick=()=>{if(!SKEY)return;autoTF==='5'?stopAuto('⏹ السكان التلقائي (5د) اتوقف.'):startAuto('5')};
+document.getElementById('pmauto30').onclick=()=>{if(!SKEY)return;autoTF==='30'?stopAuto('⏹ السكان التلقائي (30د) اتوقف.'):startAuto('30')};
 /* toolbar button */
 const btn=document.createElement('button');btn.className='tbtn';btn.id='pumpbtn';btn.textContent='🔥 Pump';btn.onclick=()=>{showTab();run()};
 document.getElementById('indbtn').after(btn);
