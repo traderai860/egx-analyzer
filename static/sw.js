@@ -1,5 +1,5 @@
 // EGX Analyzer service worker: offline app shell. API data is always live (network only).
-const CACHE = 'egx-shell-v9';
+const CACHE = 'egx-shell-v10';
 const SHELL = [
   '/',
   '/static/index.html',
@@ -29,16 +29,23 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   // Live data must never come from cache.
   if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;
-  e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => {
-      const net = fetch(e.request).then((res) => {
-        if (res.ok && (url.origin === location.origin || url.hostname === 'unpkg.com')) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-        }
+  // CDN library: cache first (only changes when the HTML bumps its URL).
+  if (url.hostname === 'unpkg.com') {
+    e.respondWith(
+      caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
         return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
-  );
+      }))
+    );
+    return;
+  }
+  // App shell: network first so updates land immediately; cache is the offline fallback.
+  if (url.origin === location.origin) {
+    e.respondWith(
+      fetch(e.request).then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+        return res;
+      }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || Response.error()))
+    );
+  }
 });
