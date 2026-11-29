@@ -398,6 +398,7 @@ async def pump_ai(symbol: str):
 
 _pscans = {}
 _PSCAN_TFS = {"5", "15", "30", "60", "240", "1D", "1W"}
+_PSCAN_PREV = {}  # tf -> set of symbols from the previous auto-scan run (site loop button), for new-pick alerts
 
 
 def _pscan_state(tf):
@@ -594,7 +595,7 @@ def _scan_btn_kb():
             [{"text": "🕐 ساعة", "callback_data": "s:60"}, {"text": "📅 يومي", "callback_data": "s:1D"}]]
 
 
-_PRIO_CAP = {"15": 1.2, "30": 1.6, "60": 2.3, "240": 4.6, "1D": 5.9, "D": 5.9}
+_PRIO_CAP = {"5": 0.66, "15": 1.2, "30": 1.6, "60": 2.3, "240": 4.6, "1D": 5.9, "D": 5.9}
 
 
 def _prio_cap(tf):
@@ -613,6 +614,53 @@ def _atr_pct(df):
         return round(float(atr) / px * 100, 2) if px and atr == atr else None
     except Exception:
         return None
+
+
+def _strong_buy(e, df):
+    """Strong-buy profile, used ONLY to filter auto-scan alerts and for the UI badge; scoring is
+    untouched. On top of the priority star (bullish Wyckoff Phase D/E event + ATR under the
+    timeframe cap), it demands non-weak volume (RVOL >= 0.75x the 20-bar average) and price
+    within 3% of the 20-bar high. These are the conditions the 1h backtest found separating
+    winners; 5m/30m themselves were never backtested."""
+    try:
+        if not e.get("priority"):
+            return False
+        if (e.get("rvol") or 0) < 0.75:
+            return False
+        h20 = float(df["High"].astype(float).tail(20).max())
+        px = float(e.get("price") or 0)
+        return bool(h20 and px and px >= 0.97 * h20)
+    except Exception:
+        return False
+
+
+def _tg_auto_batch(tf, pscan, gate=True):
+    """Site auto-scan (loop button): one batched Telegram message to the ADMIN only, listing the
+    NEW strong-buy picks since the previous auto run on this timeframe. Quiet when nothing new.
+    Manual scans and bot scan buttons are untouched: those still use _tg_signal per pick to
+    active subscribers."""
+    if not _TG_TOKEN or not _TG_ADMIN:
+        return
+    bull = pscan.get("bull", [])
+    cur = {x["symbol"] for x in bull}
+    prev = _PSCAN_PREV.get(tf, set())
+    new = [x for x in bull if x["symbol"] not in prev and x.get("strong")]
+    _PSCAN_PREV[tf] = cur
+    if not new:
+        return
+    lbl = _TG_TF_AR.get(tf, tf)
+    lines = [f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({len(new)}):"]
+    for x in new[:10]:
+        lines.append(f"⭐ {x['symbol']} {x.get('name', '')} | نقاط {x['score']} | RVOL {x['rvol']}× | {x['price']} ({'+' if x.get('change', 0) >= 0 else ''}{x.get('change', 0)}%)")
+        if x.get("entry") and x.get("target") and x.get("stop"):
+            lines.append(f"   📥 دخول {x['entry']} | 🎯 {x['target']} (+{x.get('t_pct', 0)}%) | 🛑 {x['stop']} | RR 1:{x.get('rr', 0)}")
+    if len(new) > 10:
+        lines.append(f"+{len(new) - 10} غيرهم على الموقع")
+    lines.append("💪 القوي = Wyckoff صاعد (SOS/LPS) + تذبذب منخفض + حجم ≥ 0.75× + قريب من قمة 20 شمعة")
+    if not gate:
+        lines.append("⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة")
+    lines.append("بيانات متأخرة ~15 دقيقة. للمعلومة فقط مش نصيحة مالية.")
+    _tg_send(_TG_ADMIN, "\n".join(lines))
 
 
 def _is_wyk_event(w):
@@ -687,7 +735,7 @@ def _tg_scan_press(cid, tf):
         _tg_send(cid, _scan_results_text(tf))
         return
     if not busy:
-        _pscan.update(state="prep", done=0, total=0, error="")
+        _pscan.update(state="prep", done=0, total=0, error="", loop=False)
         threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
         _tg_send(cid, f"🔍 بدأ مسح ({lbl}) — أول مسح بياخد 4-8 دقايق. هبعتلك النتايج هنا أول ما يخلص.")
     else:
@@ -967,6 +1015,7 @@ def _market_gate_ok():
 
 def _pump_scan_job(tf="1D"):
     _gate = _market_gate_ok()
+    loop_mode = bool(_pscan_state(tf).get("loop"))  # set by /api/pump-scan?loop=1 (site auto-scan button)
     _pscan = _pscan_state(tf)
     _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="", mkt_gate=_gate)
     ts, cached = _stocks_cache
@@ -1005,9 +1054,12 @@ def _pump_scan_job(tf="1D"):
             _ap = _atr_pct(df)
             e["atr_pct"] = _ap
             e["priority"] = bool(_is_wyk_event(st.get("wyckoff")) and _ap is not None and _ap <= _prio_cap(tf))
-            if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning (per user msg 30610217)
+            e["strong"] = _strong_buy(e, df)
+            if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning
                 e.update(_scan_trade(df, sym + ".CA", "long"))
-                _pscan["bull"].append(e); _tg_signal(tf, e, "pump", gate=_gate)
+                _pscan["bull"].append(e)
+                if not loop_mode:  # auto-scan runs notify the admin once per run via _tg_auto_batch instead
+                    _tg_signal(tf, e, "pump", gate=_gate)
             # dump/short picks removed per user decision: scan and signals are buy-only
         except Exception:
             _pscan["short"].append(sym)
@@ -1026,6 +1078,11 @@ def _pump_scan_job(tf="1D"):
         time.sleep(1)
     _pscan["bull"].sort(key=lambda x: (not x.get("priority"), -x["score"])); _pscan["bear"].sort(key=lambda x: x["score"])
     _pscan.update(state="done", t=time.time())
+    if loop_mode:
+        try:
+            _tg_auto_batch(tf, _pscan, gate=_gate)
+        except Exception as ex:
+            print(f"tg: auto batch error {type(ex).__name__}: {ex}", flush=True)
 
 
 def _pump_scan_job_safe(tf="1D"):
@@ -1036,7 +1093,7 @@ def _pump_scan_job_safe(tf="1D"):
 
 
 @app.get("/api/pump-scan")
-async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0):
+async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: int = 0):
     tf = {"D": "1D", "W": "1W"}.get(tf, tf)
     if tf not in _PSCAN_TFS:
         raise HTTPException(400, "فريم غير مدعوم")
@@ -1044,7 +1101,7 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0):
     fresh = _pscan["state"] == "done" and time.time() - _pscan["t"] < 900
     busy = _pscan["state"] in ("running", "prep")
     if not busy and (refresh or (not fresh and not auto)):
-        _pscan.update(state="prep", done=0, total=0, error="")  # mark busy before the thread's slow gate check, so the first poll never sees a stale idle
+        _pscan.update(state="prep", done=0, total=0, error="", loop=bool(loop))  # mark busy before the thread's slow gate check, so the first poll never sees a stale idle
         threading.Thread(target=_pump_scan_job_safe, args=(tf,), daemon=True).start()
         await asyncio.sleep(0.2)
     out = {"tf": tf, **{k: _pscan.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate")}}
