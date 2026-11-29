@@ -2,6 +2,7 @@
 (function(){
 const css=document.createElement('style');css.textContent=`#p-pm{padding:0 0 20px}#p-pm .pb{display:flex;gap:6px;flex-wrap:wrap;padding:8px}
 #p-pm .pb button{background:#2a2e39;padding:6px 10px}#p-pm .pb button.hot{background:#c62828;color:#fff}
+#p-pm .pb button.auto{background:#1b5e20;color:#fff}
 #p-pm .rep{padding:8px 12px;line-height:1.8;font-size:13px}.badge{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:700}
 .badge.bu{background:#1b5e20}.badge.be{background:#7f1d1d}.badge.ne{background:#37474f}
 #p-pm ul{padding-right:18px;margin:4px 0}#p-pm .sc{border-top:1px solid var(--line);padding:6px 12px;cursor:pointer;direction:rtl}
@@ -56,7 +57,7 @@ setLines=function(){baseSet();
 /* ---- Pump tab ---- */
 const tabs=document.getElementById('tabs'),tb=document.createElement('button');tb.dataset.p='pm';tb.textContent='🔥 Pump';tabs.appendChild(tb);
 const pane=document.createElement('div');pane.className='pane';pane.id='p-pm';
-pane.innerHTML=`<div class="pb"><button class="hot" id="pmscan">🔍 Scan: أسهم البامب المتوقع</button><button id="pmgo">🔥 تحليل السهم الحالي</button><button id="pmai">🤖 تحليل AI</button><button id="pmind">📊 فعّل مؤشرات الـ Pump</button></div><div class="rep" id="pmrep">اضغط "تحليل السهم الحالي".</div><div id="pmscanbox"></div>`;
+pane.innerHTML=`<div class="pb"><button class="hot" id="pmscan">🔍 Scan: أسهم البامب المتوقع</button><button id="pmgo">🔥 تحليل السهم الحالي</button><button id="pmai">🤖 تحليل AI</button><button id="pmind">📊 فعّل مؤشرات الـ Pump</button><button id="pmauto5">⏱ تلقائي 5د</button><button id="pmauto30">⏱ تلقائي 30د</button></div><div id="pmautost"></div><div class="rep" id="pmrep">اضغط "تحليل السهم الحالي".</div><div id="pmscanbox"></div>`;
 document.getElementById('right').appendChild(pane);
 const showTab=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===tb));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p===pane));document.getElementById('right').classList.add('show')};
 tb.onclick=()=>{showTab();if(!lastSym||lastSym!==S.sym)run()};
@@ -82,13 +83,26 @@ document.getElementById('pmai').onclick=async()=>{const sym=S.sym;let box=docume
  box.innerHTML='<div class="disc">🤖 جاري تحليل AI (ممكن ياخد دقيقة)...</div>';
  try{const r=await fetch('/api/pump-ai/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);box.innerHTML=`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px">${md(j.text)}<div class="disc">النموذج: ${esc(j.model)}</div></div>`}catch(e){box.textContent='⚠️ '+e.message}};
 let poll=null,scanTF=null;
+/* auto scan (5m/30m): one press starts a loop of full scans for the session, next press stops. One loop at a time. */
+const AUTO_WAIT={'5':2,'30':10}; /* minutes to wait AFTER a run finishes; data is ~15min delayed, faster gains nothing */
+let autoTF=null,autoTimer=null;const autoPrev={};
+const cairoNow=()=>new Date(new Date().toLocaleString('en-US',{timeZone:'Africa/Cairo'}));
+const egxOpen=d=>{const g=d.getDay();if(g===5||g===6)return false;const m=d.getHours()*60+d.getMinutes();return m>=600&&m<=890}; /* Sun-Thu 10:00-14:30 Cairo */
+const autoSt=t=>{const el=document.getElementById('pmautost');if(el)el.innerHTML=t||''};
+const hhmm=()=>new Date().toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'});
+function stopAuto(msg){if(autoTF){const b=document.getElementById('pmauto'+autoTF);if(b){b.classList.remove('auto');b.textContent='⏱ تلقائي '+autoTF+'د'}delete autoPrev[autoTF]}autoTF=null;clearTimeout(autoTimer);autoTimer=null;autoSt(msg?`<div class="rep">${msg}</div>`:'')}
+function startAuto(tf){stopAuto();
+ if(!egxOpen(cairoNow())){autoSt('<div class="rep">⏹ الجلسة مقفولة دلوقتي — السكان التلقائي بيشتغل بس أثناء جلسة البورصة (الأحد-الخميس من 10ص لـ 2:30م).</div>');return}
+ autoTF=tf;const b=document.getElementById('pmauto'+tf);b.classList.add('auto');b.textContent='⏹ وقف التلقائي '+tf+'د';
+ autoSt(`<div class="rep">⏱ السكان التلقائي شغال (${ARTF[tf]||tf}) — بيعيد المسح طول الجلسة ويبعت فرص الشراء القوية الجديدة على البوت. اضغط الزرار تاني للإيقاف.</div>`);
+ scan(1,tf)}
 const ARTF={'5':'5 دقايق','15':'15 دقيقة','30':'30 دقيقة','60':'ساعة','240':'4 ساعات','1D':'يومي','1W':'أسبوعي'};
 const apiTF=()=>S.tf==='D'?'1D':S.tf==='W'?'1W':S.tf;
 async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbox');showTab();
  tf=tf||apiTF();scanTF=tf;
- try{const r=await fetch('/api/pump-scan?tf='+tf+(refresh?'&refresh=1':'')+(auto?'&auto=1':''));const j=await r.json();
+ try{const r=await fetch('/api/pump-scan?tf='+tf+(refresh?'&refresh=1':'')+(auto?'&auto=1':'')+(refresh&&autoTF===tf?'&loop=1':''));const j=await r.json();
   if(j.tf)tf=j.tf;scanTF=tf;const lbl=ARTF[tf]||tf;
-  const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${esc(x.symbol)}</b> ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)${x.entry?`<br>📥 دخول <b>${f2(x.entry)}</b> | 🎯 هدف <b>${f2(x.target)}</b> | 🛑 وقف <b>${f2(x.stop)}</b> | RR 1:${f2(x.rr)}`:''}${(x.wyckoff_phase&&x.wyckoff_phase.indexOf('⚪')!==0)?`<br>🧭 Wyckoff: ${esc(x.wyckoff_phase)}`:''}</div>`;
+  const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${autoPrev[tf]&&!autoPrev[tf].has(x.symbol)?'🆕 ':''}${esc(x.symbol)}</b>${x.strong?' 💪':x.priority?' ⭐':''} ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)${x.entry?`<br>📥 دخول <b>${f2(x.entry)}</b> | 🎯 هدف <b>${f2(x.target)}</b> | 🛑 وقف <b>${f2(x.stop)}</b> | RR 1:${f2(x.rr)}`:''}${(x.wyckoff_phase&&x.wyckoff_phase.indexOf('⚪')!==0)?`<br>🧭 Wyckoff: ${esc(x.wyckoff_phase)}`:''}</div>`;
   const gateNote=j.mkt_gate===false?'<div class="rep">⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة</div>':'';
   if(j.state==='prep'){box.innerHTML=`<div class="rep">⚙️ جاري تجهيز بيانات السيولة (${lbl}) — أول مسح بعد تحديث الموقع بياخد دقايق، استنى...</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
   if(j.state==='running'){
@@ -97,11 +111,22 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
     +(bs.length?'<div class="rep"><b>🟢 Pump لحد دلوقتي</b></div>'+bs.map(x=>row(x,'up')).join(''):'')
     +(br.length?'<div class="rep"><b>🔻 Dump لحد دلوقتي</b></div>'+br.map(x=>row(x,'dn')).join(''):'');
    clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
-  if(j.state==='error'){box.innerHTML=`<div class="rep">⚠️ المسح وقف بمشكلة (${lbl}): ${esc(j.error||'غير معروفة')}<br>اضغط "Scan" للمحاولة تاني.</div>`;return}
+  if(j.state==='error'){box.innerHTML=`<div class="rep">⚠️ المسح وقف بمشكلة (${lbl}): ${esc(j.error||'غير معروفة')}<br>اضغط "Scan" للمحاولة تاني.</div>`;
+  if(autoTF===tf){clearTimeout(autoTimer);const w=AUTO_WAIT[tf]||5;autoSt(`<div class="rep">⚠️ مسح (${lbl}) فشل — هحاول تاني بعد ~${w} دقيقة</div>`);autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}
+  return}
   if(j.state==='idle'){box.innerHTML=`<div class="rep">مفيش مسح جاهز على فريم (${lbl}). اضغط "Scan" للبدء — بياخد 4-8 دقايق.</div>`;return}
-  box.innerHTML=`<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 10)</b><br>🟢 شراء: ${j.bull.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')+gateNote}
+  box.innerHTML=`<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 10)</b><br>🟢 شراء: ${j.bull.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(j.bull.length?'<div class="rep"><b>🟢 Pump</b></div>'+j.bull.map(x=>row(x,'up')).join(''):'')+(j.bear.length?'<div class="rep"><b>🔻 Dump</b></div>'+j.bear.map(x=>row(x,'dn')).join(''):'')+(!j.bull.length&&!j.bear.length?'<div class="rep">لا توجد مرشحات حالياً.</div>':'')+gateNote;
+  if(autoTF===tf){
+   autoPrev[tf]=new Set([...(j.bull||[]),...(j.bear||[])].map(x=>x.symbol));
+   clearTimeout(autoTimer);
+   if(!egxOpen(cairoNow())){stopAuto('⏹ الجلسة خلصت — السكان التلقائي اتوقف. آخر مسح '+hhmm());return}
+   const w=AUTO_WAIT[tf]||5;
+   autoSt(`<div class="rep">⏱ التلقائي شغال (${lbl}) — آخر مسح ${hhmm()} · الجاي بعد ~${w} دقيقة · البيانات متأخرة ~15د أصلًا · 💪 شراء قوي ⭐ أولوية 🆕 جديد من آخر مسح</div>`);
+   autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}}
  catch(e){box.textContent='⚠️ '+e.message+' — هحاول تاني تلقائياً';clearTimeout(poll);poll=setTimeout(()=>scan(0,scanTF||apiTF(),1),8000)}}
 document.getElementById('pmscan').onclick=()=>scan(1);
+document.getElementById('pmauto5').onclick=()=>{autoTF==='5'?stopAuto('⏹ السكان التلقائي (5د) اتوقف.'):startAuto('5')};
+document.getElementById('pmauto30').onclick=()=>{autoTF==='30'?stopAuto('⏹ السكان التلقائي (30د) اتوقف.'):startAuto('30')};
 /* toolbar button */
 const btn=document.createElement('button');btn.className='tbtn';btn.id='pumpbtn';btn.textContent='🔥 Pump';btn.onclick=()=>{showTab();run()};
 document.getElementById('indbtn').after(btn);
