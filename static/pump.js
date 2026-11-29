@@ -18,7 +18,7 @@ const mw=document.createElement('div');mw.id='macdwrap';mw.innerHTML='<div id="m
 document.getElementById('mid').appendChild(mw);
 /* ---- OBV pane ---- */
 const ow=document.createElement('div');ow.id='obvwrap';ow.style.cssText='height:22%;min-height:110px;border-top:1px solid var(--line);position:relative;display:none';
-ow.innerHTML='<div style="position:absolute;left:8px;top:2px;z-index:3;color:#80cbc4;font-size:12px">OBV (الحجم التراكمي)</div><div id="obvp"></div>';
+ow.innerHTML='<div style="position:absolute;left:8px;top:2px;z-index:3;color:#80cbc4;font-size:12px">OBV (الحجم التراكمي)</div><div id="obvp" style="position:absolute;inset:0"></div>';
 document.getElementById('mid').appendChild(ow);
 const oc=LightweightCharts.createChart(document.getElementById('obvp'),{layout:{background:{color:'#131722'},textColor:'#b2b5be',fontSize:11},
  grid:{vertLines:{color:'#1c2030'},horzLines:{color:'#1c2030'}},rightPriceScale:{borderColor:'#2a2e39'},timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
