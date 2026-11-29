@@ -460,6 +460,7 @@ _TG_DAILY_FILE = Path("data/tg_daily_prev.json")   # last daily-scan batch: date
 _TG_SENT = set()
 _TG_SENT_PRIV = {}  # owner -> set of dedup keys: private-scan signals, in-memory only (the shared scan's broadcast dedup in _TG_SENT must stay untouched)
 _TG_SUBS = {}   # chat_id(str) -> {name, username, status(pending/active/inactive), expires}
+_TG_ALERTS = {}  # chat_id(str) -> [{sym, name, target, dir, set_at}]: server-side price alerts, DM'd to their owner only (durable copy rides in the subs store payload)
 _TG_STORE = "local"   # repo | gist | local
 _TG_REPO_SHA = None
 _TG_LOCK = threading.Lock()
@@ -509,7 +510,7 @@ def _repo_write(payload, sha=None):
 
 
 def _subs_load():
-    global _TG_SUBS, _TG_STORE, _TG_REPO_SHA
+    global _TG_SUBS, _TG_STORE, _TG_REPO_SHA, _TG_ALERTS
     data = None
     if _SUBS_TOKEN and _SUBS_REPO:
         data, _TG_REPO_SHA, st = _repo_read()
@@ -534,6 +535,7 @@ def _subs_load():
         except Exception:
             data = {}
     _TG_SUBS = data.get("subs", {}) if isinstance(data, dict) else {}
+    _TG_ALERTS = data.get("alerts", {}) if isinstance(data, dict) else {}
     for _cid, _s in list(_TG_SUBS.items()):  # drop legacy unused fields
         if isinstance(_s, dict):
             _s.pop("requested_at", None)
@@ -547,7 +549,7 @@ def _subs_load():
 
 def _subs_save():
     global _TG_REPO_SHA
-    payload = {"subs": _TG_SUBS, "updated": _tg_today()}
+    payload = {"subs": _TG_SUBS, "alerts": _TG_ALERTS, "updated": _tg_today()}
     try:
         _TG_SUBS_FILE.parent.mkdir(exist_ok=True)
         _TG_SUBS_FILE.write_text(_json.dumps(payload, ensure_ascii=False))
@@ -999,6 +1001,12 @@ def _tg_handle(msg):
         else:
             _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
         return
+    if txt.startswith("/alert") or txt.startswith("/delalert"):
+        if cid == _TG_ADMIN or _sub_active(cid):
+            _tg_alert_cmd(cid, txt)
+        else:
+            _tg_send(cid, "تنبيهات السعر للمشتركين النشطين بس. ابعت /start للاشتراك.")
+        return
     if cid == _TG_ADMIN and txt.startswith("/"):
         if txt.startswith("/users"):
             _tg_send(cid, _tg_admin(txt), kb=_users_kb())
@@ -1036,7 +1044,144 @@ def _tg_handle(msg):
         _tg_send(cid, "اتوقف اشتراكك ⛔ ابعت /start في أي وقت عشان ترجع.")
         return
     if txt:
-        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /scan للمسح • /stop للإيقاف")
+        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /scan للمسح • /alert سهم سعر لتنبيه السعر • /alerts لعرض تنبيهاتك • /stop للإيقاف")
+
+
+def _tg_alert_cmd(cid, txt):
+    """Price alerts over Telegram: /alert COMI 25.5 [فوق|تحت] sets a one-shot alert DM'd to the
+    setter only; /alerts lists them; /delalert <number|SYM|الكل> removes. Runs on the server,
+    so it fires with the app closed. Free and light: one batched quote fetch per tick, only
+    while alerts exist."""
+    parts = txt.split()
+    cmd = parts[0]
+    if cmd == "/alerts":
+        with _TG_LOCK:
+            mine = list(_TG_ALERTS.get(cid, []))
+        if not mine:
+            _tg_send(cid, "مفيش تنبيهات مظبوطة عندك. ابعت مثلًا: /alert COMI 25.5")
+            return
+        lines = ["🔔 تنبيهاتك الحالية:"]
+        for i, a in enumerate(mine, 1):
+            lines.append(f"{i}. {a['sym']} {a.get('name') or ''} — {'فوق' if a['dir'] == 'above' else 'تحت'} {a['target']}")
+        lines.append("لمسح واحد: /delalert رقمه أو رمزه • لمسح الكل: /delalert الكل")
+        _tg_send(cid, "\n".join(lines))
+        return
+    if cmd == "/delalert":
+        if len(parts) < 2:
+            _tg_send(cid, "الصيغة: /delalert رقم التنبيه من /alerts (أو الرمز أو الكل)")
+            return
+        arg = parts[1].upper()
+        with _TG_LOCK:
+            cur = list(_TG_ALERTS.get(cid, []))
+            if arg in ("الكل", "ALL"):
+                _TG_ALERTS[cid] = []
+            elif arg.isdigit() and 1 <= int(arg) <= len(cur):
+                cur.pop(int(arg) - 1)
+                _TG_ALERTS[cid] = cur
+            else:
+                _TG_ALERTS[cid] = [a for a in cur if a["sym"] != arg]
+            left = len(_TG_ALERTS.get(cid, []))
+        _subs_save()
+        _tg_send(cid, f"تمام 🗑 فاضل ليك {left} تنبيه. /alerts للعرض")
+        return
+    # /alert SYM PRICE [فوق|تحت|above|below]
+    if len(parts) < 3:
+        _tg_send(cid, "الصيغة: /alert الرمز السعر — مثال: /alert COMI 25.5\nبهديك تنبيه لما السعر يوصله (فوق أو تحت على حسب سعره دلوقتي). عايز تحدد بنفسك؟ /alert COMI 25.5 فوق")
+        return
+    sym = parts[1].upper().replace(".CA", "")
+    try:
+        target = float(parts[2])
+    except Exception:
+        _tg_send(cid, "السعر لازم يكون رقم. مثال: /alert COMI 25.5")
+        return
+    if target <= 0:
+        _tg_send(cid, "السعر لازم يكون أكبر من صفر.")
+        return
+    known = {k.replace(".CA", "") for k in bot.EGYPTIAN_STOCKS} | {i["symbol"] for i in tv_data.INDICES}
+    if sym not in known:
+        _tg_send(cid, f"الرمز {sym} مش معروف عندي — تأكد منه من قايمة الأسهم على الموقع.")
+        return
+    direction = None
+    if len(parts) > 3:
+        w = parts[3]
+        if w in ("فوق", "above", "اعلى", "أعلى"):
+            direction = "above"
+        elif w in ("تحت", "below", "اسفل", "أسفل"):
+            direction = "below"
+    if direction is None:
+        try:
+            q = tv_data.fetch_tv_quotes_ws([sym]) or {}
+            cur = (q.get(sym) or {}).get("c")
+        except Exception:
+            cur = None
+        if cur is None:
+            _tg_send(cid, "مقدرتش أجيب السعر الحالي عشان أحدد الاتجاه — حددها بنفسك: /alert COMI 25.5 فوق (أو تحت)")
+            return
+        if abs(cur - target) < 1e-9:
+            _tg_send(cid, f"السعر واقف عند {target} بالفعل 😅 حدد الاتجاه: فوق أو تحت.")
+            return
+        direction = "above" if target > cur else "below"
+    name = bot.EGYPTIAN_STOCKS.get(sym + ".CA", sym)
+    with _TG_LOCK:
+        lst = _TG_ALERTS.setdefault(cid, [])
+        if len(lst) >= 20:
+            _tg_send(cid, "وصلت للحد الأقصى (20 تنبيه). امسح شوية بـ /delalert الأول.")
+            return
+        if any(a["sym"] == sym and a["target"] == target and a["dir"] == direction for a in lst):
+            _tg_send(cid, "التنبيه ده متظبط عندك بالفعل.")
+            return
+        lst.append({"sym": sym, "name": name, "target": target, "dir": direction, "set_at": _tg_today()})
+    _subs_save()
+    _tg_send(cid, (f"تم ✅ هبعتلك هنا أول ما {sym} {name} {'يوصل فوق' if direction == 'above' else 'ينزل تحت'} {target}.\n"
+                   "التنبيه شغال من السيرفر، يوصلك حتى والتطبيق مقفول. بيانات متأخرة ~15 دقيقة. /alerts للعرض • /delalert للمسح"))
+
+
+def _tg_alert_tick():
+    """One price-alert check: batched quotes for the symbols that have alerts, DM the owner on a
+    cross, remove fired alerts, persist. Skips the fetch entirely when nobody has alerts."""
+    with _TG_LOCK:
+        snap = {cid: list(lst) for cid, lst in _TG_ALERTS.items() if lst}
+    if not snap:
+        return
+    syms = sorted({a["sym"] for lst in snap.values() for a in lst})
+    try:
+        q = tv_data.fetch_tv_quotes_ws(syms)
+    except Exception:
+        return
+    if not q:
+        return
+    changed = False
+    for cid, lst in snap.items():
+        for a in lst:
+            qq = q.get(a["sym"]) or {}
+            px = qq.get("c")
+            if px is None:
+                continue
+            hit = (a["dir"] == "above" and px >= a["target"]) or (a["dir"] == "below" and px <= a["target"])
+            if not hit:
+                continue
+            with _TG_LOCK:
+                cur = _TG_ALERTS.get(cid, [])
+                if not any(x is a for x in cur):
+                    continue  # fired or removed already
+                _TG_ALERTS[cid] = [x for x in cur if x is not a]
+                changed = True
+            ch = qq.get("ch")
+            _tg_send(cid, (f"🔔 تنبيه سعر: {a['sym']} {a.get('name') or ''}\n"
+                           f"السعر {'وصل فوق' if a['dir'] == 'above' else 'نزل تحت'} {a['target']} — دلوقتي {round(float(px), 3)}"
+                           + (f" ({'+' if (ch or 0) >= 0 else ''}{round(float(ch), 2)}%)" if ch is not None else "")
+                           + "\nبيانات متأخرة ~15 دقيقة. التنبيه ده ليك بس 🔒"))
+    if changed:
+        _subs_save()
+
+
+def _tg_alert_loop():
+    while True:
+        time.sleep(75)
+        try:
+            _tg_alert_tick()
+        except Exception as ex:
+            print(f"tg: alert loop error {type(ex).__name__}: {ex}", flush=True)
 
 
 def _tg_poll():
@@ -1127,6 +1272,7 @@ if _TG_TOKEN:
     _subs_load()
     print(f"tg: bot wiring up, admin={_TG_ADMIN}, subs={len(_TG_SUBS)}, store={_TG_STORE}", flush=True)
     threading.Thread(target=_tg_poll, daemon=True).start()
+    threading.Thread(target=_tg_alert_loop, daemon=True).start()
 else:
     print("tg: TELEGRAM_BOT_TOKEN missing - bot disabled", flush=True)
 
