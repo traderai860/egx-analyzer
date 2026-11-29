@@ -10,12 +10,23 @@ const css=document.createElement('style');css.textContent=`#p-pm{padding:0 0 20p
 #macd{position:absolute;inset:0}#macdlbl{position:absolute;left:8px;top:2px;z-index:3;color:#90caf9;font-size:12px}`;document.head.appendChild(css);
 /* ---- toggles in the indicators menu ---- */
 const ind=document.getElementById('ind');
-[['bb','Bollinger Bands (20,2)'],['macd','MACD (12,26,9)'],['rvol','RVOL (تلوين الحجم)'],['wyk','نطاق Wyckoff + قمة/قاع 20 يوم']].forEach(([k,t])=>{
+[['bb','Bollinger Bands (20,2)'],['macd','MACD (12,26,9)'],['rvol','RVOL (تلوين الحجم)'],['wyk','نطاق Wyckoff + قمة/قاع 20 يوم'],['vwap','VWAP (20)'],['obv','OBV (الحجم التراكمي)'],['rs','مقارنة بالمؤشر EGX30 %']].forEach(([k,t])=>{
  const l=document.createElement('label');l.innerHTML=`<input type="checkbox" data-i="${k}"> ${t}`;ind.appendChild(l);
  const i=l.querySelector('input');i.checked=!!S.tgl[k];i.onchange=()=>{S.tgl[k]=i.checked;SV('egx_tgl',S.tgl);setLines();dirty=true}});
 /* ---- MACD pane ---- */
 const mw=document.createElement('div');mw.id='macdwrap';mw.innerHTML='<div id="macdlbl">MACD 12,26,9</div><div id="macd"></div>';
 document.getElementById('mid').appendChild(mw);
+/* ---- OBV pane ---- */
+const ow=document.createElement('div');ow.id='obvwrap';ow.style.cssText='height:22%;min-height:110px;border-top:1px solid var(--line);position:relative;display:none';
+ow.innerHTML='<div style="position:absolute;left:8px;top:2px;z-index:3;color:#80cbc4;font-size:12px">OBV (الحجم التراكمي)</div><div id="obvp"></div>';
+document.getElementById('mid').appendChild(ow);
+const oc=LightweightCharts.createChart(document.getElementById('obvp'),{layout:{background:{color:'#131722'},textColor:'#b2b5be',fontSize:11},
+ grid:{vertLines:{color:'#1c2030'},horzLines:{color:'#1c2030'}},rightPriceScale:{borderColor:'#2a2e39'},timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
+const oa=oc.addAreaSeries({lineColor:'#26a69a',topColor:'rgba(38,166,154,.25)',bottomColor:'rgba(38,166,154,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+let lk2=false;
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk2||!r||ow.style.display==='none')return;lk2=true;try{oc.timeScale().setVisibleLogicalRange(r)}catch(e){}lk2=false});
+oc.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk2||!r)return;lk2=true;try{chart.timeScale().setVisibleLogicalRange(r)}catch(e){}lk2=false});
+new ResizeObserver(()=>{if(ow.style.display!=='none')oc.resize(ow.clientWidth,ow.clientHeight)}).observe(document.getElementById('mid'));
 const mc=LightweightCharts.createChart(document.getElementById('macd'),{layout:{background:{color:'#131722'},textColor:'#b2b5be',fontSize:11},
  grid:{vertLines:{color:'#1c2030'},horzLines:{color:'#1c2030'}},rightPriceScale:{borderColor:'#2a2e39'},timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
 const mh=mc.addHistogramSeries({priceLineVisible:false,lastValueVisible:false}),ml=mc.addLineSeries({color:'#2962ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false}),ms=mc.addLineSeries({color:'#ff9800',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
@@ -28,6 +39,10 @@ new ResizeObserver(fitM).observe(document.getElementById('mid'));
 const sdev=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let m=0;for(let j=i-n+1;j<=i;j++)m+=a[j];m/=n;let v=0;for(let j=i-n+1;j<=i;j++)v+=(a[j]-m)**2;return Math.sqrt(v/(n-1))});
 const emaF=(a,n)=>{const k=2/(n+1);let e=null;return a.map(v=>{e=e==null?v:v*k+e*(1-k);return e})};
 let bbS={},pl=[];
+let idxBars=[],idxKey='';
+async function loadIdx(){const k=S.tf;if(k===idxKey&&idxBars.length)return idxBars;
+ try{const r=await fetch('/api/bars/EGX30?tf='+k);const j=await r.json();if(j&&j.bars){idxBars=j.bars;idxKey=k}}catch(e){}
+ return idxBars}
 const baseSet=setLines;
 setLines=function(){baseSet();
  const c=S.bars.map(b=>b.close),n=c.length;
@@ -48,6 +63,28 @@ setLines=function(){baseSet();
  if(S.tgl.rvol&&extra.vol&&n>20){const v=S.bars.map(b=>b.value||0);
   extra.vol.setData(S.bars.map((b,i)=>{const a=i>=20?v.slice(i-20,i).reduce((x,y)=>x+y,0)/20:0,r=a>0?v[i]/a:0;
    const up=b.close>=b.open;return{time:b.time,value:v[i],color:r>=1.5?'#ffeb3b':r>=1.2?(up?'#9ccc65':'#ff8a65'):(up?'rgba(38,166,154,.45)':'rgba(239,83,80,.45)')}}))}
+ /* VWAP (20) */
+ const tpv=i=>(S.bars[i].high+S.bars[i].low+S.bars[i].close)/3;
+ if(S.tgl.vwap&&n>22){const vw=c.map((_,i)=>{if(i<19)return null;let pv=0,vv=0;for(let j=i-19;j<=i;j++){pv+=tpv(j)*(S.bars[j].value||0);vv+=(S.bars[j].value||0)}return vv>0?pv/vv:null});
+  if(!bbS.vwap)bbS.vwap=chart.addLineSeries({color:'#00bcd4',lineWidth:2,priceLineVisible:false,lastValueVisible:true,crosshairMarkerVisible:false,title:'VWAP'});
+  bbS.vwap.setData(toLine(vw))}
+ else if(bbS.vwap){chart.removeSeries(bbS.vwap);delete bbS.vwap}
+ /* OBV pane */
+ if(S.tgl.obv&&n>2){let o=0;const od=c.map((_,i)=>{if(i===0)return{time:S.T[0],value:0};o+=(c[i]>c[i-1]?1:c[i]<c[i-1]?-1:0)*(S.bars[i].value||0);return{time:S.T[i],value:o}});
+  ow.style.display='block';fit();oa.setData(od);
+  try{const r=chart.timeScale().getVisibleLogicalRange();if(r)oc.timeScale().setVisibleLogicalRange(r)}catch(e){}}
+ else if(ow.style.display!=='none'){ow.style.display='none';fit()}
+ /* RS vs EGX30 (% normalized from first visible bar) */
+ if(S.tgl.rs&&n>30){loadIdx().then(()=>{
+  if(!S.tgl.rs)return;const im={};idxBars.forEach(b=>im[b.time]=b.close);
+  const rows=S.bars.map(b=>({t:b.time,c:b.close,i:im[b.time]})).filter(r=>r.i!=null);
+  if(rows.length<10)return;const c0=rows[0].c,i0=rows[0].i;
+  if(!bbS.rs)bbS.rs=chart.addLineSeries({color:'#ffd54f',lineWidth:2,lineStyle:2,priceScaleId:'rs',priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:'مؤشر %'});
+  chart.priceScale('rs').applyOptions({visible:false});
+  bbS.rs.setData(rows.map(r=>({time:r.t,value:(r.i/i0-1)*100})));
+  if(!bbS.rsS)bbS.rsS=chart.addLineSeries({color:'#90caf9',lineWidth:1,priceScaleId:'rs',priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:'السهم %'});
+  bbS.rsS.setData(rows.map(r=>({time:r.t,value:(r.c/c0-1)*100})))})}
+ else{if(bbS.rs){chart.removeSeries(bbS.rs);delete bbS.rs}if(bbS.rsS){chart.removeSeries(bbS.rsS);delete bbS.rsS}}
  /* Wyckoff range + 20d levels */
  pl.forEach(l=>cs.removePriceLine(l));pl=[];
  if(S.tgl.wyk&&n>46){const ref=S.bars.slice(-45,-5),rh=Math.max(...ref.map(b=>b.high)),rl=Math.min(...ref.map(b=>b.low));
@@ -65,7 +102,7 @@ const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[
 const md=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
 const f2=x=>x==null?'-':(+x).toFixed(2);
 let lastSym=null;
-function enableInds(){['bb','macd','rvol','wyk','vol'].forEach(k=>S.tgl[k]=true);SV('egx_tgl',S.tgl);ind.querySelectorAll('input').forEach(i=>i.checked=!!S.tgl[i.dataset.i]);setLines()}
+function enableInds(){['bb','macd','rvol','wyk','vol','vwap','obv'].forEach(k=>S.tgl[k]=true);SV('egx_tgl',S.tgl);ind.querySelectorAll('input').forEach(i=>i.checked=!!S.tgl[i.dataset.i]);setLines()}
 async function run(){const sym=S.sym;lastSym=sym;const rep=document.getElementById('pmrep');rep.textContent='جاري التحليل...';
  try{const r=await fetch('/api/pump/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);if(sym!==S.sym)return;
   const s=j.setup,t=j.trade,bear=s.direction==='bearish',bull=s.direction==='bullish';
@@ -102,7 +139,7 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
  tf=tf||apiTF();scanTF=tf;
  try{const r=await fetch('/api/pump-scan?tf='+tf+(refresh?'&refresh=1':'')+(auto?'&auto=1':'')+(refresh&&autoTF===tf?'&loop=1':''));const j=await r.json();
   if(j.tf)tf=j.tf;scanTF=tf;const lbl=ARTF[tf]||tf;
-  const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${autoPrev[tf]&&!autoPrev[tf].has(x.symbol)?'🆕 ':''}${esc(x.symbol)}</b>${x.strong?' 💪':x.priority?' ⭐':''} ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)${x.entry?`<br>📥 دخول <b>${f2(x.entry)}</b> | 🎯 هدف <b>${f2(x.target)}</b> | 🛑 وقف <b>${f2(x.stop)}</b> | RR 1:${f2(x.rr)}`:''}${(x.wyckoff_phase&&x.wyckoff_phase.indexOf('⚪')!==0)?`<br>🧭 Wyckoff: ${esc(x.wyckoff_phase)}`:''}</div>`;
+  const row=(x,c)=>`<div class="sc" onclick="go('${x.symbol}')"><b>${autoPrev[tf]&&!autoPrev[tf].has(x.symbol)?'🆕 ':''}${esc(x.symbol)}</b>${x.strong?' 💪':x.priority?' ⭐':''} ${esc(x.name||'')}<br><span class="${c}">${esc(x.signal)}</span> | نقاط ${x.score} | RVOL ${x.rvol}× | RSI ${x.rsi} | ${f2(x.price)} (${x.change>=0?'+':''}${f2(x.change)}%)${x.volbrk?' <b style="color:#ffd54f">🚨 كسر مؤكد بالحجم</b>':''}${x.rs!=null?` | 💪 مقابل المؤشر ${x.rs>=0?'+':''}${f2(x.rs)}%`:''}${x.entry?`<br>📥 دخول <b>${f2(x.entry)}</b> | 🎯 هدف <b>${f2(x.target)}</b> | 🛑 وقف <b>${f2(x.stop)}</b> | RR 1:${f2(x.rr)}`:''}${(x.wyckoff_phase&&x.wyckoff_phase.indexOf('⚪')!==0)?`<br>🧭 Wyckoff: ${esc(x.wyckoff_phase)}`:''}</div>`;
   const gateNote=j.mkt_gate===false?'<div class="rep">⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة</div>':'';
   if(j.state==='prep'){box.innerHTML=`<div class="rep">⚙️ جاري تجهيز بيانات السيولة (${lbl}) — أول مسح بعد تحديث الموقع بياخد دقايق، استنى...</div>`;clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
   if(j.state==='running'){
