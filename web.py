@@ -336,7 +336,12 @@ def _pump_one(sym):
     if df is None:
         raise HTTPException(404, f"لا توجد بيانات كافية لـ {sym}")
     bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
-    setup = bot.detect_strong_setup(df, sym)
+    idx_df = None
+    try:
+        idx_df = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=60, interval="1D"))
+    except Exception:
+        idx_df = None
+    setup = bot.detect_strong_setup(df, sym, idx_df=idx_df)
     if setup is None:
         raise HTTPException(404, "بيانات غير كافية (أقل من 30 شمعة)")
     ind = bot.calculate_indicators(df); kl = bot.find_key_levels(df)
@@ -382,7 +387,12 @@ def _pump_ai(sym):
     if df is None:
         raise HTTPException(404, "لا توجد بيانات")
     bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
-    setup = bot.detect_strong_setup(df, sym)
+    idx_df = None
+    try:
+        idx_df = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=60, interval="1D"))
+    except Exception:
+        idx_df = None
+    setup = bot.detect_strong_setup(df, sym, idx_df=idx_df)
     trade = bot.generate_recommendation(df, bot.calculate_indicators(df), bot.find_key_levels(df), symbol=sym)
     prompt = bot._build_pump_ai_prompt(sym.replace(".CA", ""), df["Close"].tolist()[-30:], df["High"].tolist()[-30:], df["Low"].tolist()[-30:],
                                        df["Volume"].tolist()[-30:], "يومي", liquidity_tier=bot.get_stock_tier(sym),
@@ -979,9 +989,13 @@ def _tg_signal(tf, e, kind, gate=True):
            f"نقاط: {e['score']} | RVOL: {e['rvol']}× | RSI: {e['rsi']}\n"
            f"السعر: {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)\n"
            f"الفريم: {_TG_TF_AR.get(tf, tf)}")
+    if e.get("volbrk"):
+        txt += "\n🚨 كسر قمة 20 مؤكد بحجم عالي"
     wl = _wyk_line(e.get("wyckoff_phase"))
     if wl:
         txt += "\n" + wl
+    if e.get("rs") is not None:
+        txt += f"\n💪 القوة النسبية مقابل المؤشر: {'+' if e['rs'] >= 0 else ''}{e['rs']}%"
     if e.get("entry") and e.get("target") and e.get("stop"):
         sign = "+" if kind == "pump" else "-"
         txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
@@ -1061,6 +1075,11 @@ def _pump_scan_job(tf="1D"):
     syms = [(r["symbol"], r["name"]) for r in res if r["symbol"] not in idx]
     with _tier_lock:  # one liquidity rebuild at a time, shared by all timeframes
         bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    idx_df = None
+    try:  # EGX30 on the same timeframe: relative-strength input for the score
+        idx_df = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=60, interval=tf))
+    except Exception:
+        idx_df = None
     _pscan.update(state="running", done=0, total=len(syms))
 
     def getdf(sym):
@@ -1082,12 +1101,13 @@ def _pump_scan_job(tf="1D"):
                 _pscan["nodata"].append(sym); return
             if len(df) < 30:
                 _pscan["short"].append(sym); return
-            st = bot.detect_strong_setup(df, sym + ".CA")
+            st = bot.detect_strong_setup(df, sym + ".CA", idx_df=idx_df)
             if not st or st["signal"] == "ERROR":
                 _pscan["short"].append(sym); return
             e = _clean({"symbol": sym, "name": name, "price": st["price"], "change": st.get("price_change", 0),
                         "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
-                        "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase")})
+                        "core_pump": st.get("core_pump"), "core_dump": st.get("core_dump"), "wyckoff_phase": st.get("wyckoff_phase"),
+                        "volbrk": st.get("vol_breakout"), "rs": st.get("rs_pct")})
             _ap = _atr_pct(df)
             e["atr_pct"] = _ap
             e["priority"] = bool(_is_wyk_event(st.get("wyckoff")) and _ap is not None and _ap <= _prio_cap(tf))
