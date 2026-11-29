@@ -1,0 +1,45 @@
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Create icon from text copy
+        shell: pwsh
+        run: |
+          $b = Get-Content electron/icon.b64 -Raw
+          [IO.File]::WriteAllBytes("electron/icon.png", [Convert]::FromBase64String($b.Trim()))
+
+      - name: Install dependencies
+        working-directory: electron
+        run: npm install --no-audit --no-fund
+
+      - name: Build NSIS installer
+        working-directory: electron
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: egx-analyzer-windows
+          path: electron/dist/*.exe
+
+      - name: Publish release with installer
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-app-r${{ github.run_number }}
+          name: EGX Analyzer - Windows app (build ${{ github.run_number }})
+          files: electron/dist/*.exe
+          prerelease: false
