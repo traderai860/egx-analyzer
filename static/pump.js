@@ -21,9 +21,11 @@ document.getElementById('mid').appendChild(mw);
 const ow=document.createElement('div');ow.id='obvwrap';ow.style.cssText='height:22%;min-height:110px;border-top:1px solid var(--line);position:relative;display:none';
 ow.innerHTML='<div style="position:absolute;left:8px;top:2px;z-index:3;color:#80cbc4;font-size:12px">OBV (الحجم التراكمي)</div><div id="obvp" style="position:absolute;inset:0"></div>';
 document.getElementById('mid').appendChild(ow);
+/* compact axis labels so the pane's price scale never grows wider than the main chart's */
+const cfmt=v=>{const a=Math.abs(v);return a>=1e9?(v/1e9).toFixed(1)+'B':a>=1e6?(v/1e6).toFixed(1)+'M':a>=1e3?(v/1e3).toFixed(1)+'K':v.toFixed(2)};
 const oc=LightweightCharts.createChart(document.getElementById('obvp'),{layout:{background:{color:'#131722'},textColor:'#b2b5be',fontSize:11},
  grid:{vertLines:{color:'#1c2030'},horzLines:{color:'#1c2030'}},rightPriceScale:{borderColor:'#2a2e39'},timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
-const oa=oc.addAreaSeries({lineColor:'#26a69a',topColor:'rgba(38,166,154,.25)',bottomColor:'rgba(38,166,154,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+const oa=oc.addAreaSeries({lineColor:'#26a69a',topColor:'rgba(38,166,154,.25)',bottomColor:'rgba(38,166,154,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,priceFormat:{type:'custom',formatter:cfmt,minMove:0.01}});
 let lk2=false;
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk2||!r||ow.style.display==='none')return;lk2=true;try{oc.timeScale().setVisibleLogicalRange(r)}catch(e){}lk2=false});
 oc.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk2||!r)return;lk2=true;try{chart.timeScale().setVisibleLogicalRange(r)}catch(e){}lk2=false});
@@ -70,6 +72,9 @@ chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk||!r||mw.style.dis
 mc.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk||!r)return;lk=true;try{chart.timeScale().setVisibleLogicalRange(r)}catch(e){}lk=false});
 const fitM=()=>{if(mw.style.display!=='none')mc.resize(mw.clientWidth,mw.clientHeight)};
 new ResizeObserver(fitM).observe(document.getElementById('mid'));
+/* keep both panes' price scales exactly as wide as the main chart's, so the same logical range maps to the same x on every pane */
+const syncPW=()=>{try{const w=chart.priceScale('right').width();if(w>0){oc.applyOptions({rightPriceScale:{minimumWidth:w}});mc.applyOptions({rightPriceScale:{minimumWidth:w}})}}catch(e){}};
+chart.timeScale().subscribeVisibleLogicalRangeChange(syncPW);
 /* ---- chart indicators ---- */
 const sdev=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let m=0;for(let j=i-n+1;j<=i;j++)m+=a[j];m/=n;let v=0;for(let j=i-n+1;j<=i;j++)v+=(a[j]-m)**2;return Math.sqrt(v/(n-1))});
 const emaF=(a,n)=>{const k=2/(n+1);let e=null;return a.map(v=>{e=e==null?v:v*k+e*(1-k);return e})};
@@ -88,7 +93,7 @@ setLines=function(){baseSet();
  else{for(const k in bbS){chart.removeSeries(bbS[k]);delete bbS[k]}}
  /* MACD */
  if(S.tgl.macd&&n>26){const e12=emaF(c,12),e26=emaF(c,26),mac=e12.map((v,i)=>v-e26[i]),sig=emaF(mac,9),h=mac.map((v,i)=>v-sig[i]);
-  mw.style.display='block';fit();fitM();
+  mw.style.display='block';fit();fitM();syncPW();
   const L=(a,from)=>a.map((v,i)=>i<from?null:{time:S.T[i],value:v}).filter(Boolean);
   mh.setData(h.map((v,i)=>i<26?null:{time:S.T[i],value:v,color:v>=0?(v>=h[i-1]?'#26a69a':'#80cbc4'):(v<=h[i-1]?'#ef5350':'#ef9a9a')}).filter(Boolean));
   ml.setData(L(mac,26));ms.setData(L(sig,34));
@@ -106,7 +111,7 @@ setLines=function(){baseSet();
  else if(bbS.vwap){chart.removeSeries(bbS.vwap);delete bbS.vwap}
  /* OBV pane */
  if(S.tgl.obv&&n>2){let o=0;const od=c.map((_,i)=>{if(i===0)return{time:S.T[0],value:0};o+=(c[i]>c[i-1]?1:c[i]<c[i-1]?-1:0)*(S.bars[i].value||0);return{time:S.T[i],value:o}});
-  ow.style.display='block';fit();fitO();oa.setData(od);
+  ow.style.display='block';fit();fitO();syncPW();oa.setData(od);
   try{const r=chart.timeScale().getVisibleLogicalRange();if(r)oc.timeScale().setVisibleLogicalRange(r)}catch(e){}}
  else if(ow.style.display!=='none'){ow.style.display='none';fit()}
  /* RS vs EGX30 (% normalized from first visible bar) */
