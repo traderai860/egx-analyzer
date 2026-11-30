@@ -275,5 +275,6 @@ document.getElementById('indbtn').after(btn);
 setInterval(()=>{if(!pane.classList.contains('on'))return;
  if(lastSym&&lastSym!==S.sym)run();
  if(scanTF&&scanTF!==apiTF()&&!autoTF)scan(0,null,1)},1000); /* auto loop owns the scan box: no chart-tf hijack while it runs */
+window.__PI={get bbS(){return bbS},ml,ms,mh,oa,mw,ow};
 setLines();
 })();
