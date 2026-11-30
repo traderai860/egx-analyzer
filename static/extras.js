@@ -63,6 +63,18 @@ function nonTime(t){NTT=t||NTT;let m=document.getElementById('ntwin');if(m)m.rem
 
 /* ---------- volume footprint (approximation from 15-minute bars) ---------- */
 const fmtV=v=>v>=1e6?(v/1e6).toFixed(1)+'M':v>=1e3?(v/1e3).toFixed(0)+'K':String(Math.round(v));
+function footCalc(B,ND,ROWS){
+ const dayOf=t=>new Date(t*1000).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
+ const days={};B.forEach(b=>{(days[dayOf(b.time)]=days[dayOf(b.time)]||[]).push(b)});
+ const keys=Object.keys(days).sort();
+  const ks=keys.slice(-ND),D=ks.map(k=>days[k]);
+  const hi=Math.max(...D.flat().map(b=>b.high)),lo=Math.min(...D.flat().map(b=>b.low)),step=(hi-lo)/ROWS||1;
+  const cols=D.map((bars,di)=>{const cells=new Array(ROWS).fill(0).map(()=>({v:0,up:0,dn:0}));
+   bars.forEach(b=>{const v=b.value||0;if(!v)return;const a=Math.max(0,Math.floor((b.low-lo)/step)),z=Math.min(ROWS-1,Math.floor((b.high-lo)/step)),n=z-a+1;for(let r=a;r<=z;r++){const x=v/n;cells[r].v+=x;(b.close>=b.open?cells[r].up+=x:cells[r].dn+=x)}});
+   const o=bars[0].open,c=bars[bars.length-1].close,h=Math.max(...bars.map(b=>b.high)),l=Math.min(...bars.map(b=>b.low)),tot=cells.reduce((p,q)=>p+q.v,0),dl=cells.reduce((p,q)=>p+q.up-q.dn,0);
+   let poc=0;cells.forEach((q,i)=>{if(q.v>cells[poc].v)poc=i});return{k:ks[di],cells,o,c,h,l,tot,dl,poc}});
+ return{ks,lo,hi,step,cols}}
+window.EGXFootCalc=footCalc;
 async function footprint(){
  let m=document.getElementById('ftwin');if(m)m.remove();
  m=document.createElement('div');m.id='ftwin';m.style.cssText='position:fixed;inset:0;z-index:85;background:#000b;display:flex;align-items:center;justify-content:center';m.onclick=e=>{if(e.target===m)m.remove()};document.body.appendChild(m);
@@ -74,12 +86,7 @@ async function footprint(){
  const days={};B.forEach(b=>{(days[dayOf(b.time)]=days[dayOf(b.time)]||[]).push(b)});
  const keys=Object.keys(days).sort();let ND=8,ROWS=22;
  const draw=()=>{
-  const ks=keys.slice(-ND),D=ks.map(k=>days[k]);
-  const hi=Math.max(...D.flat().map(b=>b.high)),lo=Math.min(...D.flat().map(b=>b.low)),step=(hi-lo)/ROWS||1;
-  const cols=D.map((bars,di)=>{const cells=new Array(ROWS).fill(0).map(()=>({v:0,up:0,dn:0}));
-   bars.forEach(b=>{const v=b.value||0;if(!v)return;const a=Math.max(0,Math.floor((b.low-lo)/step)),z=Math.min(ROWS-1,Math.floor((b.high-lo)/step)),n=z-a+1;for(let r=a;r<=z;r++){const x=v/n;cells[r].v+=x;(b.close>=b.open?cells[r].up+=x:cells[r].dn+=x)}});
-   const o=bars[0].open,c=bars[bars.length-1].close,h=Math.max(...bars.map(b=>b.high)),l=Math.min(...bars.map(b=>b.low)),tot=cells.reduce((p,q)=>p+q.v,0),dl=cells.reduce((p,q)=>p+q.up-q.dn,0);
-   let poc=0;cells.forEach((q,i)=>{if(q.v>cells[poc].v)poc=i});return{k:ks[di],cells,o,c,h,l,tot,dl,poc}});
+  const R=footCalc(B,ND,ROWS),ks=R.ks,lo=R.lo,hi=R.hi,step=R.step,cols=R.cols;
   const mx=Math.max(...cols.flatMap(c=>c.cells.map(q=>q.v)),1);
   const W=980,H=520,PL=56,PT=34,cw=(W-PL-8)/ND,rh=(H-PT-8)/ROWS;
   const cv=box.querySelector('canvas');cv.width=W*2;cv.height=H*2;const x=cv.getContext('2d');x.scale(2,2);x.fillStyle='#131722';x.fillRect(0,0,W,H);x.direction='ltr';
