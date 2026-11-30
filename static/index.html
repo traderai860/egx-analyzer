@@ -26,7 +26,7 @@ button{background:none;border:0;cursor:pointer;border-radius:6px}
 #left button{width:36px;height:32px;min-height:32px;display:flex;align-items:center;justify-content:center;color:#b2b5be}
 #left button:hover{background:var(--hov);color:#fff}
 #left button.on{background:#1b2a4d;color:#2962ff}
-#left hr{width:28px;border:0;border-top:1px solid var(--line);margin:4px 0}
+#left button:disabled,#top button:disabled{opacity:.35;cursor:default}#left button:disabled:hover{background:none;color:#b2b5be}#left hr{width:28px;border:0;border-top:1px solid var(--line);margin:4px 0}
 #left svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 #mid{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
 #chartwrap{position:relative;flex:1;min-height:0;touch-action:none}
@@ -96,7 +96,7 @@ h3,h4{margin:10px 0 6px}
  <button class="tfb" data-tf="5">5 د</button><button class="tfb" data-tf="15">15 د</button><button class="tfb" data-tf="30">30 د</button><button class="tfb" data-tf="60">1 س</button><button class="tfb" data-tf="240">4 س</button><button class="tfb" data-tf="D">يوم</button><button class="tfb" data-tf="W">أسبوع</button>
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
- <button class="tbtn" id="reload" title="تحديث">⟳</button>
+ <button class="tbtn" id="undobtn" title="تراجع (Ctrl+Z)" disabled>↶</button><button class="tbtn" id="redobtn" title="إعادة (Ctrl+Y)" disabled>↷</button><button class="tbtn" id="reload" title="تحديث">⟳</button>
  <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){function setVer(v){var b=document.getElementById("appver");if(b)b.textContent="v"+v;}fetch("/static/sw.js").then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m)setVer(m[1]);}).catch(function(){});})();</script>
  <button class="tbtn" id="panelbtn" style="margin-left:auto">☰ القائمة</button>
 </div>
@@ -357,6 +357,8 @@ const TOOLS=[
  ['-'],
  ['magnet','مغناطيس (التقاط الأسعار)','<path d="M6 3v7a6 6 0 0012 0V3h-4v7a2 2 0 01-4 0V3z"/>'],
  ['lock','قفل الرسومات','<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/>'],
+ ['undo','تراجع (Ctrl+Z)','<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'],
+ ['redo','إعادة (Ctrl+Y)','<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>'],
  ['eye','إخفاء/إظهار الرسومات','<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'],
  ['alerts','تنبيهات خطوط الرسم (L) — صوت وإشعار لما السعر يكسر خط ترند أو مستوى','<path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/>'],
  ['trash','حذف كل الرسومات','<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>'],
@@ -891,4 +893,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/backup.js?v=2"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=9"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/backup.js?v=2"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=10"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
