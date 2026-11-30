@@ -8,11 +8,16 @@ const DEF={
  macd:{f:12,s:26,g:9,cm:'#2962ff',cs:'#ff9800',lw:1,vm:1,vs:1,vh:1},
  rsi:{p:14,col:'#b39ddb',lw:1,vis:1},
  vwap:{n:20,col:'#00bcd4',lw:2,ls:0,vis:1},
- obv:{col:'#26a69a',lw:1,vis:1}};
+ obv:{col:'#26a69a',lw:1,vis:1},
+ vol:{up:'#26a69a',dn:'#ef5350',op:45,hi:'#ffeb3b'},
+ vp:{rows:24,va:70,w:16,cb:'#2962ff',ob:30,cp:'#ffd54f',lines:1,lp:'#ffd54f',lh:'#26a69a',ll:'#ef5350'},
+ wyk:{cr:'#ab47bc',c2:'#ffd54f',lw:1,sr:1,s2:1},
+ rs:{ci:'#ffd54f',cs:'#90caf9',lw:2,lw2:1,ls:2}};
 const EMA0=[[20,'#29b6f6'],[50,'#ff9800'],[100,'#e91e63'],[200,'#8bc34a']];
 let CFG=LS('egx_icfg',{});
 const save=()=>SV('egx_icfg',CFG);
 const cfg=k=>Object.assign({},DEF[k],CFG[k]||{});
+const hex2rgba=(h,a)=>{h=String(h||"#888");if(h[0]!=="#"||h.length<7)return h;return `rgba(${parseInt(h.slice(1,3),16)},${parseInt(h.slice(3,5),16)},${parseInt(h.slice(5,7),16)},${a})`};
 /* ---- migration: EMA 20/50/100/200 القديمة -> مؤشر EMA واحد ---- */
 if(!CFG.ema){
  const old=['ema20','ema50','ema100','ema200'],any=old.some(k=>S.tgl[k]);
@@ -27,10 +32,10 @@ const menu=$('ind');
 const nl=document.createElement('label');nl.innerHTML='<input type="checkbox" data-i="ema"> EMA (أكتر من خط)';
 const sm50=menu.querySelector('input[data-i="sma50"]');menu.insertBefore(nl,sm50.parentNode.nextSibling);
 const ei=nl.querySelector('input');ei.checked=!!S.tgl.ema;ei.onchange=()=>{S.tgl.ema=ei.checked;SV('egx_tgl',S.tgl);setLines();dirty=true};
-const NAMES={sma20:'SMA 20',sma50:'SMA 50',ema:'EMA',bb:'Bollinger Bands',macd:'MACD',rsi:'RSI',vwap:'VWAP',obv:'OBV'};
+const NAMES={sma20:'SMA 20',sma50:'SMA 50',ema:'EMA',bb:'Bollinger Bands',macd:'MACD',rsi:'RSI',vwap:'VWAP',obv:'OBV',vol:'الحجم',vp:'Volume Profile',wyk:'Wyckoff',rs:'RS vs EGX30'};
 const gcss=document.createElement('style');gcss.textContent='#ind label{position:relative}#ind .gear{margin-right:auto;background:none;border:0;color:#9aa0ad;cursor:pointer;font-size:15px;padding:0 4px}#ind .gear:hover{color:#fff}#indlegend{pointer-events:auto!important}#indlegend .il{cursor:pointer;pointer-events:auto}#indlegend .il:hover{outline:1px solid #2962ff}#macdlbl,#rsilbl{cursor:pointer;pointer-events:auto!important}.obvl{cursor:pointer}';
 document.head.appendChild(gcss);
-['sma20','sma50','ema','bb','macd','rsi','vwap','obv'].forEach(k=>{const i=menu.querySelector(`input[data-i="${k}"]`);if(!i)return;
+['sma20','sma50','ema','bb','macd','rsi','vwap','obv','vol','vp','wyk','rs'].forEach(k=>{const i=menu.querySelector(`input[data-i="${k}"]`);if(!i)return;
  const b=document.createElement('button');b.className='gear';b.textContent='⚙️';b.title='إعدادات '+NAMES[k];
  b.onclick=e=>{e.preventDefault();e.stopPropagation();openSet(k)};i.parentNode.appendChild(b)});
 {const rl=document.createElement('label');rl.style.display='none';}
@@ -84,6 +89,13 @@ function applyAll(){
  if(S.tgl.rsi){const cf=cfg('rsi');rsiS.applyOptions({color:cf.col,lineWidth:cf.lw,visible:cf.vis!==0});rsiS.setData(toL(rsiP(c,cf.p)));const l=$('rsilbl');if(l)l.textContent='RSI '+cf.p}
  /* OBV */
  if(S.tgl.obv&&PI.oa){const cf=cfg('obv');PI.oa.applyOptions({lineColor:cf.col,lineWidth:cf.lw,topColor:cf.col+'40',bottomColor:cf.col+'00',visible:cf.vis!==0})}
+ if(S.tgl.vol&&extra.vol&&CFG.vol){const cf=cfg('vol'),v=S.bars.map(b=>b.value||0);
+  extra.vol.setData(S.bars.map((b,i)=>{const up=b.close>=b.open;let col=hex2rgba(up?cf.up:cf.dn,cf.op/100);
+   if(S.tgl.rvol&&i>=20){const a=v.slice(i-20,i).reduce((x,y)=>x+y,0)/20,r=a>0?v[i]/a:0;if(r>=1.5)col=cf.hi;else if(r>=1.2)col=up?'#9ccc65':'#ff8a65'}
+   return{time:b.time,value:v[i],color:col}}))}
+ if(S.tgl.vp)chip('vp',cfg('vp').cb,'VP');
+ if(S.tgl.wyk)chip('wyk',cfg('wyk').cr,'Wyckoff');
+ if(S.tgl.rs)chip('rs',cfg('rs').ci,'RS');
  const lg=$('indlegend');if(lg)lg.innerHTML=chips.join('')}
 const base=setLines;
 setLines=function(){base();try{applyAll()}catch(e){console.error('indset',e)}};
@@ -99,7 +111,17 @@ const SCH={
  macd:[['f','سريع','n',2,100],['s','بطيء','n',3,200],['g','الإشارة','n',2,100],['cm','لون MACD','c'],['cs','لون الإشارة','c'],['lw','السُمك','w'],['vm','خط MACD','b'],['vs','خط الإشارة','b'],['vh','الهيستوجرام','b']],
  rsi:[['p','الطول','n',2,100],['col','اللون','c'],['lw','السُمك','w'],['vis','إظهار','b']],
  vwap:[['n','الطول','n',2,200],['col','اللون','c'],['lw','السُمك','w'],['ls','النمط','s']],
- obv:[['col','اللون','c'],['lw','السُمك','w'],['vis','إظهار','b']]};
+ obv:[['col','اللون','c'],['lw','السُمك','w'],['vis','إظهار','b']],
+ vol:[['up','لون الصاعد','c'],['dn','لون الهابط','c'],['op','الشفافية %','n',10,100,5],['hi','لون الحجم الشاذ (RVOL)','c']],
+ vp:[['rows','عدد الصفوف','n',8,60],['va','منطقة القيمة %','n',50,95,5],['w','عرض الأعمدة %','n',5,40,1],['cb','لون الأعمدة','c'],['ob','شفافية الأعمدة %','n',10,100,5],['cp','لون POC','c'],['lines','خطوط POC/VAH/VAL','b'],['lp','لون خط POC','c'],['lh','لون VAH','c'],['ll','لون VAL','c']],
+ wyk:[['cr','لون نطاق Wyckoff','c'],['c2','لون قمة/قاع 20','c'],['lw','السُمك','w'],['ls','النمط','s'],['sr','نطاق Wyckoff','b'],['s2','قمة/قاع 20','b']],
+ rs:[['ci','لون المؤشر','c'],['cs','لون السهم','c'],['lw','سُمك المؤشر','w'],['lw2','سُمك السهم','w'],['ls','نمط المؤشر','s']]};
+function syncExt(){
+ const v=cfg('vp'),w=cfg('wyk'),r=cfg('rs');
+ window.__VPC={rows:v.rows,va:v.va/100,w:v.w/100,cb:hex2rgba(v.cb,v.ob/100),cp:hex2rgba(v.cp,Math.min(1,v.ob/100+.2)),lines:v.lines,lp:v.lp,lh:v.lh,ll:v.ll};
+ window.__WYC={cr:w.cr,c2:w.c2,lw:w.lw,ls:(CFG.wyk&&CFG.wyk.ls!=null)?CFG.wyk.ls:undefined,sr:w.sr,s2:w.s2};
+ window.__RSC={ci:r.ci,cs:r.cs,lw:r.lw,lw2:r.lw2,ls:r.ls}}
+syncExt();
 const PAL=['#2962ff','#ef5350','#26a69a','#f0b90b','#ab47bc','#29b6f6','#ff9800','#e91e63','#8bc34a','#ffffff'];
 const btn=(on,t,at)=>`<button ${at} style="flex:1;padding:6px 4px;border-radius:6px;border:1px solid #2a2e39;background:${on?'#2962ff':'#131722'};color:#fff;font:inherit;cursor:pointer">${t}</button>`;
 const inp='background:#131722;border:1px solid #2a2e39;color:#fff;border-radius:6px;padding:5px 6px;font:inherit';
@@ -107,12 +129,12 @@ function openSet(k){const old=$('iset');const same=old&&old.dataset.k===k;if(old
  const p=document.createElement('div');p.id='iset';p.dataset.k=k;const mob=innerWidth<700;
  p.style.cssText='position:fixed;z-index:70;background:#1e222d;border:1px solid #2a2e39;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px #000b;direction:rtl;color:#d1d4dc;font-size:13px;display:flex;flex-direction:column;gap:9px;max-height:78vh;overflow:auto;'+(mob?'left:0;right:0;bottom:0;border-radius:14px 14px 0 0':'left:50%;top:56px;transform:translateX(-50%);width:340px');
  p.addEventListener('pointerdown',e=>e.stopPropagation());p.addEventListener('click',e=>e.stopPropagation());
- const redraw=()=>{setLines();dirty=true};
+ const redraw=()=>{syncExt();setLines();dirty=true};
  const head=`<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙️ ${NAMES[k]}</b><span><button id="irst" style="background:none;border:1px solid #2a2e39;color:#9aa0ad;border-radius:6px;padding:3px 8px;font:inherit;cursor:pointer;margin-left:6px">افتراضي</button><button id="ix" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></span></div>`;
  const row=(l,h)=>`<div style="display:flex;align-items:center;gap:8px"><span style="width:96px;color:#9aa0ad">${l}</span><div style="flex:1;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${h}</div></div>`;
  const colorH=(v,id)=>PAL.map(c=>`<i data-pc="${c}" data-id="${id}" style="width:18px;height:18px;border-radius:50%;background:${c};cursor:pointer;border:2px solid ${(v||'').toLowerCase()===c?'#fff':'#0000'}"></i>`).join('')+`<input type="color" data-cc="${id}" value="${(v&&v.length===7)?v:'#2962ff'}" style="width:28px;height:22px;padding:0;border:0;background:none">`;
  const lwH=(v,id)=>[1,2,3,4,5,6].map(w=>btn((v||1)===w,w,`data-lw="${w}" data-id="${id}"`)).join('');
- const lsH=(v,id)=>[[0,'—'],[2,'- - -'],[1,'· · ·']].map(([x,t])=>btn((v||0)===x,t,`data-ls="${x}" data-id="${id}"`)).join('');
+ const lsH=(v,id)=>[[0,'—'],[2,'- - -'],[1,'· · ·']].map(([x,t])=>btn(v==null?false:(v||0)===x,t,`data-ls="${x}" data-id="${id}"`)).join('');
  let html=head;
  if(k==='ema'){
   html+=emaCfg().map((ln,i)=>`<div style="border:1px solid #2a2e39;border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:7px" data-i="${i}">`
@@ -124,7 +146,7 @@ function openSet(k){const old=$('iset');const same=old&&old.dataset.k===k;if(old
   html+=SCH[k].map(([f,l,t,mn,mx,stp])=>{
    if(t==='c')return row(l,colorH(c[f],f));
    if(t==='w')return row(l,lwH(c[f],f));
-   if(t==='s')return row(l,lsH(c[f],f));
+   if(t==='s')return row(l,lsH((CFG[k]&&CFG[k][f]!=null)?c[f]:(DEF[k]&&DEF[k][f]!=null?DEF[k][f]:null),f));
    if(t==='b')return row(l,btn(c[f]!==0,c[f]!==0?'👁 ظاهر':'🚫 مخفي',`data-b="${f}"`));
    return row(l,`<input type="number" min="${mn}" max="${mx}" step="${stp||1}" value="${c[f]}" data-n="${f}" style="width:80px;${inp}">`)}).join('');
  }
