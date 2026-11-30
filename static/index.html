@@ -226,11 +226,13 @@ function applyBars(keep){
   ps.applyOptions({autoScale:false});ps.applyOptions({autoScale:true});
   if(S.free)setTimeout(()=>{ps.applyOptions({autoScale:false});dirty=true},100)}
  updLegend(null);dirty=true}
+const fV=v=>v==null||isNaN(v)?'-':v>=1e9?(v/1e9).toFixed(2)+'B':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'K':String(Math.round(v));
+function volLine(b){const c=window.__VOLC||{lbl:true,ma:true,n:20,mc:'#ff9800'};if(!S.tgl.vol||!c.lbl)return '';const i=S.bars.indexOf(b);let ma='';if(c.ma&&i>=c.n-1){let t=0;for(let k=i-c.n+1;k<=i;k++)t+=S.bars[k].value||0;ma=` <span style="color:${c.mc}">MA ${c.n} ${fV(t/c.n)}</span>`}const up=b.close>=b.open;return `<div class="o">Vol <span class="${up?'up':'dn'}">${fV(b.value||0)}</span>${ma}</div>`}
 function updLegend(b){const last=S.bars[S.bars.length-1];b=b||last;if(!b){$('legend').innerHTML='';return}
  const i=S.bars.indexOf(b),prev=i>0?S.bars[i-1]:null,ch=prev?b.close-prev.close:0,pc=prev?ch/prev.close*100:0,cl=ch>=0?'up':'dn';
  const nm=(S.stocks.find(s=>s.symbol===S.sym)||{}).name||'';
  $('legend').innerHTML=`<div class="t">${nm} · ${TFL[S.tf]} · EGX <span style="color:${S.live?'#26a69a':'#787b86'}">●</span></div>
- <div class="o">O <span class="${cl}">${f(b.open)}</span> H <span class="${cl}">${f(b.high)}</span> L <span class="${cl}">${f(b.low)}</span> C <span class="${cl}">${f(b.close)}</span> <span class="${cl}">${ch>=0?'+':''}${f(ch)} (${pc>=0?'+':''}${pc.toFixed(2)}%)</span></div>`}
+ <div class="o">O <span class="${cl}">${f(b.open)}</span> H <span class="${cl}">${f(b.high)}</span> L <span class="${cl}">${f(b.low)}</span> C <span class="${cl}">${f(b.close)}</span> <span class="${cl}">${ch>=0?'+':''}${f(ch)} (${pc>=0?'+':''}${pc.toFixed(2)}%)</span></div>`+volLine(b)}
 chart.subscribeCrosshairMove(p=>{S.cx=(p&&p.point)?p.point.x:null;S.cy=(p&&p.point)?p.point.y:null;S.notime=!!(p&&p.point&&!p.time);dirty=true;if(!p||!p.time){updLegend(null);return}const d=p.seriesData.get(cs);if(d){const b=S.bars.find(x=>x.time===p.time);if(b)updLegend(b)}});
 
 let barsInFlight=null,warmTimer=null;
@@ -889,4 +891,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/backup.js?v=1"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=3"></script><script src="/static/tools.js?v=9"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/backup.js?v=1"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=9"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
