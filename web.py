@@ -95,6 +95,20 @@ async def analyze(symbol: str):
     return await asyncio.to_thread(_analyze, symbol)
 
 
+@app.get("/api/ai-diag")
+async def ai_diag(key: str = ""):
+    if not _is_admin_key(key):
+        return {"error": "forbidden"}
+    out = {"provider": bot.AI_PROVIDER, "key_set": bool(bot.GEMINI_API_KEY or bot.GROQ_API_KEY),
+           "models": list(bot.GEMINI_MODELS), "last_error": bot.LAST_AI_ERR}
+    try:
+        r = await asyncio.to_thread(bot._groq_completion, messages=[{"role": "user", "content": "قول مرحبا"}], max_tokens=20, temperature=0.2)
+        out["test"] = (r.text or "")[:80]
+    except Exception as e:
+        out["test_error"] = f"{type(e).__name__}: {e}"[:400]
+    return out
+
+
 @app.get("/api/ai/{symbol}")
 async def ai(symbol: str):
     if not bot.groq_client:
