@@ -362,8 +362,8 @@ const TOOLS=[
  ['eye','إخفاء/إظهار الرسومات','<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'],
  ['alerts','تنبيهات خطوط الرسم (L) — صوت وإشعار لما السعر يكسر خط ترند أو مستوى','<path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/>'],
  ['trash','حذف كل الرسومات','<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>'],
- ['savefile','تصدير رسومات السهم الحالي (ملف)','<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'],
- ['loadfile','استيراد رسومات سهم من ملف','<path d="M3 7h6l2 2h10v11H3z"/><path d="M12 18v-6M9 15l3-3 3 3"/>']];
+ ['savefile','حفظ نسخة احتياطية كاملة لكل الأسهم (Ctrl+S)','<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'],
+ ['loadfile','استرجاع / استيراد من ملف نسخة احتياطية','<path d="M3 7h6l2 2h10v11H3z"/><path d="M12 18v-6M9 15l3-3 3 3"/>']];
 const KM={t:'trend',h:'hline',v:'vline',f:'fib',r:'rect',b:'brush',n:'text',x:'extended',a:'arrow',e:'ellipse',c:'channel',m:'measure',z:'zoom',q:'cursor',p:'path'};
 $('left').innerHTML=TOOLS.map(t=>t[0]==='-'?'<hr>':`<button data-t="${t[0]}" title="${t[1]}"><svg viewBox="0 0 24 24">${t[2]}</svg></button>`).join('');
 function toolUI(){document.querySelectorAll('#left button').forEach(b=>{const t=b.dataset.t;
@@ -375,8 +375,8 @@ document.querySelectorAll('#left button').forEach(b=>b.onclick=()=>{const t=b.da
  else if(t==='lock')D.locked=!D.locked;
  else if(t==='eye'){D.hidden=!D.hidden}
  else if(t==='trash'){if(D.list.length&&confirm('حذف كل الرسومات على هذا السهم؟')){D.list=[];D.sel=null;saveDr();selUI()}}
- else if(t==='savefile'){exportDr()}
- else if(t==='loadfile'){$('drfile').click()}
+ else if(t==='savefile'){if(window.EGXBackup)EGXBackup.saveNow();else exportDr()}
+ else if(t==='loadfile'){if(window.EGXBackup)EGXBackup.dialog();else $('drfile').click()}
  else{D.tool=t;D.creating=null;showEmo(t==='emoji');if(t!=='cursor'){D.sel=null;selUI();if(D.hidden)D.hidden=false}}
  toolUI();dirty=true});
 {const KMR={};Object.keys(KM).forEach(k=>KMR[KM[k]]=k.toUpperCase());
@@ -893,4 +893,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/backup.js?v=2"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=10"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/backup.js?v=3"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=11"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
