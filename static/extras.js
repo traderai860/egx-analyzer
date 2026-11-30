@@ -6,24 +6,64 @@ const top=$('top'),ref=$('indbtn');
 let CT=(function(){try{return localStorage.getItem('egx_ctype')||'candle'}catch(e){return'candle'}})(),ln=null;
 const OFF='rgba(0,0,0,0)';
 function ha(b){const o=[];let po=null,pc=null;b.forEach(x=>{const c=(x.open+x.high+x.low+x.close)/4;const op=po==null?(x.open+x.close)/2:(po+pc)/2;o.push({time:x.time,open:op,high:Math.max(x.high,op,c),low:Math.min(x.low,op,c),close:c});po=op;pc=c});return o}
+const UP='#26a69a',DN='#ef5350',EXS=[];
 function ctApply(){
- if(ln){try{chart.removeSeries(ln)}catch(e){}ln=null}
- const up='#26a69a',dn='#ef5350';
- if(CT==='line'||CT==='area'){
-  cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
-  ln=CT==='line'?chart.addLineSeries({color:'#2962ff',lineWidth:2,priceLineVisible:true,lastValueVisible:true,crosshairMarkerVisible:true}):chart.addAreaSeries({lineColor:'#2962ff',topColor:'rgba(41,98,255,.35)',bottomColor:'rgba(41,98,255,.02)',lineWidth:2,priceLineVisible:true,lastValueVisible:true});
-  ln.setData(S.bars.map(b=>({time:b.time,value:b.close})));
- }else{
-  cs.applyOptions({upColor:up,downColor:dn,wickUpColor:up,wickDownColor:dn,borderUpColor:up,borderDownColor:dn,borderVisible:false,priceLineVisible:true,lastValueVisible:true});
-  if(CT==='ha')cs.setData(ha(S.bars));
-  else cs.setData(S.bars.map(({time,open,high,low,close})=>({time,open,high,low,close})));
- }
+ EXS.splice(0).forEach(x=>{try{chart.removeSeries(x)}catch(e){}});ln=null;
+ const B=S.bars,addX=x=>{EXS.push(x);return x};
+ const hide=()=>cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
+ const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
+ cs.applyOptions({upColor:UP,downColor:DN,wickUpColor:UP,wickDownColor:DN,borderUpColor:UP,borderDownColor:DN,borderVisible:false,wickVisible:true,priceLineVisible:true,lastValueVisible:true});
+ if(CT==='candle'){cs.setData(raw);return}
+ if(CT==='ha'){cs.setData(ha(B));return}
+ if(CT==='hollow'){cs.applyOptions({borderVisible:true});cs.setData(B.map(b=>b.close>=b.open?{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:OFF,borderColor:UP,wickColor:UP}:{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:DN,borderColor:DN,wickColor:DN}));return}
+ if(CT==='vcandle'){const v=B.map(b=>b.value||0),mx=Math.max(...v.slice(-300),1);cs.setData(B.map(b=>{const a=(0.25+0.75*Math.min(1,(b.value||0)/mx*2)).toFixed(2),up=b.close>=b.open,c=up?'38,166,154':'239,83,80';return{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:'rgba('+c+','+a+')',wickColor:'rgb('+c+')',borderColor:'rgb('+c+')'}}));return}
+ if(CT==='hilo'){cs.applyOptions({upColor:'#2962ff',downColor:'#2962ff',wickUpColor:OFF,wickDownColor:OFF,borderVisible:false});cs.setData(B.map(b=>({time:b.time,open:b.low,high:b.high,low:b.low,close:b.high})));return}
+ hide();cs.setData(raw);
+ const C=B.map(b=>({time:b.time,value:b.close}));
+ if(CT==='bars'){ln=addX(chart.addBarSeries({upColor:UP,downColor:DN,thinBars:false}));ln.setData(raw)}
+ else if(CT==='line'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
+ else if(CT==='linem'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,pointMarkersVisible:true,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
+ else if(CT==='step'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,lineType:1,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
+ else if(CT==='area'){ln=addX(chart.addAreaSeries({lineColor:'#2962ff',topColor:'rgba(41,98,255,.35)',bottomColor:'rgba(41,98,255,.02)',lineWidth:2}));ln.setData(C)}
+ else if(CT==='hlc'){ln=addX(chart.addAreaSeries({lineColor:'#2962ff',topColor:'rgba(41,98,255,.25)',bottomColor:'rgba(41,98,255,.02)',lineWidth:2}));ln.setData(C);
+  [['high',UP],['low',DN]].forEach(k=>{const l=addX(chart.addLineSeries({color:k[1],lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));l.setData(B.map(b=>({time:b.time,value:b[k[0]]})))})}
+ else if(CT==='base'){const cl=B.slice(-150).map(b=>b.close),bv=(Math.max(...cl)+Math.min(...cl))/2;ln=addX(chart.addBaselineSeries({baseValue:{type:'price',price:bv},topLineColor:UP,topFillColor1:'rgba(38,166,154,.3)',topFillColor2:'rgba(38,166,154,.02)',bottomLineColor:DN,bottomFillColor1:'rgba(239,83,80,.02)',bottomFillColor2:'rgba(239,83,80,.3)',lineWidth:2}));ln.setData(C)}
+ else if(CT==='col'){ln=addX(chart.addHistogramSeries({priceLineVisible:true,lastValueVisible:true,base:Math.min(...B.slice(-150).map(b=>b.low))*0.98}));ln.setData(B.map((b,i)=>({time:b.time,value:b.close,color:b.close>=(i?B[i-1].close:b.open)?UP:DN})))}
 }
 const _ab=applyBars;applyBars=function(){const r=_ab.apply(this,arguments);try{ctApply()}catch(e){}return r};
+
+/* ---------- non-time charts (Renko, Line Break, Range) in a window ---------- */
+function atr(B,n=14){let s=0,k=0;for(let i=Math.max(1,B.length-n);i<B.length;i++){s+=Math.max(B[i].high-B[i].low,Math.abs(B[i].high-B[i-1].close),Math.abs(B[i].low-B[i-1].close));k++}return k?s/k:1}
+function renko(B,sz){const c=B.map(b=>b.close),o=[];let top=Math.round(c[0]/sz)*sz,bot=top;let last={o:top,c:top};let hi=top,lo=top;
+ for(let i=1;i<c.length;i++){const p=c[i];for(let g=0;g<500;g++){if(p>=hi+sz){o.push({o:hi,c:hi+sz});lo=hi;hi=hi+sz}else if(p<=lo-sz){o.push({o:lo,c:lo-sz});hi=lo;lo=lo-sz}else break}}
+ return o}
+function lbreak(B,n=3){const c=B.map(b=>b.close),L=[];L.push({o:c[0],c:c[0]});let started=false;
+ for(let i=1;i<c.length;i++){const p=c[i],l=L[L.length-1];if(!started){if(p===l.c)continue;L[0]={o:l.c,c:p};started=true;continue}
+  const up=l.c>l.o,ref=L.slice(-n),hiX=Math.max(...ref.map(x=>Math.max(x.o,x.c))),loX=Math.min(...ref.map(x=>Math.min(x.o,x.c)));
+  if(up){if(p>l.c)L.push({o:l.c,c:p});else if(p<loX)L.push({o:l.o,c:p})}else{if(p<l.c)L.push({o:l.c,c:p});else if(p>hiX)L.push({o:l.o,c:p})}}
+ return L}
+function rangeBars(B,R){const c=B.map(b=>b.close),o=[];let op=c[0],h=op,l=op;for(let i=1;i<c.length;i++){const p=c[i];h=Math.max(h,p);l=Math.min(l,p);for(let g=0;g<500&&h-l>=R;g++){const up=p>=(h+l)/2&&p>op||p>=h;const cl=up?l+R:h-R;o.push({o:op,h:up?cl:h,l:up?l:cl,c:cl});op=cl;h=Math.max(op,p);l=Math.min(op,p);if(Math.abs(h-l)<R)break}}return o}
+let NTT='renko';
+function nonTime(t){NTT=t||NTT;let m=document.getElementById('ntwin');if(m)m.remove();
+ m=document.createElement('div');m.id='ntwin';m.style.cssText='position:fixed;inset:0;z-index:85;background:#000b;display:flex;align-items:center;justify-content:center';m.onclick=e=>{if(e.target===m)m.remove()};document.body.appendChild(m);
+ const B=S.bars,a=atr(B),def=NTT==='range'?a*0.5:a;
+ const box=document.createElement('div');box.style.cssText='background:#1e222d;border:1px solid #2a2e39;border-radius:12px;padding:12px;width:min(900px,96vw);direction:rtl;color:#d1d4dc;font-size:13px';
+ box.innerHTML=`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>${S.sym}</b>`+[['renko','Renko'],['lb','Line Break (3)'],['range','Range']].map(x=>`<button data-t="${x[0]}" style="padding:4px 10px;border-radius:6px;border:1px solid #2a2e39;background:${x[0]===NTT?'#2962ff':'#131722'};color:#fff;cursor:pointer">${x[1]}</button>`).join('')+`<span style="margin-right:auto"></span><label id="szl">حجم الطوبة/النطاق <input id="ntsz" type="number" step="0.01" value="${def.toFixed(2)}" style="width:80px;background:#131722;color:#fff;border:1px solid #2a2e39;border-radius:6px;padding:4px"></label><button id="ntx" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></div><div id="ntc" style="height:460px;margin-top:8px"></div><div style="color:#787b86;font-size:11px;line-height:1.6;margin-top:6px">رسم مش مرتبط بالوقت (الشموع بتتولد من حركة السعر على الإغلاق بس، فهو تقريبي لـ Range). المحور الأفقي ترتيب الطوب مش تاريخ. الافتراضي = متوسط المدى الحقيقي ATR14 للإطار الحالي. الرسومات والمؤشرات مش بتظهر هنا.</div>`;
+ m.appendChild(box);
+ const cc=LightweightCharts.createChart(box.querySelector('#ntc'),{layout:{background:{color:'#131722'},textColor:'#d1d4dc'},grid:{vertLines:{color:'#1e222d'},horzLines:{color:'#1e222d'}},timeScale:{visible:false,rightOffset:3},rightPriceScale:{borderColor:'#2a2e39'}});
+ const sr=cc.addCandlestickSeries({upColor:UP,downColor:DN,borderVisible:false,wickUpColor:UP,wickDownColor:DN});
+ const go=()=>{const sz=Math.max(+box.querySelector('#ntsz').value||def,0.0001);let L;
+  if(NTT==='renko')L=renko(B,sz).map(x=>({open:x.o,close:x.c,high:Math.max(x.o,x.c),low:Math.min(x.o,x.c)}));
+  else if(NTT==='lb')L=lbreak(B,3).map(x=>({open:x.o,close:x.c,high:Math.max(x.o,x.c),low:Math.min(x.o,x.c)}));
+  else L=rangeBars(B,sz).map(x=>({open:x.o,close:x.c,high:x.h,low:x.l}));
+  box.querySelector('#szl').style.display=NTT==='lb'?'none':'';
+  sr.setData(L.slice(-600).map((x,i)=>({time:1700000000+i*86400,...x})));cc.timeScale().fitContent();
+  if(!L.length)box.querySelector('#ntc').insertAdjacentHTML('afterbegin','<div style="position:absolute;color:#ef5350;padding:8px;z-index:2">مفيش طوب كفاية، صغّر الحجم</div>')};
+ box.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{NTT=b.dataset.t;nonTime(NTT)});box.querySelector('#ntx').onclick=()=>m.remove();box.querySelector('#ntsz').onchange=go;go()}
 const sel=document.createElement('select');sel.id='ctype';sel.title='نوع الشارت';sel.className='tbtn';
 sel.style.cssText='background:var(--bg2,#1e222d);color:var(--txt,#d1d4dc);border:1px solid #2a2e39;border-radius:4px;padding:5px 4px;font:inherit';
-[['candle','🕯 شموع'],['ha','🕯 هايكن آشي'],['line','📈 خط'],['area','📈 مساحة']].forEach(x=>{const o=document.createElement('option');o.value=x[0];o.textContent=x[1];sel.appendChild(o)});
-sel.value=CT;sel.onchange=()=>{CT=sel.value;try{localStorage.setItem('egx_ctype',CT)}catch(e){}ctApply();if(typeof dirty!=='undefined')dirty=true};
+[['candle','🕯 شموع'],['hollow','🕯 شموع مفرغة'],['vcandle','🕯 شموع بالحجم'],['ha','🕯 هايكن آشي'],['bars','📊 أعمدة OHLC'],['hilo','▮ High-Low'],['line','📈 خط'],['linem','📈 خط بنقاط'],['step','📈 خط درجات'],['area','📈 مساحة'],['hlc','📈 مساحة HLC'],['base','📈 Baseline'],['col','▮ أعمدة (إغلاق)'],['_renko','🧱 Renko (نافذة)'],['_lb','🧱 Line Break (نافذة)'],['_range','🧱 Range (نافذة)']].forEach(x=>{const o=document.createElement('option');o.value=x[0];o.textContent=x[1];sel.appendChild(o)});
+if(![...sel.options].some(o=>o.value===CT))CT='candle';sel.value=CT;sel.onchange=()=>{if(sel.value[0]==='_'){const t=sel.value.slice(1);sel.value=CT;nonTime(t);return}CT=sel.value;try{localStorage.setItem('egx_ctype',CT)}catch(e){}ctApply();if(typeof dirty!=='undefined')dirty=true};
 top.insertBefore(sel,ref);
 setTimeout(()=>{try{if(S.bars&&S.bars.length)ctApply()}catch(e){}},1500);
 /* ---------- technical summary ---------- */
