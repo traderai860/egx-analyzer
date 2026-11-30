@@ -59,6 +59,9 @@ groq_client = (_groq or True) if (
 AI_KEY_NAME = "GEMINI_API_KEY" if AI_PROVIDER == "gemini" else "GROQ_API_KEY"
 
 
+LAST_AI_ERR = ''
+
+
 class _LLMResult:
     def __init__(self, text):
         self.text = text
@@ -762,6 +765,8 @@ async def ai_analysis(name: str, ind: dict, key_levels: dict, rec: dict, df: pd.
         return _groq_text(response)
     except Exception as e:
         logger.error(f"AI error: {e}")
+        global LAST_AI_ERR
+        LAST_AI_ERR = f"{type(e).__name__}: {e}"[:400]
         return "⚠️ _تعذّر الحصول على تحليل AI الآن_"
 
 
