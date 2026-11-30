@@ -341,12 +341,12 @@ def get_stock_tier(symbol: str) -> str:
 def score_liquidity(liquidity: float, tier: str) -> tuple:
     cfg = LIQUIDITY_TIERS.get(tier, LIQUIDITY_TIERS["mid"])
     if liquidity > cfg["strong_threshold"]:
-        return 2, f"💧 سيولة ممتازة لفئتها ({cfg['name']}) — {liquidity/1e6:.1f}M ج"
+        return 2, f"💧 سيولة جيدة لفئة {cfg['name']} — {liquidity/1e6:.1f}M ج"
     elif liquidity > cfg["ok_threshold"]:
-        return 1, f"💧 سيولة كافية لفئتها ({cfg['name']}) — {liquidity/1e3:.0f}K ج"
+        return 1, f"💧 سيولة مقبولة لفئة {cfg['name']} — {liquidity/1e3:.0f}K ج"
     elif liquidity < cfg["weak_threshold"]:
-        return -2, f"🚫 سيولة ضعيفة حتى لفئتها ({cfg['name']}) — {liquidity/1e3:.0f}K ج"
-    return 0, f"💧 سيولة متوسطة لفئتها ({cfg['name']}) — {liquidity/1e3:.0f}K ج"
+        return -2, f"🚫 سيولة ضعيفة حتى لفئة {cfg['name']} — {liquidity/1e3:.0f}K ج"
+    return 0, f"💧 سيولة عادية لفئة {cfg['name']} — {liquidity/1e3:.0f}K ج"
 
 
 # ───────────────────────── فولباك Investing.com ─────────────────────────
@@ -759,26 +759,35 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
     score   = 0
     reasons = []
     tier = get_stock_tier(symbol) if symbol else "mid"
-    liquidity = float(price * df["Volume"].iloc[-1]) if "Volume" in df.columns and len(df) else 0.0
+    # السيولة من آخر شمعة مقفولة (حجم شمعة الجلسة الناقصة بيظلم السهم)
+    _vi = -2 if (ind.get("live_partial") and len(df) > 1) else -1
+    liquidity = float(price * df["Volume"].iloc[_vi]) if "Volume" in df.columns and len(df) else 0.0
     liq_score, liq_reason = score_liquidity(liquidity, tier)
     score += liq_score
     reasons.append(liq_reason)
     if not np.isnan(rsi):
         if rsi < 35:
             score += 3; reasons.append(f"✅ RSI = {rsi:.0f} (تشبع بيعي — فرصة شراء)")
-        elif rsi < 50:
-            score += 1; reasons.append(f"📊 RSI = {rsi:.0f} (يميل للصعود)")
+        elif rsi < 45:
+            score -= 1; reasons.append(f"📉 RSI = {rsi:.0f} (ضعيف — أقل من 45)")
         elif rsi > 70:
             score -= 3; reasons.append(f"⚠️ RSI = {rsi:.0f} (تشبع شرائي — تحذير)")
         elif rsi > 55:
-            score -= 1; reasons.append(f"📊 RSI = {rsi:.0f} (يميل للهبوط)")
-    if not np.isnan(macd) and not np.isnan(macd_hist):
-        if macd > 0 and macd_hist > 0:
-            score += 2; reasons.append("✅ MACD إيجابي ومتسارع (زخم صاعد)")
-        elif macd > 0:
-            score += 1; reasons.append("↗️ MACD إيجابي")
-        elif macd < 0 and macd_hist < 0:
-            score -= 2; reasons.append("❌ MACD سلبي ومتسارع (زخم هابط)")
+            score += 1; reasons.append(f"📈 RSI = {rsi:.0f} (إيجابي — فوق 55)")
+        else:
+            reasons.append(f"📊 RSI = {rsi:.0f} (محايد — بين 45 و55)")
+    macd_sig = ind.get("macd_signal", float("nan"))
+    if not np.isnan(macd) and not np.isnan(macd_sig):
+        if macd > macd_sig:
+            if macd > 0:
+                score += 2; reasons.append("✅ MACD فوق خط الإشارة وفوق الصفر (زخم صاعد)")
+            else:
+                score += 1; reasons.append("↗️ MACD فوق خط الإشارة (تحسن) لكنه لسه تحت الصفر")
+        else:
+            if macd < 0:
+                score -= 2; reasons.append("❌ MACD تحت خط الإشارة وتحت الصفر (زخم هابط)")
+            else:
+                score -= 1; reasons.append("↘️ MACD تحت خط الإشارة (زخم بيضعف)")
     sma20  = ind.get("sma_20")
     sma50  = ind.get("sma_50")
     sma200 = ind.get("sma_200")
@@ -1391,10 +1400,11 @@ def format_recommendation_report(symbol: str, name: str, ind: dict, key_levels: 
     else:          rsi_desc = "يميل للهبوط"
     macd      = ind.get("macd", 0)
     macd_hist = ind.get("macd_hist", 0)
-    if macd > 0 and macd_hist > 0:     macd_desc = "إيجابي ومتسارع 🟢"
-    elif macd > 0:                     macd_desc = "إيجابي ↗️"
-    elif macd < 0 and macd_hist < 0:   macd_desc = "سلبي ومتسارع 🔴"
-    else:                              macd_desc = "سلبي ↘️"
+    macd_sig = ind.get("macd_signal", 0)
+    if macd > macd_sig and macd > 0:   macd_desc = "فوق خط الإشارة وفوق الصفر 🟢"
+    elif macd > macd_sig:              macd_desc = "فوق خط الإشارة (تحسن) ↗️"
+    elif macd < 0:                     macd_desc = "تحت خط الإشارة وتحت الصفر 🔴"
+    else:                              macd_desc = "تحت خط الإشارة ↘️"
     sma20  = ind.get("sma_20", 0)
     sma50  = ind.get("sma_50", 0)
     sma200 = ind.get("sma_200", 0)
