@@ -31,6 +31,29 @@ def _clean(o):
 _df_cache = {}
 
 
+_tier_lock = __import__("threading").Lock()
+_tier_running = [False]
+
+
+def _warm_tiers():
+    """يحسب تصنيف السيولة في الخلفية مرة واحدة، من غير ما يوقف التحليل."""
+    if bot._LIQUIDITY_TIER_CACHE.get("tiers") or _tier_running[0]:
+        return
+    with _tier_lock:
+        if _tier_running[0]:
+            return
+        _tier_running[0] = True
+
+    def _run():
+        try:
+            bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+        except Exception:
+            pass
+        finally:
+            _tier_running[0] = False
+    __import__("threading").Thread(target=_run, daemon=True).start()
+
+
 def _analyze(sym: str):
     sym = sym.upper().replace(".CA", "") + ".CA"
     hit = _cache.get(sym)
@@ -39,7 +62,7 @@ def _analyze(sym: str):
     df = bot.fetch_data(sym)
     if df is None:
         raise HTTPException(404, f"لا توجد بيانات لـ {sym}")
-    bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    _warm_tiers()
     ind = bot.calculate_indicators(df)
     kl = bot.find_key_levels(df)
     rec = bot.generate_recommendation(df, ind, kl, symbol=sym)
