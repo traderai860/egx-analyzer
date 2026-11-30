@@ -9,7 +9,7 @@ const DEF={
  rsi:{p:14,col:'#b39ddb',lw:1,vis:1},
  vwap:{n:20,col:'#00bcd4',lw:2,ls:0,vis:1},
  obv:{col:'#26a69a',lw:1,vis:1},
- vol:{up:'#26a69a',dn:'#ef5350',op:45,hi:'#ffeb3b'},
+ vol:{up:'#26a69a',dn:'#ef5350',op:45,hi:'#ffeb3b',lbl:1,ma:1,mn:20,mc:'#ff9800'},
  vp:{rows:24,va:70,w:16,cb:'#2962ff',ob:30,cp:'#ffd54f',lines:1,lp:'#ffd54f',lh:'#26a69a',ll:'#ef5350'},
  wyk:{cr:'#ab47bc',c2:'#ffd54f',lw:1,sr:1,s2:1},
  rs:{ci:'#ffd54f',cs:'#90caf9',lw:2,lw2:1,ls:2}};
@@ -89,7 +89,12 @@ function applyAll(){
  if(S.tgl.rsi){const cf=cfg('rsi');rsiS.applyOptions({color:cf.col,lineWidth:cf.lw,visible:cf.vis!==0});rsiS.setData(toL(rsiP(c,cf.p)));const l=$('rsilbl');if(l)l.textContent='RSI '+cf.p}
  /* OBV */
  if(S.tgl.obv&&PI.oa){const cf=cfg('obv');PI.oa.applyOptions({lineColor:cf.col,lineWidth:cf.lw,topColor:cf.col+'40',bottomColor:cf.col+'00',visible:cf.vis!==0})}
- if(S.tgl.vol&&extra.vol&&CFG.vol){const cf=cfg('vol'),v=S.bars.map(b=>b.value||0);
+ if(!S.tgl.vol&&extra.volma){try{chart.removeSeries(extra.volma)}catch(e){}delete extra.volma}
+ if(S.tgl.vol&&extra.vol){const cf=cfg('vol'),v=S.bars.map(b=>b.value||0);
+  extra.vol.applyOptions({lastValueVisible:cf.lbl!==0,priceFormat:{type:'volume'}});
+  if(cf.ma!==0){if(!extra.volma)extra.volma=chart.addLineSeries({priceScaleId:'vol',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+   extra.volma.applyOptions({color:cf.mc,priceFormat:{type:'volume'}});const N=Math.max(2,cf.mn|0),o=[];let sm=0;for(let i=0;i<v.length;i++){sm+=v[i];if(i>=N)sm-=v[i-N];if(i>=N-1)o.push({time:S.bars[i].time,value:sm/N})}extra.volma.setData(o)}
+  else if(extra.volma){try{chart.removeSeries(extra.volma)}catch(e){}delete extra.volma}
   extra.vol.setData(S.bars.map((b,i)=>{const up=b.close>=b.open;let col=hex2rgba(up?cf.up:cf.dn,cf.op/100);
    if(S.tgl.rvol&&i>=20){const a=v.slice(i-20,i).reduce((x,y)=>x+y,0)/20,r=a>0?v[i]/a:0;if(r>=1.5)col=cf.hi;else if(r>=1.2)col=up?'#9ccc65':'#ff8a65'}
    return{time:b.time,value:v[i],color:col}}))}
@@ -112,12 +117,12 @@ const SCH={
  rsi:[['p','الطول','n',2,100],['col','اللون','c'],['lw','السُمك','w'],['vis','إظهار','b']],
  vwap:[['n','الطول','n',2,200],['col','اللون','c'],['lw','السُمك','w'],['ls','النمط','s']],
  obv:[['col','اللون','c'],['lw','السُمك','w'],['vis','إظهار','b']],
- vol:[['up','لون الصاعد','c'],['dn','لون الهابط','c'],['op','الشفافية %','n',10,100,5],['hi','لون الحجم الشاذ (RVOL)','c']],
+ vol:[['up','لون الصاعد','c'],['dn','لون الهابط','c'],['op','الشفافية %','n',10,100,5],['hi','لون الحجم الشاذ (RVOL)','c'],['lbl','قيمة الحجم (أرقام)','b'],['ma','متوسط الحجم (خط)','b'],['mn','طول المتوسط','n',2,200,1],['mc','لون المتوسط','c']],
  vp:[['rows','عدد الصفوف','n',8,60],['va','منطقة القيمة %','n',50,95,5],['w','عرض الأعمدة %','n',5,40,1],['cb','لون الأعمدة','c'],['ob','شفافية الأعمدة %','n',10,100,5],['cp','لون POC','c'],['lines','خطوط POC/VAH/VAL','b'],['lp','لون خط POC','c'],['lh','لون VAH','c'],['ll','لون VAL','c']],
  wyk:[['cr','لون نطاق Wyckoff','c'],['c2','لون قمة/قاع 20','c'],['lw','السُمك','w'],['ls','النمط','s'],['sr','نطاق Wyckoff','b'],['s2','قمة/قاع 20','b']],
  rs:[['ci','لون المؤشر','c'],['cs','لون السهم','c'],['lw','سُمك المؤشر','w'],['lw2','سُمك السهم','w'],['ls','نمط المؤشر','s']]};
 function syncExt(){
- const v=cfg('vp'),w=cfg('wyk'),r=cfg('rs');
+ const v=cfg('vp'),w=cfg('wyk'),r=cfg('rs'),vo=cfg('vol');window.__VOLC={lbl:vo.lbl!==0,ma:vo.ma!==0,n:Math.max(2,vo.mn|0),mc:vo.mc};
  window.__VPC={rows:v.rows,va:v.va/100,w:v.w/100,cb:hex2rgba(v.cb,v.ob/100),cp:hex2rgba(v.cp,Math.min(1,v.ob/100+.2)),lines:v.lines,lp:v.lp,lh:v.lh,ll:v.ll};
  window.__WYC={cr:w.cr,c2:w.c2,lw:w.lw,ls:(CFG.wyk&&CFG.wyk.ls!=null)?CFG.wyk.ls:undefined,sr:w.sr,s2:w.s2};
  window.__RSC={ci:r.ci,cs:r.cs,lw:r.lw,lw2:r.lw2,ls:r.ls}}
@@ -129,7 +134,7 @@ function openSet(k){const old=$('iset');const same=old&&old.dataset.k===k;if(old
  const p=document.createElement('div');p.id='iset';p.dataset.k=k;const mob=innerWidth<700;
  p.style.cssText='position:fixed;z-index:70;background:#1e222d;border:1px solid #2a2e39;border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px #000b;direction:rtl;color:#d1d4dc;font-size:13px;display:flex;flex-direction:column;gap:9px;max-height:78vh;overflow:auto;'+(mob?'left:0;right:0;bottom:0;border-radius:14px 14px 0 0':'left:50%;top:56px;transform:translateX(-50%);width:340px');
  p.addEventListener('pointerdown',e=>e.stopPropagation());p.addEventListener('click',e=>e.stopPropagation());
- const redraw=()=>{syncExt();setLines();dirty=true};
+ const redraw=()=>{syncExt();setLines();try{updLegend(null)}catch(e){}dirty=true};
  const head=`<div style="display:flex;justify-content:space-between;align-items:center"><b>⚙️ ${NAMES[k]}</b><span><button id="irst" style="background:none;border:1px solid #2a2e39;color:#9aa0ad;border-radius:6px;padding:3px 8px;font:inherit;cursor:pointer;margin-left:6px">افتراضي</button><button id="ix" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></span></div>`;
  const row=(l,h)=>`<div style="display:flex;align-items:center;gap:8px"><span style="width:96px;color:#9aa0ad">${l}</span><div style="flex:1;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${h}</div></div>`;
  const colorH=(v,id)=>PAL.map(c=>`<i data-pc="${c}" data-id="${id}" style="width:18px;height:18px;border-radius:50%;background:${c};cursor:pointer;border:2px solid ${(v||'').toLowerCase()===c?'#fff':'#0000'}"></i>`).join('')+`<input type="color" data-cc="${id}" value="${(v&&v.length===7)?v:'#2962ff'}" style="width:28px;height:22px;padding:0;border:0;background:none">`;
