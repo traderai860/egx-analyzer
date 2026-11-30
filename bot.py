@@ -44,7 +44,6 @@ GEMINI_MODELS  = tuple(dict.fromkeys([
     "gemini-2.0-flash",
     "gemini-flash-latest",
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-lite",
 ]))
 GROQ_API_KEY   = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL     = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
@@ -81,19 +80,26 @@ def _gemini_completion(messages, max_tokens=800, temperature=0.4, **_):
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     last = None
+    errs = []
     for model in GEMINI_MODELS:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         for attempt in range(2):
             r = requests.post(url, json=body, timeout=60,
                               headers={"x-goog-api-key": GEMINI_API_KEY})
             if r.status_code == 404:
-                last = RuntimeError(f"model {model} unavailable")
+                errs.append(f"{model}: 404")
+                last = RuntimeError(" | ".join(errs))
                 break
             if r.status_code in (429, 503) and attempt == 0:
                 time.sleep(2)
                 continue
             if r.status_code in (429, 503):
-                last = RuntimeError(f"Gemini {model} {r.status_code}: {r.text[:300]}")
+                try:
+                    em = (r.json().get("error") or {}).get("message", "")[:160]
+                except Exception:
+                    em = r.text[:160]
+                errs.append(f"{model}: {r.status_code} {em}")
+                last = RuntimeError(" | ".join(errs))
                 break
             if r.status_code != 200:
                 raise RuntimeError(f"Gemini {r.status_code}: {r.text[:200]}")
