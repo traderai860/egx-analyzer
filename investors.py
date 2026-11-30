@@ -18,7 +18,10 @@ def _get(sb):
     c = _cache.get(sb)
     if c and time.time() - c[0] < TTL:
         return c[1]
-    r = requests.get(URL, params={"Lang": "ar", "SB": sb}, headers=HDR, timeout=20)
+    try:
+        r = requests.get(URL, params={"Lang": "ar", "SB": sb}, headers=HDR, timeout=20)
+    except Exception as e:
+        raise HTTPException(502, "EGX connect: " + type(e).__name__ + " " + str(e)[:150])
     if r.status_code != 200:
         raise HTTPException(502, f"EGX HTTP {r.status_code}")
     try:
