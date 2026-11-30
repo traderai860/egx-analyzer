@@ -30,7 +30,7 @@ const ei=nl.querySelector('input');ei.checked=!!S.tgl.ema;ei.onchange=()=>{S.tgl
 const NAMES={sma20:'SMA 20',sma50:'SMA 50',ema:'EMA',bb:'Bollinger Bands',macd:'MACD',rsi:'RSI',vwap:'VWAP',obv:'OBV'};
 const gcss=document.createElement('style');gcss.textContent='#ind label{position:relative}#ind .gear{margin-right:auto;background:none;border:0;color:#9aa0ad;cursor:pointer;font-size:15px;padding:0 4px}#ind .gear:hover{color:#fff}#indlegend{pointer-events:auto!important}#indlegend .il{cursor:pointer;pointer-events:auto}#indlegend .il:hover{outline:1px solid #2962ff}#macdlbl,#rsilbl{cursor:pointer;pointer-events:auto!important}.obvl{cursor:pointer}';
 document.head.appendChild(gcss);
-['sma20','sma50','ema','bb','macd','vwap','obv'].forEach(k=>{const i=menu.querySelector(`input[data-i="${k}"]`);if(!i)return;
+['sma20','sma50','ema','bb','macd','rsi','vwap','obv'].forEach(k=>{const i=menu.querySelector(`input[data-i="${k}"]`);if(!i)return;
  const b=document.createElement('button');b.className='gear';b.textContent='⚙️';b.title='إعدادات '+NAMES[k];
  b.onclick=e=>{e.preventDefault();e.stopPropagation();openSet(k)};i.parentNode.appendChild(b)});
 {const rl=document.createElement('label');rl.style.display='none';}
