@@ -43,6 +43,8 @@ GEMINI_MODELS  = tuple(dict.fromkeys([
     os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
     "gemini-2.0-flash",
     "gemini-flash-latest",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash-lite",
 ]))
 GROQ_API_KEY   = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL     = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
@@ -60,6 +62,7 @@ AI_KEY_NAME = "GEMINI_API_KEY" if AI_PROVIDER == "gemini" else "GROQ_API_KEY"
 
 
 LAST_AI_ERR = ''
+LAST_AI_MODEL = ''
 
 
 class _LLMResult:
@@ -87,12 +90,17 @@ def _gemini_completion(messages, max_tokens=800, temperature=0.4, **_):
                 last = RuntimeError(f"model {model} unavailable")
                 break
             if r.status_code in (429, 503) and attempt == 0:
-                time.sleep(3)
+                time.sleep(2)
                 continue
+            if r.status_code in (429, 503):
+                last = RuntimeError(f"Gemini {model} {r.status_code}: {r.text[:300]}")
+                break
             if r.status_code != 200:
                 raise RuntimeError(f"Gemini {r.status_code}: {r.text[:200]}")
             data = r.json()
             parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+            global LAST_AI_MODEL
+            LAST_AI_MODEL = model
             return _LLMResult("".join(p.get("text", "") for p in parts if not p.get("thought")))
     raise last or RuntimeError("Gemini failed")
 
