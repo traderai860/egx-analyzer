@@ -77,7 +77,7 @@ if(an){an.insertBefore(dcard,an.firstChild);an.insertBefore(gcard,an.firstChild)
 function cntBox(t,n){if(!n||!n.list.length)return `<div>${t}<b>-</b></div>`;return `<div>${t}<b><span class="dn">${n.s}</span> · ${n.n} · <span class="up">${n.b}</span></b></div>`}
 function renderCards(){
  const sym=S.sym,r=DATA.rows[sym];
- if(!r){const m=DATA.t?'غير متاح لهذا الرمز (المؤشرات مش داخل الفاحص)':'جاري تحميل البيانات...';gcard.innerHTML=`<h3 style="margin:0 0 6px">📊 الملخص الفني</h3><div style="color:var(--dim)">${m}</div>`;dcard.innerHTML=`<h3 style="margin:0 0 6px">📋 تفاصيل السهم</h3><div style="color:var(--dim)">${m}</div>`;return}
+ if(!r){const m=DATA.t?'غير متاح لهذا الرمز (المؤشرات مش داخل الفاحص)':(DATA.err?'تعذر تحميل بيانات الفاحص، جرّب تحديث التطبيق':'جاري تحميل البيانات...');gcard.innerHTML=`<h3 style="margin:0 0 6px">📊 الملخص الفني</h3><div style="color:var(--dim)">${m}</div>`;dcard.innerHTML=`<h3 style="margin:0 0 6px">📋 تفاصيل السهم</h3><div style="color:var(--dim)">${m}</div>`;return}
  const v=rateOf(r),sm=v.sum;
  if(sm.score==null)gcard.innerHTML=`<h3 style="margin:0 0 6px">📊 الملخص الفني</h3><div style="color:var(--dim)">بيانات المؤشرات غير كافية (سهم قليل التداول)</div>`;
  else gcard.innerHTML=`<h3 style="margin:0 0 4px">📊 الملخص الفني</h3><div class="gz">${gauge(sm.score,sm.lvl)}<div class="gl" style="color:${COL[sm.lvl]}">${LAB[sm.lvl]}</div>
@@ -160,8 +160,20 @@ try{if(LS('egx_scrwide',false))right.classList.add('wide')}catch(_){}
 
 /* ---------- تحميل ---------- */
 let busy=false;
+/* المصدر الأساسي: ماسح TradingView مباشرة من متصفح المستخدم (سيرفر Render بيتحظر منه بـ 429).
+   طلب POST بسيط (بدون preflight). لو فشل نجرب /api/screener على السيرفر. */
+const TVC=['name','type','close','change','volume','average_volume_30d_calc','Perf.W','Perf.1M','Perf.3M','Perf.6M','Perf.YTD','Perf.Y','price_52_week_high','price_52_week_low','RSI','Stoch.K','Stoch.D','ADX','ADX+DI','ADX-DI','MACD.macd','MACD.signal','SMA20','SMA50','SMA200','EMA20','EMA50','EMA200','Recommend.All','sector'];
+const TVK={close:'c',change:'ch',volume:'v',average_volume_30d_calc:'av','Perf.W':'pw','Perf.1M':'p1','Perf.3M':'p3','Perf.6M':'p6','Perf.YTD':'py','Perf.Y':'p12',price_52_week_high:'h',price_52_week_low:'l',RSI:'rsi','Stoch.K':'sk','Stoch.D':'sd',ADX:'adx','ADX+DI':'dip','ADX-DI':'dim','MACD.macd':'mac','MACD.signal':'sig',SMA20:'s20',SMA50:'s50',SMA200:'s200',EMA20:'e20',EMA50:'e50',EMA200:'e200','Recommend.All':'tv',sector:'sec'};
+async function direct(){
+ const r=await fetch('https://scanner.tradingview.com/egypt/scan',{method:'POST',body:JSON.stringify({columns:TVC,range:[0,1000]})});
+ if(!r.ok)throw new Error('tv '+r.status);const j=await r.json();const rows={};
+ (j.data||[]).forEach(d=>{const v={};TVC.forEach((c,i)=>v[c]=d.d[i]);const sym=d.s.split(':')[1];if(v.type!=='stock'||sym.includes('-'))return;
+  const o={};for(const k in TVK){let x=v[k];if(typeof x==='number')x=isFinite(x)?Math.round(x*10000)/10000:null;o[TVK[k]]=x}rows[sym]=o});
+ if(!Object.keys(rows).length)throw new Error('empty');return{t:Math.floor(Date.now()/1000),rows}}
+async function viaServer(){const r=await fetch('/api/screener');if(!r.ok)throw new Error('srv '+r.status);return r.json()}
 async function load(){if(busy)return;if(DATA.t&&Date.now()/1000-DATA.t<50)return;busy=true;
- try{const r=await fetch('/api/screener');if(r.ok){const j=await r.json();if(j&&j.rows){DATA.rows=j.rows;DATA.t=j.t}}}catch(e){}
+ let j=null;try{j=await direct()}catch(e){try{j=await viaServer()}catch(e2){}}
+ if(j&&j.rows){DATA.rows=j.rows;DATA.t=j.t;DATA.err=false}else DATA.err=true;
  busy=false;renderCards();if(pane.classList.contains('on'))renderTable()}
 renderCards();
 setTimeout(()=>load(),600);
