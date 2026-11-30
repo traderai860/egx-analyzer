@@ -96,11 +96,26 @@ async def analyze(symbol: str):
 
 
 @app.get("/api/ai-diag")
-async def ai_diag(key: str = ""):
+async def ai_diag(key: str = "", model: str = "", think: str = ""):
     if not _is_admin_key(key):
         return {"error": "forbidden"}
     out = {"provider": bot.AI_PROVIDER, "key_set": bool(bot.GEMINI_API_KEY or bot.GROQ_API_KEY),
            "models": list(bot.GEMINI_MODELS), "last_error": bot.LAST_AI_ERR}
+    if model:
+        import time as _t
+        t0 = _t.time()
+        bot.LAST_AI_MODEL = ""
+        old = bot.GEMINI_MODELS
+        bot.GEMINI_MODELS = (model,)
+        try:
+            r = await asyncio.to_thread(bot._groq_completion, messages=[{"role": "user", "content": "اكتب جملتين عن البنك التجاري الدولي"}], max_tokens=200, temperature=0.3)
+            out["test"] = (r.text or "")[:100]
+        except Exception as e:
+            out["test_error"] = str(e)[:300]
+        finally:
+            bot.GEMINI_MODELS = old
+        out["secs"] = round(_t.time() - t0, 1)
+        return out
     try:
         lm = await asyncio.to_thread(lambda: bot.requests.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", headers={"x-goog-api-key": bot.GEMINI_API_KEY}, timeout=30))
         out["list_status"] = lm.status_code
