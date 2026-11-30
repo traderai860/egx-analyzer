@@ -725,7 +725,8 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))ret
    finish(d);return}
   d.pts=[s,s];d.downX=x;d.downY=y;D.creating=d;dirty=true;return}
  const h=hitAll(x,y);if(h){D.list=D.list.filter(d=>!d.temp||d===h.d);D.sel=h.d.id;selUI();if(h.d.lock){dirty=true;return}
-  D.drag={d:h.d,h:h.h.h,start:{x,y},orig:JSON.parse(JSON.stringify(h.d.pts)),origStop:h.d.stop,l0:ts().coordinateToLogical(x),p0:toP(y)};dirty=true}}
+  let dup=null;if(e.ctrlKey||e.metaKey||e.altKey){dup=JSON.parse(JSON.stringify(h.d));dup.id=uid();D.list.push(dup);D.sel=dup.id;selUI();h.d=dup}
+  D.drag={dup,d:h.d,h:h.h.h,start:{x,y},orig:JSON.parse(JSON.stringify(h.d.pts)),origStop:h.d.stop,l0:ts().coordinateToLogical(x),p0:toP(y)};dirty=true}}
 function onMove(e){const{x,y}=rel(e);
  if(D.creating){let s=snap(x,y);if(!s)return;if(D.creating.type!=='brush'&&D.creating.type!=='measure')s=straightFrom(D.creating,x,y,s);if(D.creating.type==='brush'){const l=D.creating.pts;l.push(s)}else D.creating.pts[D.creating.pts.length-1]=s;dirty=true;if(e.cancelable&&e.touches)e.preventDefault();return}
  if(D.drag){const g=D.drag;const l=ts().coordinateToLogical(x),p=toP(y);if(l==null||p==null)return;
@@ -737,7 +738,7 @@ function onMove(e){const{x,y}=rel(e);
 function onUp(e){const{x,y}=rel(e);
  if(D.creating){const d=D.creating;if(d.type==='brush'){if(d.pts.length>2)finish(d);else D.creating=null;return}
   if(!isPath(d.type)&&d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){let s=snap(x,y);if(s){if(d.type!=='measure')s=straightFrom(d,x,y,s);d.pts[1]=s}if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
- if(D.drag){D.drag=null;saveDr()}}
+ if(D.drag){const g=D.drag;D.drag=null;if(g.dup&&JSON.stringify(g.dup.pts)===JSON.stringify(g.orig)){D.list=D.list.filter(x=>x!==g.dup);D.sel=null;selUI();dirty=true}else saveDr()}}
 let LD=null;
 wrap.addEventListener('pointerdown',e=>{if(e.button>0||D.creating||D.tool!=='cursor'||inUI(e)||(e.target&&e.target.tagName==='INPUT'))return;const{x,y}=rel(e);if(!inPane(x,y))return;
  for(let i=D.list.length-1;i>=0;i--){const d=D.list[i],b=LB[d.id];if(d.label&&!d.lock&&b&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h&&d.type!=='text'&&d.type!=='emoji'){LD={d,x0:x,y0:y,ox:d.tox||0,oy:d.toy||0,m:0};D.sel=d.id;selUI();e.stopImmediatePropagation();e.preventDefault();return}}},true);
@@ -756,7 +757,7 @@ window.addEventListener('pointermove',onMove);
 window.addEventListener('pointerup',onUp);
 function panBy(k){const r=chart.timeScale().getVisibleLogicalRange();if(r)chart.timeScale().setVisibleLogicalRange({from:r.from+k,to:r.to+k})}
 function zoomBy(f){const r=chart.timeScale().getVisibleLogicalRange();if(!r)return;const m=(r.from+r.to)/2,h=(r.to-r.from)/2*f;chart.timeScale().setVisibleLogicalRange({from:m-h,to:m+h})}
-const KEYS=[['Alt+T','خط اتجاه'],['Alt+H','خط أفقي'],['Alt+V','خط رأسي'],['Alt+F','فيبوناتشي'],['Alt+R','مستطيل'],['Alt+E','دائرة/إهليلج'],['Alt+C','قناة'],['Alt+A','سهم'],['Alt+M','قياس'],['Alt+N','نص'],['Alt+B','فرشاة'],['Alt+P','مسار'],['Alt+X','خط ممتد'],['Alt+Z','تكبير بالمنطقة'],['Q','مؤشر عادي'],['T H V F R …','نفس الحروف بدون Alt'],['Esc','إلغاء الأداة / إلغاء التحديد'],['Delete','مسح الرسمة المحددة'],['Ctrl+Z / Ctrl+Y','تراجع / إعادة'],['Ctrl+C / Ctrl+V','نسخ / لصق رسمة'],['Ctrl+S','تصدير الرسومات'],['Alt+Shift+H','إخفاء/إظهار الرسومات'],['Double-click','تعديل نص الرسمة'],['G','مغناطيس'],['L','تنبيهات الخطوط'],['+ / -','تكبير / تصغير'],['← →  /  Alt+←→','تحريك الشارت'],['Shift+←→ ↑↓','تحريك الرسمة المحددة'],['Home / End','أول / آخر الشارت'],['/  أو  ?','قائمة الاختصارات']];
+const KEYS=[['Alt+T','خط اتجاه'],['Alt+H','خط أفقي'],['Alt+V','خط رأسي'],['Alt+F','فيبوناتشي'],['Alt+R','مستطيل'],['Alt+E','دائرة/إهليلج'],['Alt+C','قناة'],['Alt+A','سهم'],['Alt+M','قياس'],['Alt+N','نص'],['Alt+B','فرشاة'],['Alt+P','مسار'],['Alt+X','خط ممتد'],['Alt+Z','تكبير بالمنطقة'],['Q','مؤشر عادي'],['T H V F R …','نفس الحروف بدون Alt'],['Esc','إلغاء الأداة / إلغاء التحديد'],['Delete','مسح الرسمة المحددة'],['Ctrl+Z / Ctrl+Y','تراجع / إعادة'],['Ctrl+C / Ctrl+V','نسخ / لصق رسمة'],['Ctrl + سحب','سحب نسخة من الرسمة (الأصل يفضل مكانه)'],['Ctrl+S','تصدير الرسومات'],['Alt+Shift+H','إخفاء/إظهار الرسومات'],['Double-click','تعديل نص الرسمة'],['G','مغناطيس'],['L','تنبيهات الخطوط'],['+ / -','تكبير / تصغير'],['← →  /  Alt+←→','تحريك الشارت'],['Shift+←→ ↑↓','تحريك الرسمة المحددة'],['Home / End','أول / آخر الشارت'],['/  أو  ?','قائمة الاختصارات']];
 function toggleKeys(){const o=$('keyshelp');if(o){o.remove();return}const d=document.createElement('div');d.id='keyshelp';
  d.style.cssText='position:fixed;inset:0;z-index:80;background:#000a;display:flex;align-items:center;justify-content:center';
  d.innerHTML='<div style="background:#1e222d;border:1px solid #2a2e39;border-radius:12px;padding:14px 18px;max-width:92vw;max-height:86vh;overflow:auto;direction:rtl;color:#d1d4dc;font-size:13px;min-width:300px"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>⌨️ اختصارات الكيبورد</b><button id="keysx" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></div>'+KEYS.map(k=>`<div style="display:flex;justify-content:space-between;gap:18px;padding:4px 0;border-bottom:1px solid #2a2e39"><span>${k[1]}</span><kbd style="direction:ltr;background:#131722;border:1px solid #363a45;border-radius:5px;padding:1px 7px;font-size:12px">${k[0]}</kbd></div>`).join('')+'</div>';
