@@ -11,6 +11,8 @@ except ImportError:
 import bot, tv_data, time_analysis
 
 app = FastAPI(title="EGX Analyzer")
+import screener
+app.include_router(screener.router)
 STATIC = Path(__file__).parent / "static"
 _cache: dict = {}
 TTL = 300
