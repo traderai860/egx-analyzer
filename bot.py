@@ -41,13 +41,11 @@ AI_PROVIDER    = os.environ.get("AI_PROVIDER", "gemini").lower()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODELS  = tuple(dict.fromkeys([m for m in [
     os.environ.get("GEMINI_MODEL", ""),
-    "gemini-3.5-flash",
     "gemini-3-flash-preview",
-    "gemini-flash-latest",
-    "gemini-3.1-flash-lite",
     "gemini-flash-lite-latest",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-latest",
+    "gemini-3.5-flash",
 ] if m]))
 GROQ_API_KEY   = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL     = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
