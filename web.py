@@ -13,6 +13,8 @@ import bot, tv_data, time_analysis
 app = FastAPI(title="EGX Analyzer")
 import screener
 app.include_router(screener.router)
+import investors
+app.include_router(investors.router)
 STATIC = Path(__file__).parent / "static"
 _cache: dict = {}
 TTL = 300
