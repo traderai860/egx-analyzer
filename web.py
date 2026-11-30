@@ -103,7 +103,7 @@ async def ai_diag(key: str = ""):
            "models": list(bot.GEMINI_MODELS), "last_error": bot.LAST_AI_ERR}
     try:
         r = await asyncio.to_thread(bot._groq_completion, messages=[{"role": "user", "content": "قول مرحبا"}], max_tokens=20, temperature=0.2)
-        out["test"] = (r.text or "")[:80]
+        out["test"] = (r.text or "")[:80]; out["model"] = bot.LAST_AI_MODEL
     except Exception as e:
         out["test_error"] = f"{type(e).__name__}: {e}"[:400]
     return out
