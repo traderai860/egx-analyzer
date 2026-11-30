@@ -32,6 +32,7 @@ const rateOf=r=>{if(!r)return null;if(r._v)return r._v;r._v=votes(r);return r._v
 
 /* ---------- CSS ---------- */
 const css=document.createElement('style');css.textContent=`
+#tabs button{padding:10px 4px;font-size:12px}
 #right.wide{width:min(720px,62vw)}
 .gz{display:flex;flex-direction:column;align-items:center;gap:4px}
 .gz svg{width:210px;height:118px}
@@ -74,7 +75,7 @@ const an=$('p-an');
 const gcard=document.createElement('div');gcard.className='card';gcard.id='tgcard';
 const dcard=document.createElement('div');dcard.className='card';dcard.id='sdcard';
 if(an){an.insertBefore(dcard,an.firstChild);an.insertBefore(gcard,an.firstChild)}
-function cntBox(t,n){if(!n||!n.list.length)return `<div>${t}<b>-</b></div>`;return `<div>${t}<b><span class="dn">${n.s}</span> · ${n.n} · <span class="up">${n.b}</span></b></div>`}
+function cntBox(t,n){if(!n||!n.list.length)return `<div>${t}<b>-</b></div>`;return `<div>${t}<b style="direction:ltr"><span class="dn">${n.s}</span> · <span style="color:var(--dim)">${n.n}</span> · <span class="up">${n.b}</span></b><i style="font-style:normal;font-size:9px;display:block;direction:ltr">sell · neutral · buy</i></div>`}
 function renderCards(){
  const sym=S.sym,r=DATA.rows[sym];
  if(!r){const m=DATA.t?'غير متاح لهذا الرمز (المؤشرات مش داخل الفاحص)':(DATA.err?'تعذر تحميل بيانات الفاحص، جرّب تحديث التطبيق':'جاري تحميل البيانات...');gcard.innerHTML=`<h3 style="margin:0 0 6px">📊 الملخص الفني</h3><div style="color:var(--dim)">${m}</div>`;dcard.innerHTML=`<h3 style="margin:0 0 6px">📋 تفاصيل السهم</h3><div style="color:var(--dim)">${m}</div>`;return}
@@ -178,6 +179,7 @@ async function load(){if(busy)return;if(DATA.t&&Date.now()/1000-DATA.t<50)return
 renderCards();
 setTimeout(()=>load(),600);
 setInterval(()=>{if(!document.hidden)load()},60000);
-if(typeof go==='function'){const og=go;go=async function(){const r=await og.apply(this,arguments);try{renderCards();if(pane.classList.contains('on'))renderTable()}catch(e){}return r}}
+if(typeof go==='function'){const og=go;const upd=()=>{try{renderCards();if(pane.classList.contains('on'))renderTable()}catch(e){}};
+ go=function(){const p=og.apply(this,arguments);upd();return Promise.resolve(p).then(r=>{upd();return r})}}
 window.__scr={DATA,votes,rateOf,renderTable,renderCards};
 })();
