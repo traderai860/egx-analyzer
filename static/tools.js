@@ -252,7 +252,7 @@ const GROUPS=[
  {id:'shapes',tip:'Brushes and Shapes',secs:[['BRUSHES',['brush']],['SHAPES',['rect','rotrect','circle','ellipse','triangle','arc','curve']]]},
  {id:'text',tip:'Annotation Tools',secs:[['ANNOTATION',['text','note','comment','signpost','pricelabel']],['ICONS',['arrow','arrowup','arrowdown','flag','pin','emoji']]]}];
 GROUPS.forEach(g=>{g.tools=[].concat(...g.secs.map(s=>s[1]))});
-const UTIL=['magnet','lock','eye','alerts','trash','savefile','loadfile','zoomreset'];
+const UTIL=['undo','redo','magnet','lock','eye','alerts','trash','savefile','loadfile','zoomreset'];
 const svg=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
 const GRP=LS('egx_grp',{});
 let FAV=LS('egx_favs',['trend','hline','fib','rect','text']);
@@ -312,7 +312,9 @@ left.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
   if(g.tools.length>1&&(e.clientX>r.right-15||fly.style.display==='block'&&fly.dataset.g===g.id)){fly.style.display==='block'&&fly.dataset.g===g.id?closeFly():openFly(g,b);return}
   closeFly();pick(cur(g));return}
  const u=b.dataset.u;if(!u)return;
- if(u==='magnet'){D.magnet=!D.magnet;SV('egx_magnet',D.magnet)}
+ if(u==='undo'){undoDr();return}
+ else if(u==='redo'){redoDr();return}
+ else if(u==='magnet'){D.magnet=!D.magnet;SV('egx_magnet',D.magnet)}
  else if(u==='zoomreset')resetZoom();
  else if(u==='lock')D.locked=!D.locked;
  else if(u==='eye')D.hidden=!D.hidden;
@@ -322,7 +324,11 @@ left.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  else if(u==='loadfile')$('drfile').click()
  else if(u==='favs'){FAVSHOW=!FAVSHOW;if(FAVSHOW&&!FAV.length)FAV=['trend','hline','fib','rect','text'];saveFav();buildFav()}
  toolUI();dirty=true});
-toolUI=function(){left.querySelectorAll('button').forEach(b=>{
+toolUI=function(){const uo=typeof UNDO!=='undefined'&&UNDO.length>0,re=typeof REDO!=='undefined'&&REDO.length>0;
+ [['undobtn',uo],['redobtn',re]].forEach(x=>{const e=document.getElementById(x[0]);if(e)e.disabled=!x[1]});
+ left.querySelectorAll('button').forEach(b=>{
+  if(b.dataset.u==='undo'){b.disabled=!uo;return}
+  if(b.dataset.u==='redo'){b.disabled=!re;return}
   if(b.dataset.g){const g=GROUPS.find(x=>x.id===b.dataset.g);b.classList.toggle('on',g.tools.includes(D.tool)&&!(g.id==='cur'&&D.tool!=='cursor'))}
   else{const u=b.dataset.u;b.classList.toggle('on',(u==='magnet'&&(D.magnet||ctrlDown))||(u==='lock'&&D.locked)||(u==='eye'&&D.hidden)||(u==='favs'&&FAVSHOW)||(u==='alerts'&&typeof ALERTS!=='undefined'&&ALERTS))}});
  $('chartwrap').style.cursor=D.tool==='cursor'?'':'crosshair';
@@ -348,3 +354,6 @@ window.addEventListener('resize',placeFav);
 buildFav();toolUI();
 window.__tools={TL,GROUPS,pick,XD,get fav(){return FAV}};
 })();
+
+;(function(){const s=saveDr,l=loadDr;saveDr=function(){const r=s.apply(this,arguments);toolUI();return r};loadDr=function(){const r=l.apply(this,arguments);toolUI();return r};
+ const u=document.getElementById('undobtn'),r=document.getElementById('redobtn');if(u)u.onclick=()=>undoDr();if(r)r.onclick=()=>redoDr();toolUI()})();
