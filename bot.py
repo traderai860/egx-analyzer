@@ -39,12 +39,16 @@ BOT_TOKEN         = os.environ.get("TELEGRAM_BOT_TOKEN", os.environ.get("BOT_TOK
 # مزوّد الـ AI: gemini (الافتراضي) أو groq. حلل الأسهم فقط، مفيش شات.
 AI_PROVIDER    = os.environ.get("AI_PROVIDER", "gemini").lower()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODELS  = tuple(dict.fromkeys([
-    os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
-    "gemini-2.0-flash",
+GEMINI_MODELS  = tuple(dict.fromkeys([m for m in [
+    os.environ.get("GEMINI_MODEL", ""),
+    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
     "gemini-flash-latest",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-]))
+] if m]))
 GROQ_API_KEY   = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL     = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 
@@ -81,16 +85,17 @@ def _gemini_completion(messages, max_tokens=800, temperature=0.4, **_):
         body["systemInstruction"] = {"parts": [{"text": system}]}
     last = None
     errs = []
-    for model in GEMINI_MODELS:
+    order = ([LAST_AI_MODEL] if LAST_AI_MODEL else []) + [m for m in GEMINI_MODELS if m != LAST_AI_MODEL]
+    for model in order:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         for attempt in range(2):
             r = requests.post(url, json=body, timeout=60,
                               headers={"x-goog-api-key": GEMINI_API_KEY})
             if r.status_code == 404:
-                errs.append(f"{model}: 404")
+                errs.append(f"{model}: 404 {r.text[:80]}")
                 last = RuntimeError(" | ".join(errs))
                 break
-            if r.status_code in (429, 503) and attempt == 0:
+            if r.status_code == 503 and attempt == 0:
                 time.sleep(2)
                 continue
             if r.status_code in (429, 503):
@@ -105,8 +110,7 @@ def _gemini_completion(messages, max_tokens=800, temperature=0.4, **_):
                 raise RuntimeError(f"Gemini {r.status_code}: {r.text[:200]}")
             data = r.json()
             parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
-            global LAST_AI_MODEL
-            LAST_AI_MODEL = model
+            globals()['LAST_AI_MODEL'] = model
             return _LLMResult("".join(p.get("text", "") for p in parts if not p.get("thought")))
     raise last or RuntimeError("Gemini failed")
 
