@@ -5,7 +5,7 @@ const EX=new Set(['egx_skey','egx_vid','egx_bk_mt']);
 const ok=k=>!!k&&k.indexOf('egx_')===0&&!EX.has(k);
 const LSset=Storage.prototype.setItem,LSrem=Storage.prototype.removeItem;
 const hasFS=!!(window.showSaveFilePicker&&window.showOpenFilePicker);
-let handle=null,timer=null,state=hasFS?'off':'nofs',lastSave=0,pill=null;
+let lastErr='',handle=null,timer=null,state=hasFS?'off':'nofs',lastSave=0,pill=null;
 const mt=()=>+localStorage.getItem('egx_bk_mt')||0;
 const touch=()=>LSset.call(localStorage,'egx_bk_mt',String(Date.now()));
 function snap(){const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(ok(k))o[k]=localStorage.getItem(k)}return o}
@@ -23,7 +23,7 @@ async function hset(h){try{const d=await idb();await new Promise(r=>{const t=d.t
 const payload=()=>JSON.stringify({app:'egx-analyzer',kind:'backup',version:1,mt:mt()||Date.now(),savedAt:new Date().toISOString(),data:snap()});
 async function perm(ask){if(!handle)return false;try{let p=await handle.queryPermission({mode:'readwrite'});if(p!=='granted'&&ask)p=await handle.requestPermission({mode:'readwrite'});return p==='granted'}catch(e){return false}}
 async function save(){if(!handle)return;if(!(await perm(false))){state='need';paint();return}
- try{const w=await handle.createWritable();await w.write(payload());await w.close();lastSave=Date.now();state='ok'}catch(e){state='err'}paint()}
+ try{const w=await handle.createWritable();await w.write(payload());await w.close();lastSave=Date.now();state='ok'}catch(e){state='err';lastErr=(e&&e.name||'')+' '+(e&&e.message||'');}paint()}
 function sched(){if(!handle||state==='need')return;clearTimeout(timer);timer=setTimeout(save,2500)}
 function applyData(o){const d=o&&o.data;if(!d)return false;Object.keys(d).forEach(k=>{if(ok(k))LSset.call(localStorage,k,d[k])});LSset.call(localStorage,'egx_bk_mt',String(o.mt||Date.now()));return true}
 async function readFile(){const f=await handle.getFile();const t=await f.text();if(!t.trim())return null;try{const o=JSON.parse(t);return o&&o.data?o:null}catch(e){return null}}
@@ -40,22 +40,25 @@ function dialog(){const old=document.getElementById('bkdlg');if(old){old.remove(
  if(state==='need'&&handle){perm(true).then(async g=>{if(g){await sync()}paint()});}
  const d=document.createElement('div');d.id='bkdlg';d.style.cssText='position:fixed;inset:0;z-index:85;background:#000a;display:flex;align-items:center;justify-content:center';
  const b='style="padding:8px 10px;border-radius:8px;border:1px solid #2a2e39;background:#131722;color:#fff;font:inherit;cursor:pointer;text-align:center"';
- const st={off:'مش مفعّل',need:'محتاج إذن (اضغط تفعيل)',ok:'شغال، آخر حفظ '+T(),err:'فشل الحفظ',nofs:'متصفحك مش بيدعم الحفظ التلقائي في ملف'}[state];
+ const st={off:'مش مفعّل',need:'محتاج إذن (اضغط تفعيل)',ok:'شغال، آخر حفظ '+T()+(handle&&handle.name?' ('+handle.name+')':''),err:'فشل الحفظ: '+lastErr,nofs:'متصفحك مش بيدعم الحفظ التلقائي في ملف'}[state];
  d.innerHTML=`<div style="background:#1e222d;border:1px solid #2a2e39;border-radius:12px;padding:14px 16px;max-width:92vw;width:360px;direction:rtl;color:#d1d4dc;font-size:13px;display:flex;flex-direction:column;gap:9px"><div style="display:flex;justify-content:space-between"><b>💾 نسخة احتياطية تلقائية</b><button id="bkx" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></div>
  <div style="color:#9aa0ad;line-height:1.6">بتحفظ الرسومات والقوالب والإعدادات وآخر تحليل AI لكل سهم في ملف على جهازك تلقائياً، وبترجعهم لو بيانات المتصفح اتمسحت. الحالة: <b>${st}</b></div>
- ${hasFS?`<button id="bkc" ${b}>${handle?'تغيير ملف النسخ':'إنشاء ملف نسخ احتياطي'}</button><button id="bko" ${b}>استرجاع من ملف موجود</button>${handle?`<button id="bks" ${b}>حفظ دلوقتي</button><button id="bkq" ${b}>إيقاف الربط بالملف</button>`:''}`:''}
- <button id="bke" ${b}>تصدير الكل (تنزيل ملف)</button><button id="bki" ${b}>استيراد من ملف</button>
- <div style="color:#787b86;font-size:11px;line-height:1.6">ملاحظة: بعد قفل المتصفح ممكن يطلب إذن تاني، اضغط على "اضغط لتفعيل النسخ" مرة. لو مسحت بيانات الموقع اختار "استرجاع من ملف موجود".</div></div>`;
+ ${hasFS?`<button id="bkc" style="padding:14px 10px;border-radius:10px;border:0;background:#2962ff;color:#fff;font:inherit;font-size:15px;font-weight:700;cursor:pointer">${handle?'تغيير ملف النسخ الاحتياطي':'اختار ملف النسخ الاحتياطي'}</button>${handle?`<button id="bks" ${b}>حفظ دلوقتي</button>`:''}<button id="bko" ${b}>استرجاع من ملف نسخة احتياطية</button>${handle?`<button id="bkq" ${b}>إيقاف الربط بالملف</button>`:''}`:`<div style="color:#ef5350;line-height:1.6">الحفظ التلقائي في ملف مش متاح هنا (المتصفح أو التطبيق ده مش بيدعم اختيار ملف). استخدم التصدير والاستيراد تحت، أو افتح الموقع من Chrome/Edge.</div>`}
+ <div style="border-top:1px solid #2a2e39;margin-top:2px"></div>
+ <button id="bke" ${b}>تصدير كل البيانات (تنزيل ملف)</button><button id="bki" ${b}>استيراد من ملف</button><button id="bksym" ${b}>تصدير السهم الحالي بس (رسوماته)</button>
+ <div style="color:#787b86;font-size:11px;line-height:1.6">ملف النسخ الاحتياطي بيحفظ كل الأسهم (الرسومات والقوالب والإعدادات وآخر تحليل AI). تصدير السهم الحالي بيطلع رسومات سهم واحد بس.<br>بعد قفل البرنامج ممكن يطلب إذن تاني: اضغط على الشريط الصغير تحت مرة. لو البيانات اتمسحت اختار "استرجاع من ملف نسخة احتياطية".</div></div>`;
  d.onclick=e=>{if(e.target===d||e.target.id==='bkx')d.remove()};document.body.appendChild(d);
  const $=i=>d.querySelector('#'+i);
- if($('bkc'))$('bkc').onclick=async()=>{try{const h=await window.showSaveFilePicker({suggestedName:'egx-backup.json',types:[{description:'JSON',accept:{'application/json':['.json']}}]});d.remove();await link(h,false)}catch(e){}};
- if($('bko'))$('bko').onclick=async()=>{try{const [h]=await window.showOpenFilePicker({types:[{description:'JSON',accept:{'application/json':['.json']}}]});d.remove();sessionStorage.removeItem('egx_bk_rst');handle=h;await hset(h);if(!(await perm(true))){state='need';paint();return}const o=await readFile();if(!o){alert('الملف فاضي أو مش نسخة صحيحة');return}if(confirm('هترجع الرسومات والإعدادات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);LSset.call(localStorage,'egx_bk_mt',String(o.mt||Date.now()));sessionStorage.setItem('egx_bk_rst',String(o.mt||0));location.reload()}}catch(e){}};
+ if($('bkc'))$('bkc').onclick=async()=>{try{const h=await window.showSaveFilePicker({suggestedName:'egx-backup.json',types:[{description:'JSON',accept:{'application/json':['.json']}}]});d.remove();await link(h,false);if(state==='ok')alert('تم. الملف '+(h.name||'')+' اتربط وبيتحفظ فيه كل حاجة تلقائياً.\nلاسترجاعها: افتح الشريط الصغير 💾 واختار "استرجاع من ملف نسخة احتياطية".');else if(state!=='need')alert('الملف اتاختار بس الحفظ فشل: '+lastErr)}catch(e){if(!e||e.name!=='AbortError')alert('مقدرتش أفتح اختيار الملف: '+(e&&e.name||'')+' '+(e&&e.message||'')+'\nاستخدم "تصدير كل البيانات" بدل كده.')}};
+ if($('bko'))$('bko').onclick=async()=>{try{const [h]=await window.showOpenFilePicker({types:[{description:'JSON',accept:{'application/json':['.json']}}]});d.remove();sessionStorage.removeItem('egx_bk_rst');handle=h;await hset(h);if(!(await perm(true))){state='need';paint();return}const o=await readFile();if(!o){alert('الملف فاضي أو مش نسخة صحيحة');return}if(confirm('هترجع الرسومات والإعدادات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);LSset.call(localStorage,'egx_bk_mt',String(o.mt||Date.now()));sessionStorage.setItem('egx_bk_rst',String(o.mt||0));location.reload()}}catch(e){if(!e||e.name!=='AbortError')alert('مقدرتش أفتح الملف: '+(e&&e.name||'')+' '+(e&&e.message||''))}};
  if($('bks'))$('bks').onclick=async()=>{await perm(true);await save();d.remove()};
  if($('bkq'))$('bkq').onclick=async()=>{handle=null;await hset(null);state='off';paint();d.remove()};
+ if($('bksym'))$('bksym').onclick=()=>{d.remove();if(window.exportDr)exportDr()};
  $('bke').onclick=()=>{dl('egx-backup-'+new Date().toISOString().slice(0,10)+'.json',payload())};
- $('bki').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const o=JSON.parse(await i.files[0].text());if(o&&o.data&&confirm('هترجع البيانات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);location.reload()}else if(!(o&&o.data))alert('الملف مش نسخة صحيحة')}catch(e){alert('الملف مش نسخة صحيحة')}};i.click()};
+ $('bki').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const o=JSON.parse(await i.files[0].text());if(o&&o.data&&confirm('هترجع البيانات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);location.reload()}else if(!(o&&o.data))alert(o&&o.drawings?'ده ملف رسومات سهم واحد ('+(o.sym||'')+') مش نسخة احتياطية كاملة. استورده من زرار "استعادة التحليل من ملف" في شريط الرسم.':'الملف مش نسخة صحيحة')}catch(e){alert('الملف مش نسخة صحيحة')}};i.click()};
 }
-window.EGXBackup={dialog,save};
+async function saveNow(){if(!handle){dialog();return}await perm(true);await save();alert(state==='ok'?'اتحفظت النسخة الاحتياطية '+T():'فشل الحفظ: '+lastErr)}
+window.EGXBackup={dialog,save,saveNow};
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&handle&&state==='ok'){clearTimeout(timer);save()}});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
