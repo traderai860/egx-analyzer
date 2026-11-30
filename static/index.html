@@ -266,7 +266,9 @@ function t2l(t){const T=S.T,n=T.length;if(!n)return 0;if(t<=T[0])return (t-T[0])
  let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=t)lo=m;else hi=m}return lo+(t-T[lo])/(T[lo+1]-T[lo])}
 function l2t(l){const T=S.T,n=T.length;if(!n)return 0;if(l<=0)return T[0]+l*S.step;if(l>=n-1)return T[n-1]+(l-(n-1))*S.step;const i=Math.floor(l);return T[i]+(l-i)*(T[i+1]-T[i])}
 const ts=()=>chart.timeScale();
-const X=t=>ts().logicalToCoordinate(t2l(t));
+/* logicalToCoordinate returns 0 for fractional logical indexes, so interpolate between whole bars (daily times are whole bars, weekly/intraday are not) */
+const xLf=l=>{const f=Math.floor(l),x0=ts().logicalToCoordinate(f);if(l===f)return x0;const x1=ts().logicalToCoordinate(f+1);return x0==null||x1==null?null:x0+(x1-x0)*(l-f)};
+const X=t=>xLf(t2l(t));
 const Y=p=>cs.priceToCoordinate(p);
 const toT=x=>{const l=ts().coordinateToLogical(x);return l==null?null:l2t(l)};
 const toP=y=>cs.coordinateToPrice(y);
@@ -882,4 +884,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=3"></script><script src="/static/tools.js?v=8"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=3"></script><script src="/static/tools.js?v=9"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
