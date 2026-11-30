@@ -2,9 +2,6 @@ name: investors-snapshot
 # يسحب فئات المستثمرين من موقع البورصة المصرية (الموقع بيرفض سيرفر Render ومتصفح المستخدم ممنوع بالـCORS)
 # كل 20 دقيقة أثناء الجلسة ويحفظها في data/investors.json (آخر لقطة + سجل يومي). آخر لقطة في اليوم = الإغلاق.
 on:
-  schedule:
-    - cron: '*/20 7-13 * * 0-4'
-    - cron: '10 14 * * 0-4'
   workflow_dispatch: {}
 
 permissions:
