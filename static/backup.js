@@ -1,0 +1,61 @@
+/* Auto backup of drawings, templates, settings and saved AI analyses to a file on the user's device
+   (File System Access API: Chrome/Edge/installed PWA on desktop). Fallback: export/import all as JSON. */
+(function(){
+const EX=new Set(['egx_skey','egx_vid','egx_bk_mt']);
+const ok=k=>!!k&&k.indexOf('egx_')===0&&!EX.has(k);
+const LSset=Storage.prototype.setItem,LSrem=Storage.prototype.removeItem;
+const hasFS=!!(window.showSaveFilePicker&&window.showOpenFilePicker);
+let handle=null,timer=null,state=hasFS?'off':'nofs',lastSave=0,pill=null;
+const mt=()=>+localStorage.getItem('egx_bk_mt')||0;
+const touch=()=>LSset.call(localStorage,'egx_bk_mt',String(Date.now()));
+function snap(){const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(ok(k))o[k]=localStorage.getItem(k)}return o}
+const hasUser=()=>{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^egx_(dr_|ai_|tpl$|icfg$|gann_a_)/.test(k))return true}return false};
+Storage.prototype.setItem=function(k,v){LSset.call(this,k,v);if(this===localStorage&&ok(k)){touch();sched()}};
+Storage.prototype.removeItem=function(k){LSrem.call(this,k);if(this===localStorage&&ok(k)){touch();sched()}};
+const T=()=>{const d=new Date();return d.toTimeString().slice(0,5)};
+function paint(){if(!pill){pill=document.createElement('div');pill.style.cssText='position:fixed;left:62px;bottom:6px;z-index:40;font-size:11px;background:#1e222d;border:1px solid #2a2e39;color:#9aa0ad;border-radius:12px;padding:2px 9px;cursor:pointer;direction:rtl';pill.onclick=dialog;document.body.appendChild(pill)}
+ const m={off:'💾 نسخ احتياطي: مش مفعّل',need:'💾 اضغط لتفعيل النسخ',ok:'💾 اتحفظ '+T(),err:'💾 فشل الحفظ',nofs:'💾 نسخ احتياطي'};
+ pill.textContent=m[state]||m.off;pill.style.color=state==='ok'?'#26a69a':state==='err'||state==='need'?'#ef5350':'#9aa0ad'}
+/* handle storage */
+const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('egxbk',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+async function hget(){try{const d=await idb();return await new Promise(r=>{const q=d.transaction('h').objectStore('h').get('handle');q.onsuccess=()=>r(q.result||null);q.onerror=()=>r(null)})}catch(e){return null}}
+async function hset(h){try{const d=await idb();await new Promise(r=>{const t=d.transaction('h','readwrite');if(h)t.objectStore('h').put(h,'handle');else t.objectStore('h').delete('handle');t.oncomplete=r;t.onerror=r})}catch(e){}}
+const payload=()=>JSON.stringify({app:'egx-analyzer',kind:'backup',version:1,mt:mt()||Date.now(),savedAt:new Date().toISOString(),data:snap()});
+async function perm(ask){if(!handle)return false;try{let p=await handle.queryPermission({mode:'readwrite'});if(p!=='granted'&&ask)p=await handle.requestPermission({mode:'readwrite'});return p==='granted'}catch(e){return false}}
+async function save(){if(!handle)return;if(!(await perm(false))){state='need';paint();return}
+ try{const w=await handle.createWritable();await w.write(payload());await w.close();lastSave=Date.now();state='ok'}catch(e){state='err'}paint()}
+function sched(){if(!handle||state==='need')return;clearTimeout(timer);timer=setTimeout(save,2500)}
+function applyData(o){const d=o&&o.data;if(!d)return false;Object.keys(d).forEach(k=>{if(ok(k))LSset.call(localStorage,k,d[k])});LSset.call(localStorage,'egx_bk_mt',String(o.mt||Date.now()));return true}
+async function readFile(){const f=await handle.getFile();const t=await f.text();if(!t.trim())return null;try{const o=JSON.parse(t);return o&&o.data?o:null}catch(e){return null}}
+async function sync(){/* called when permission is granted: restore if file is newer or storage is empty, else save */
+ const o=await readFile();
+ if(o&&Object.keys(o.data).length&&(!hasUser()||(o.mt||0)>mt())){const key=String(o.mt||0);if(sessionStorage.getItem('egx_bk_rst')!==key){sessionStorage.setItem('egx_bk_rst',key);applyData(o);location.reload();return}}
+ await save()}
+async function init(){paint();if(!hasFS)return;handle=await hget();if(!handle)return;
+ if(await perm(false)){await sync()}else{state='need';paint()}}
+async function link(h,restoreFirst){handle=h;await hset(h);if(!(await perm(true))){state='need';paint();return}
+ if(restoreFirst)await sync();else await save();paint()}
+function dl(name,txt){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function dialog(){const old=document.getElementById('bkdlg');if(old){old.remove();return}
+ if(state==='need'&&handle){perm(true).then(async g=>{if(g){await sync()}paint()});}
+ const d=document.createElement('div');d.id='bkdlg';d.style.cssText='position:fixed;inset:0;z-index:85;background:#000a;display:flex;align-items:center;justify-content:center';
+ const b='style="padding:8px 10px;border-radius:8px;border:1px solid #2a2e39;background:#131722;color:#fff;font:inherit;cursor:pointer;text-align:center"';
+ const st={off:'مش مفعّل',need:'محتاج إذن (اضغط تفعيل)',ok:'شغال، آخر حفظ '+T(),err:'فشل الحفظ',nofs:'متصفحك مش بيدعم الحفظ التلقائي في ملف'}[state];
+ d.innerHTML=`<div style="background:#1e222d;border:1px solid #2a2e39;border-radius:12px;padding:14px 16px;max-width:92vw;width:360px;direction:rtl;color:#d1d4dc;font-size:13px;display:flex;flex-direction:column;gap:9px"><div style="display:flex;justify-content:space-between"><b>💾 نسخة احتياطية تلقائية</b><button id="bkx" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></div>
+ <div style="color:#9aa0ad;line-height:1.6">بتحفظ الرسومات والقوالب والإعدادات وآخر تحليل AI لكل سهم في ملف على جهازك تلقائياً، وبترجعهم لو بيانات المتصفح اتمسحت. الحالة: <b>${st}</b></div>
+ ${hasFS?`<button id="bkc" ${b}>${handle?'تغيير ملف النسخ':'إنشاء ملف نسخ احتياطي'}</button><button id="bko" ${b}>استرجاع من ملف موجود</button>${handle?`<button id="bks" ${b}>حفظ دلوقتي</button><button id="bkq" ${b}>إيقاف الربط بالملف</button>`:''}`:''}
+ <button id="bke" ${b}>تصدير الكل (تنزيل ملف)</button><button id="bki" ${b}>استيراد من ملف</button>
+ <div style="color:#787b86;font-size:11px;line-height:1.6">ملاحظة: بعد قفل المتصفح ممكن يطلب إذن تاني، اضغط على "اضغط لتفعيل النسخ" مرة. لو مسحت بيانات الموقع اختار "استرجاع من ملف موجود".</div></div>`;
+ d.onclick=e=>{if(e.target===d||e.target.id==='bkx')d.remove()};document.body.appendChild(d);
+ const $=i=>d.querySelector('#'+i);
+ if($('bkc'))$('bkc').onclick=async()=>{try{const h=await window.showSaveFilePicker({suggestedName:'egx-backup.json',types:[{description:'JSON',accept:{'application/json':['.json']}}]});d.remove();await link(h,false)}catch(e){}};
+ if($('bko'))$('bko').onclick=async()=>{try{const [h]=await window.showOpenFilePicker({types:[{description:'JSON',accept:{'application/json':['.json']}}]});d.remove();sessionStorage.removeItem('egx_bk_rst');handle=h;await hset(h);if(!(await perm(true))){state='need';paint();return}const o=await readFile();if(!o){alert('الملف فاضي أو مش نسخة صحيحة');return}if(confirm('هترجع الرسومات والإعدادات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);LSset.call(localStorage,'egx_bk_mt',String(o.mt||Date.now()));sessionStorage.setItem('egx_bk_rst',String(o.mt||0));location.reload()}}catch(e){}};
+ if($('bks'))$('bks').onclick=async()=>{await perm(true);await save();d.remove()};
+ if($('bkq'))$('bkq').onclick=async()=>{handle=null;await hset(null);state='off';paint();d.remove()};
+ $('bke').onclick=()=>{dl('egx-backup-'+new Date().toISOString().slice(0,10)+'.json',payload())};
+ $('bki').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const o=JSON.parse(await i.files[0].text());if(o&&o.data&&confirm('هترجع البيانات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);location.reload()}else if(!(o&&o.data))alert('الملف مش نسخة صحيحة')}catch(e){alert('الملف مش نسخة صحيحة')}};i.click()};
+}
+window.EGXBackup={dialog,save};
+window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&handle&&state==='ok'){clearTimeout(timer);save()}});
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
