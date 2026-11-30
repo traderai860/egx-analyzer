@@ -320,8 +320,8 @@ left.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  else if(u==='eye')D.hidden=!D.hidden;
  else if(u==='alerts'){ALERTS=!ALERTS;SV('egx_linealerts',ALERTS);if(typeof toast==='function')toast(ALERTS?'🔔 تنبيهات خطوط الرسم: شغالة':'🔕 تنبيهات خطوط الرسم: مقفولة')}
  else if(u==='trash'){if(D.list.length&&confirm('حذف كل الرسومات على هذا السهم؟')){D.list=[];D.sel=null;saveDr();selUI()}}
- else if(u==='savefile')exportDr()
- else if(u==='loadfile')$('drfile').click()
+ else if(u==='savefile'){if(window.EGXBackup)EGXBackup.saveNow();else exportDr()}
+ else if(u==='loadfile'){if(window.EGXBackup)EGXBackup.dialog();else $('drfile').click()}
  else if(u==='favs'){FAVSHOW=!FAVSHOW;if(FAVSHOW&&!FAV.length)FAV=['trend','hline','fib','rect','text'];saveFav();buildFav()}
  toolUI();dirty=true});
 toolUI=function(){const uo=typeof UNDO!=='undefined'&&UNDO.length>0,re=typeof REDO!=='undefined'&&REDO.length>0;
