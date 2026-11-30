@@ -102,6 +102,12 @@ async def ai_diag(key: str = ""):
     out = {"provider": bot.AI_PROVIDER, "key_set": bool(bot.GEMINI_API_KEY or bot.GROQ_API_KEY),
            "models": list(bot.GEMINI_MODELS), "last_error": bot.LAST_AI_ERR}
     try:
+        lm = await asyncio.to_thread(lambda: bot.requests.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", headers={"x-goog-api-key": bot.GEMINI_API_KEY}, timeout=30))
+        out["list_status"] = lm.status_code
+        out["available"] = [m["name"].split("/")[-1] for m in (lm.json().get("models") or []) if "generateContent" in m.get("supportedGenerationMethods", [])]
+    except Exception as e:
+        out["list_error"] = f"{type(e).__name__}"[:80]
+    try:
         r = await asyncio.to_thread(bot._groq_completion, messages=[{"role": "user", "content": "قول مرحبا"}], max_tokens=20, temperature=0.2)
         out["test"] = (r.text or "")[:80]; out["model"] = bot.LAST_AI_MODEL
     except Exception as e:
