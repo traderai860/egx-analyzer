@@ -89,8 +89,13 @@ def _gemini_completion(messages, max_tokens=800, temperature=0.4, **_):
     for model in order:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         for attempt in range(2):
-            r = requests.post(url, json=body, timeout=60,
-                              headers={"x-goog-api-key": GEMINI_API_KEY})
+            try:
+                r = requests.post(url, json=body, timeout=25,
+                                  headers={"x-goog-api-key": GEMINI_API_KEY})
+            except requests.RequestException as ex:
+                errs.append(f"{model}: {type(ex).__name__}")
+                last = RuntimeError(" | ".join(errs))
+                break
             if r.status_code == 404:
                 errs.append(f"{model}: 404 {r.text[:80]}")
                 last = RuntimeError(" | ".join(errs))
