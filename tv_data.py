@@ -1,5 +1,6 @@
 """جلب بيانات من TradingView (واجهة غير رسمية) + fallback على yfinance."""
-import json, random, re, string, logging
+import json
+import time, random, re, string, logging
 from typing import Optional
 import pandas as pd
 import requests
@@ -43,7 +44,10 @@ def fetch_tv_history(symbol: str, bars: int = 250, interval: str = "1D") -> Opti
                  "=" + json.dumps({"symbol": tv_symbol(symbol), "adjustment": "splits"})]))
         ws.send(_msg("create_series", [cs, "s1", "s1", "sds_sym_1", interval, bars, ""]))
         raw = ""
+        _dl = time.time() + 25
         while True:
+            if time.time() > _dl:
+                raise TimeoutError("tv deadline")
             chunk = ws.recv()
             raw += chunk
             if chunk.startswith("~m~") and re.match(r"~m~\d+~m~~h~\d+", chunk):
@@ -126,7 +130,10 @@ def fetch_tv_bars(symbol: str, interval: str = "1D", bars: int = 1000) -> Option
                  "=" + json.dumps({"symbol": tv_symbol(symbol), "adjustment": "splits"})]))
         ws.send(_msg("create_series", [cs, "s1", "s1", "sds_sym_1", interval, bars, ""]))
         raw = ""
+        _dl = time.time() + 25
         while True:
+            if time.time() > _dl:
+                raise TimeoutError("tv deadline")
             chunk = ws.recv()
             raw += chunk
             if chunk.startswith("~m~") and re.match(r"~m~\d+~m~~h~\d+", chunk):
