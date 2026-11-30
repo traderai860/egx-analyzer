@@ -484,19 +484,25 @@ function dsOpen(d){const old=$('dset');if(old){old.remove();return}
   else if(k==='del'){D.list=D.list.filter(x=>x.id!==d.id);D.sel=null;sv();p.remove();selUI();return}
   sv();p.remove();selUI();dsOpen(d)});
 }
-const TKEYS=['color','lw','ls','op','fo','tfs','tb','ti','tc','tbg','tp','tv'];
+const TKEYS=['color','lw','ls','op','fo','tfs','tb','ti','tc','tbg','tp','tv','label','xl','xr'];
+let TPLA=LS('egx_tplact',null);
 function saveTpl(nm){const d=D.list.find(x=>x.id===D.sel);const name=(nm||'').trim().slice(0,24);if(!name)return false;
  const st={name,color:d?d.color:D.color,lw:d?(d.lw||2):(D.lw||2)};
  if(d)TKEYS.forEach(k=>{if(d[k]!=null&&k!=='color'&&k!=='lw')st[k]=d[k]});
  TPL=TPL.filter(t=>t.name!==name);TPL.push(st);SV('egx_tpl',TPL);dirty=true;return true}
-function applyTpl(t,d){if(d){TKEYS.forEach(k=>{if(t[k]!=null)d[k]=t[k];else if(k!=='color'&&k!=='lw')delete d[k]});d.lw=t.lw;saveDr();dirty=true;selUI()}else{D.color=t.color;D.lw=t.lw;SV('egx_color',D.color);SV('egx_lw',D.lw)}}
+function tplInto(d,t,reset){const lbl=d.type!=='text'&&d.type!=='emoji';
+ TKEYS.forEach(k=>{if(k==='label'&&!lbl)return;if((k==='xl'||k==='xr')&&d.type!=='trend')return;if(k==='fo'&&!FILLT.includes(d.type))return;
+  if(t[k]!=null)d[k]=t[k];else if(reset&&k!=='color'&&k!=='lw'&&k!=='label'&&k!=='xl'&&k!=='xr')delete d[k]});
+ d.lw=t.lw;d.color=t.color}
+function applyTpl(t,d){if(d){tplInto(d,t,true);saveDr();dirty=true;selUI();toast&&toast('✅ اتطبق القالب: '+t.name)}else{TPLA=t;SV('egx_tplact',t);D.color=t.color;D.lw=t.lw;SV('egx_color',D.color);SV('egx_lw',D.lw);toast&&toast('✅ القالب "'+t.name+'" شغال على الرسومات الجديدة')}}
 function tplMenu(d){let m=$('tplmenu');if(m){m.remove();return}
  m=document.createElement('div');m.id='tplmenu';
  m.style.cssText='position:absolute;left:56px;top:220px;z-index:31;background:#1e222d;border:1px solid #2a2e39;border-radius:8px;padding:6px;min-width:230px;max-width:90vw;max-height:70vh;overflow:auto;box-shadow:0 6px 20px #000b;display:flex;flex-direction:column;gap:3px';
  m.innerHTML=`<div style="display:flex;gap:4px"><input id="tpname" type="text" maxlength="24" value="قالب ${TPL.length+1}" style="flex:1;min-width:0;background:#131722;border:1px solid #2a2e39;color:#fff;border-radius:6px;padding:6px 8px;font:inherit"><button class="tp" id="tpsave">💾 حفظ</button></div>`
-  +`<div style="font-size:11px;color:#787b86;padding:4px 6px">${d?'تطبيق على الرسم المحدد':'تطبيق على الرسوم الجديدة'}</div>`
+  +`<div style="font-size:11px;color:#787b86;padding:4px 6px">${d?'تطبيق على الرسم المحدد':'تطبيق على الرسوم الجديدة'}${TPLA?' · نشط: '+TPLA.name:''}</div>`+(TPLA&&!d?'<button class="tp" id="tpoff">إيقاف القالب النشط</button>':'')
   +(TPL.length?TPL.map((t,i)=>`<div style="display:flex;gap:4px"><button class="tp" data-i="${i}" style="flex:1"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.color};margin-left:6px"></i> ${t.name} · ${t.lw}px</button><button class="tp" data-del="${i}" style="color:#ef5350">✕</button></div>`).join(''):'<div style="font-size:12px;color:#787b86;padding:4px 6px">مفيش قوالب محفوظة</div>');
  document.body.appendChild(m);
+ if($('tpoff'))$('tpoff').onclick=()=>{TPLA=null;SV('egx_tplact',null);m.remove()};
  const doSave=()=>{if(saveTpl($('tpname').value)){m.remove();tplMenu(d)}};$('tpsave').onclick=doSave;$('tpname').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')doSave()});
  m.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>{applyTpl(TPL[+b.dataset.i],d);m.remove()});
  m.querySelectorAll('button[data-del]').forEach(b=>b.onclick=()=>{TPL.splice(+b.dataset.del,1);SV('egx_tpl',TPL);dirty=true;m.remove();tplMenu(d)});
@@ -712,7 +718,7 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))ret
  e.preventDefault();e.stopPropagation();
  if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(isPath(c.type)){c.pts.push(s);const nd=(ELL[c.type]||[]).length;if(nd&&c.pts.length>nd){c.pts.pop();finish(c)}dirty=true;return}if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
  if(D.tool!=='cursor'){const s=snap(x,y);if(!s)return;D.list=D.list.filter(d=>!d.temp);
-  const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:D.lw||2};const cfg=cfgFor(D.tool);if(cfg){d.color=cfg.color||d.color;d.lw=cfg.lw||d.lw}
+  const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:D.lw||2};const cfg=cfgFor(D.tool);if(cfg){d.color=cfg.color||d.color;d.lw=cfg.lw||d.lw}if(TPLA)tplInto(d,TPLA,false)
   if(ONE.includes(d.type)){
    if(d.type==='emoji'){d.text=D.emoji;finish(d);return}
    if(d.type==='text'||(window.XD&&XD.textTypes&&XD.textTypes.includes(d.type))){askText(x,y,t=>{d.text=t;finish(d)});return}
