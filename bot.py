@@ -9,6 +9,7 @@ import re
 import time
 from io import StringIO
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 import requests
@@ -556,34 +557,87 @@ def find_key_levels(df: pd.DataFrame) -> dict:
     }
 
 
+def _rma(x: pd.Series, n: int) -> pd.Series:
+    """Wilder RMA زي TradingView: أول قيمة = متوسط بسيط لأول n، وبعدها (السابق*(n-1)+الحالي)/n."""
+    x = pd.Series(x, dtype=float)
+    out = pd.Series(np.nan, index=x.index)
+    v = x.dropna()
+    if len(v) < n:
+        return out
+    first = v.iloc[:n].mean()
+    vals = [first]
+    for val in v.iloc[n:].values:
+        vals.append((vals[-1] * (n - 1) + val) / n)
+    out.loc[v.index[n - 1:]] = vals
+    return out
+
+
+def _ema_tv(x: pd.Series, n: int) -> pd.Series:
+    """EMA زي TradingView: أول قيمة = متوسط بسيط لأول n، alpha = 2/(n+1)."""
+    x = pd.Series(x, dtype=float)
+    out = pd.Series(np.nan, index=x.index)
+    v = x.dropna()
+    if len(v) < n:
+        return out
+    k = 2.0 / (n + 1)
+    vals = [v.iloc[:n].mean()]
+    for val in v.iloc[n:].values:
+        vals.append(val * k + vals[-1] * (1 - k))
+    out.loc[v.index[n - 1:]] = vals
+    return out
+
+
+def _live_partial_bar(df: pd.DataFrame) -> bool:
+    """آخر شمعة يومية لسه جلسة النهارده شغالة (ناقصة)؟ بس للإطارات اليومية (التواريخ من غير ساعات)."""
+    try:
+        ts = pd.Timestamp(df.index[-1])
+        if ts != ts.normalize():
+            return False
+        now = datetime.now(ZoneInfo("Africa/Cairo"))
+        if ts.date() != now.date() or now.weekday() in (4, 5):
+            return False
+        return now.hour * 60 + now.minute < 14 * 60 + 45
+    except Exception:
+        return False
+
+
 def calculate_indicators(df: pd.DataFrame) -> dict:
+    full = df
+    partial = len(df) > 30 and _live_partial_bar(df)
+    if partial:
+        df = df.iloc[:-1]   # المؤشرات على الشموع المقفولة بس
     close  = df["Close"]
     high   = df["High"]
     low    = df["Low"]
     volume = df["Volume"]
     ind    = {}
-    ind["price"]      = close.iloc[-1]
-    ind["prev_price"] = close.iloc[-2] if len(close) > 1 else close.iloc[-1]
+    ind["price"]      = full["Close"].iloc[-1]          # السعر الحالي (حي لو الجلسة شغالة)
+    ind["prev_price"] = full["Close"].iloc[-2] if len(full) > 1 else full["Close"].iloc[-1]
     ind["change"]     = ind["price"] - ind["prev_price"]
     ind["change_pct"] = (ind["change"] / ind["prev_price"]) * 100
+    ind["live_partial"] = bool(partial)
+    ind["closed_price"] = close.iloc[-1]
+    ind["closed_date"]  = pd.Timestamp(df.index[-1]).strftime("%Y-%m-%d")
     delta = close.diff()
-    gain  = delta.clip(lower=0).rolling(14).mean()
-    loss  = (-delta.clip(upper=0)).rolling(14).mean()
-    rs    = gain / loss.replace(0, np.nan)
-    ind["rsi"] = (100 - (100 / (1 + rs))).iloc[-1]
-    ema12 = close.ewm(span=12, adjust=False).mean()
-    ema26 = close.ewm(span=26, adjust=False).mean()
+    avg_g = _rma(delta.clip(lower=0), 14)
+    avg_l = _rma(-delta.clip(upper=0), 14)
+    rs    = avg_g / avg_l.replace(0, np.nan)
+    rsi   = 100 - (100 / (1 + rs))
+    rsi   = rsi.where(avg_l != 0, 100.0)
+    ind["rsi"] = rsi.iloc[-1]
+    ema12 = _ema_tv(close, 12)
+    ema26 = _ema_tv(close, 26)
     macd  = ema12 - ema26
-    sig   = macd.ewm(span=9, adjust=False).mean()
+    sig   = _ema_tv(macd, 9)
     ind["macd"]        = macd.iloc[-1]
     ind["macd_signal"] = sig.iloc[-1]
     ind["macd_hist"]   = (macd - sig).iloc[-1]
     ind["sma_20"]  = close.rolling(20).mean().iloc[-1]
     ind["sma_50"]  = close.rolling(50).mean().iloc[-1]
     ind["sma_200"] = close.rolling(200).mean().iloc[-1]
-    ind["ema_9"]   = close.ewm(span=9, adjust=False).mean().iloc[-1]
+    ind["ema_9"]   = _ema_tv(close, 9).iloc[-1]
     sma20 = close.rolling(20).mean()
-    std20 = close.rolling(20).std()
+    std20 = close.rolling(20).std(ddof=0)
     ind["bb_upper"]  = (sma20 + 2 * std20).iloc[-1]
     ind["bb_middle"] = sma20.iloc[-1]
     ind["bb_lower"]  = (sma20 - 2 * std20).iloc[-1]
@@ -592,11 +646,21 @@ def calculate_indicators(df: pd.DataFrame) -> dict:
         (high - close.shift()).abs(),
         (low  - close.shift()).abs()
     ], axis=1).max(axis=1)
-    ind["atr"]        = tr.rolling(14).mean().iloc[-1]
+    tr.iloc[0] = (high - low).iloc[0]
+    ind["atr"]        = _rma(tr, 14).iloc[-1]
     ind["volume"]     = volume.iloc[-1]
     ind["avg_volume"] = volume.rolling(20).mean().iloc[-1]
+    if partial:
+        ind["live_volume"] = full["Volume"].iloc[-1]
+        # قيم بالشمعة الحية (زي ما TradingView بيعرض أثناء الجلسة) للمقارنة بس، مش للتقييم
+        lc = full["Close"]; ld = lc.diff()
+        lg = _rma(ld.clip(lower=0), 14); ll = _rma(-ld.clip(upper=0), 14)
+        ind["rsi_live"] = (100 - 100 / (1 + lg / ll.replace(0, np.nan))).iloc[-1]
+        lm = _ema_tv(lc, 12) - _ema_tv(lc, 26)
+        ind["macd_live"] = lm.iloc[-1]
+        ind["macd_signal_live"] = _ema_tv(lm, 9).iloc[-1]
     try:
-        ind["last_date"] = pd.Timestamp(df.index[-1]).strftime("%Y-%m-%d")
+        ind["last_date"] = pd.Timestamp(full.index[-1]).strftime("%Y-%m-%d")
     except Exception:
         ind["last_date"] = "—"
     return ind
