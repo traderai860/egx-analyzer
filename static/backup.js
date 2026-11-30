@@ -9,7 +9,7 @@ let lastErr='',handle=null,timer=null,state=hasFS?'off':'nofs',lastSave=0,pill=n
 const mt=()=>+localStorage.getItem('egx_bk_mt')||0;
 const touch=()=>LSset.call(localStorage,'egx_bk_mt',String(Date.now()));
 function snap(){const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(ok(k))o[k]=localStorage.getItem(k)}return o}
-const hasUser=()=>{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^egx_(dr_|ai_|tpl$|icfg$|gann_a_)/.test(k))return true}return false};
+const hasUser=()=>{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^egx_(dr_|ai_|tpl$|icfg$|pf$|gann_a_)/.test(k))return true}return false};
 Storage.prototype.setItem=function(k,v){LSset.call(this,k,v);if(this===localStorage&&ok(k)){touch();sched()}};
 Storage.prototype.removeItem=function(k){LSrem.call(this,k);if(this===localStorage&&ok(k)){touch();sched()}};
 const T=()=>{const d=new Date();return d.toTimeString().slice(0,5)};
