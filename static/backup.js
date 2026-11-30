@@ -55,9 +55,9 @@ function dialog(){const old=document.getElementById('bkdlg');if(old){old.remove(
  if($('bkq'))$('bkq').onclick=async()=>{handle=null;await hset(null);state='off';paint();d.remove()};
  if($('bksym'))$('bksym').onclick=()=>{d.remove();if(window.exportDr)exportDr()};
  $('bke').onclick=()=>{dl('egx-backup-'+new Date().toISOString().slice(0,10)+'.json',payload())};
- $('bki').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const o=JSON.parse(await i.files[0].text());if(o&&o.data&&confirm('هترجع البيانات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);location.reload()}else if(!(o&&o.data))alert(o&&o.drawings?'ده ملف رسومات سهم واحد ('+(o.sym||'')+') مش نسخة احتياطية كاملة. استورده من زرار "استعادة التحليل من ملف" في شريط الرسم.':'الملف مش نسخة صحيحة')}catch(e){alert('الملف مش نسخة صحيحة')}};i.click()};
+ $('bki').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{try{const o=JSON.parse(await i.files[0].text());if(o&&o.data&&confirm('هترجع البيانات من الملف وتستبدل اللي على الجهاز. تكمل؟')){applyData(o);location.reload()}else if(o&&o.drawings&&o.sym){if(confirm('ده ملف رسومات سهم واحد بس ('+o.sym+', '+o.drawings.length+' رسم). هيستبدل رسومات '+o.sym+' على الجهاز. تكمل؟')){LSset.call(localStorage,'egx_dr_'+o.sym,JSON.stringify(o.drawings));touch();location.reload()}}else if(!(o&&o.data))alert('الملف مش نسخة صحيحة')}catch(e){alert('الملف مش نسخة صحيحة')}};i.click()};
 }
-async function saveNow(){if(!handle){dialog();return}await perm(true);await save();alert(state==='ok'?'اتحفظت النسخة الاحتياطية '+T():'فشل الحفظ: '+lastErr)}
+async function saveNow(){if(!handle){dialog();return}await perm(true);await save();const m=state==='ok'?'💾 اتحفظت النسخة الكاملة (كل الأسهم) '+T():'فشل الحفظ: '+lastErr;typeof toast==='function'&&state==='ok'?toast(m):alert(m)}
 window.EGXBackup={dialog,save,saveNow};
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&handle&&state==='ok'){clearTimeout(timer);save()}});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
