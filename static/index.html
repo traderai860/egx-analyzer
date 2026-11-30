@@ -844,13 +844,18 @@ $('symbox').addEventListener('change',()=>{const v=$('symbox').value.trim().toUp
 $('symbox').addEventListener('focus',e=>e.target.select());
 
 let analysisToken=0,analyzeInFlight=null;
+/* last AI analysis per symbol, saved with a timestamp so it is there instantly on reopening */
+const aiSaved=s=>LS('egx_ai_'+s,null);
+function aiStamp(t){const d=new Date(t);return d.toLocaleDateString('ar-EG',{day:'numeric',month:'short'})+' '+d.toTimeString().slice(0,5)}
+function showAI(s,note){const a=aiSaved(s),el=$('ai');if(!a||!a.text){el.textContent=note||'...';return}el.textContent='';const x=document.createElement('div');x.textContent=a.text;const m=document.createElement('div');m.style.cssText='margin-top:8px;font-size:11px;color:#787b86';m.textContent='🕒 اتولّد: '+aiStamp(a.ts)+(note?' · '+note:'');el.append(x,m)}
+function fetchAI(s,tok){fetch('/api/ai/'+s).then(r=>r.json()).then(j=>{if(tok!==analysisToken)return;const t=(j&&j.text)||'';if(t&&t.indexOf('⚠️')!==0){SV('egx_ai_'+s,{text:t,ts:Date.now()});showAI(s)}else showAI(s,aiSaved(s)?'(التحديث فشل، ده آخر تحليل محفوظ)':t||'تعذر تحميل تحليل الـ AI')}).catch(()=>{if(tok===analysisToken)showAI(s,aiSaved(s)?'(مفيش اتصال، ده آخر تحليل محفوظ)':'تعذر تحميل تحليل الـ AI')})}
 async function go(s){s=(s||'').trim().toUpperCase().replace('.CA','');if(!s)return;
  if(s===S.sym&&analyzeInFlight===s)return;
  S.sym=s;SV('egx_sym',s);$('symbox').value=s;S.rec=null;S.time=null;setPriceLines();loadDr();renderWL();
  const el=document.querySelector('.wl.cur');if(el)el.scrollIntoView({block:'nearest'});
  loadBars(false);
  const tok=++analysisToken;analyzeInFlight=s;
- $('title').textContent='جاري التحليل... (أول مرة ممكن ياخد دقيقة)';$('grid').innerHTML='';$('reasons').innerHTML='';$('timebox').textContent='...';$('ai').textContent='...';
+ $('title').textContent='جاري التحليل... (أول مرة ممكن ياخد دقيقة)';$('grid').innerHTML='';$('reasons').innerHTML='';$('timebox').textContent='...';showAI(s);
  const warm=setTimeout(()=>{if(analyzeInFlight===s)$('status').textContent='السيرفر بيصحى من النوم — أول تحليل بعد خمول ممكن ياخد ~40 ثانية...'},3000);
  try{const r=await fetch('/api/analyze/'+s);if(tok!==analysisToken)return;
   if(!r.ok){$('title').textContent='لا توجد بيانات تحليل لـ '+s;}
@@ -860,7 +865,7 @@ async function go(s){s=(s||'').trim().toUpperCase().replace('.CA','');if(!s)retu
    $('reasons').innerHTML=(c.reasons||[]).map(x=>`<li>${x}</li>`).join('')}}catch(e){$('title').textContent='تعذر التحليل'}
  clearTimeout(warm);if(analyzeInFlight===s)analyzeInFlight=null;
  fetch('/api/time/'+s).then(r=>r.json()).then(j=>{if(tok!==analysisToken)return;S.time=j;renderTime(j);dirty=true}).catch(()=>$('timebox').textContent='تعذر تحميل التحليل الزمني');
- fetch('/api/ai/'+s).then(r=>r.json()).then(j=>{if(tok===analysisToken)$('ai').textContent=j.text}).catch(()=>$('ai').textContent='تعذر تحميل تحليل الـ AI')}
+ fetchAI(s,tok)}
 
 const sgn=x=>`<span class="${x==='إيجابي'?'long':'short'}">${x==='إيجابي'?'🟢':'🔴'} ${x}</span>`;
 function renderTime(t){if(t.error){$('timebox').textContent=t.error;return}
@@ -884,4 +889,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=3"></script><script src="/static/tools.js?v=9"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script src="/static/backup.js?v=1"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=3"></script><script src="/static/tools.js?v=9"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
