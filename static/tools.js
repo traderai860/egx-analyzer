@@ -4,7 +4,7 @@ const XD=window.XD={types:{}};
 const PHI=1.618033988749895;
 const LCOL={0:'#787b86',.236:'#f23645',.25:'#f23645',.382:'#ff9800',.5:'#4caf50',.618:'#089981',.75:'#089981',.786:'#00bcd4',1:'#787b86',1.272:'#2962ff',1.382:'#2962ff',1.618:'#2962ff',2:'#9c27b0',2.618:'#f23645',3:'#9c27b0',3.618:'#9c27b0',4.236:'#e91e63'};
 const lc=l=>LCOL[l]||'#787b86';
-const xL=l=>ts().logicalToCoordinate(l);
+const xL=l=>{const f=Math.floor(l),x0=ts().logicalToCoordinate(f);if(l===f)return x0;const x1=ts().logicalToCoordinate(f+1);return x0==null||x1==null?null:x0+(x1-x0)*(l-f)};
 
 /* ---- pen: one drawing routine serves both painting and hit-testing ---- */
 function pen(c,rec,base){const segs=[],rings=[],fills=[];
