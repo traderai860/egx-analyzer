@@ -35,14 +35,14 @@ new ResizeObserver(fitO).observe(document.getElementById('mid'));
    the candles (typical price buckets), with POC + 70% value area. Canvas overlay, no library. ---- */
 const vpc=document.createElement('canvas');vpc.id='vpov';vpc.style.cssText='position:absolute;inset:0;pointer-events:none;z-index:2';
 document.getElementById('chartwrap').appendChild(vpc);
-function vpCalc(bars,from,to,ROWS){
+function vpCalc(bars,from,to,ROWS,VA){
  let lo=Infinity,hi=-Infinity,tv=0;
  for(let i=from;i<=to;i++){const b=bars[i];lo=Math.min(lo,b.low);hi=Math.max(hi,b.high);tv+=b.value||0}
  if(!(tv>0)||!(hi>lo))return null;
  const bw=(hi-lo)/ROWS,rows=new Array(ROWS).fill(0);
  for(let i=from;i<=to;i++){const b=bars[i],v=b.value||0;if(!v)continue;const tp=(b.high+b.low+b.close)/3;let k=Math.floor((tp-lo)/bw);if(k>=ROWS)k=ROWS-1;if(k<0)k=0;rows[k]+=v}
  let poc=0;for(let i=1;i<ROWS;i++)if(rows[i]>rows[poc])poc=i;
- const target=tv*0.7;let acc=rows[poc],up=poc,dn=poc;
+ const target=tv*(VA||0.7);let acc=rows[poc],up=poc,dn=poc;
  while(acc<target&&(up<ROWS-1||dn>0)){const u=up<ROWS-1?rows[up+1]:-1,d=dn>0?rows[dn-1]:-1;if(u>=d){up++;acc+=Math.max(u,0)}else{dn--;acc+=Math.max(d,0)}}
  return{rows,poc,lo,hi,bw,vah:lo+(up+1)*bw,val:lo+dn*bw,pocP:lo+(poc+0.5)*bw,maxV:rows[poc]}}
 function drawVP(){
@@ -53,15 +53,15 @@ function drawVP(){
  const r=chart.timeScale().getVisibleLogicalRange();if(!r)return;
  const n=S.bars.length,from=Math.max(0,Math.floor(r.from)),to=Math.min(n-1,Math.ceil(r.to));
  if(to-from<5)return;
- const v=vpCalc(S.bars,from,to,24);if(!v)return;
+ const VC=window.__VPC||{};const v=vpCalc(S.bars,from,to,VC.rows||24,VC.va||0.7);if(!v)return;
  const yOf=p=>{const y=cs.priceToCoordinate(p);return y==null?null:y};
- const maxW=w*0.16;
+ const maxW=w*(VC.w||0.16);
  for(let i=0;i<v.rows.length;i++){if(!v.rows[i])continue;const y1=yOf(v.lo+i*v.bw),y2=yOf(v.lo+(i+1)*v.bw);if(y1==null||y2==null)continue;
-  ctx.fillStyle=i===v.poc?'rgba(255,213,79,.5)':'rgba(41,98,255,.3)';
+  ctx.fillStyle=i===v.poc?(VC.cp||'rgba(255,213,79,.5)'):(VC.cb||'rgba(41,98,255,.3)');
   ctx.fillRect(w-v.rows[i]/v.maxV*maxW,Math.min(y1,y2),v.rows[i]/v.maxV*maxW,Math.max(1,Math.abs(y1-y2)-1))}
  const line=(p,col,lbl,dash)=>{const y=yOf(p);if(y==null)return;ctx.strokeStyle=col;ctx.lineWidth=1;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();ctx.setLineDash([]);
   ctx.fillStyle=col;ctx.font='11px sans-serif';ctx.textAlign='left';ctx.fillText(lbl+' '+f2(p),6,y-3)};
- line(v.pocP,'#ffd54f','POC',[]);line(v.vah,'#26a69a','VAH',[4,3]);line(v.val,'#ef5350','VAL',[4,3])}
+ if(VC.lines!==0){line(v.pocP,VC.lp||'#ffd54f','POC',[]);line(v.vah,VC.lh||'#26a69a','VAH',[4,3]);line(v.val,VC.ll||'#ef5350','VAL',[4,3])}}
 chart.timeScale().subscribeVisibleLogicalRangeChange(()=>drawVP());
 new ResizeObserver(()=>drawVP()).observe(document.getElementById('chartwrap'));
 const mc=LightweightCharts.createChart(document.getElementById('macd'),{layout:{background:{color:'#131722'},textColor:'#b2b5be',fontSize:11},
@@ -123,13 +123,14 @@ setLines=function(){baseSet();
   chart.priceScale('rs').applyOptions({visible:false});
   bbS.rs.setData(rows.map(r=>({time:r.t,value:(r.i/i0-1)*100})));
   if(!bbS.rsS)bbS.rsS=chart.addLineSeries({color:'#90caf9',lineWidth:1,priceScaleId:'rs',priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:'السهم %'});
-  bbS.rsS.setData(rows.map(r=>({time:r.t,value:(r.c/c0-1)*100})))})}
+  bbS.rsS.setData(rows.map(r=>({time:r.t,value:(r.c/c0-1)*100})));
+  try{const C=window.__RSC||{};bbS.rs.applyOptions({color:C.ci||'#ffd54f',lineWidth:C.lw||2,lineStyle:C.ls!=null?C.ls:2});bbS.rsS.applyOptions({color:C.cs||'#90caf9',lineWidth:C.lw2||1})}catch(e){}})}
  else{if(bbS.rs){chart.removeSeries(bbS.rs);delete bbS.rs}if(bbS.rsS){chart.removeSeries(bbS.rsS);delete bbS.rsS}}
  /* Wyckoff range + 20d levels */
  pl.forEach(l=>cs.removePriceLine(l));pl=[];
  if(S.tgl.wyk&&n>46){const ref=S.bars.slice(-45,-5),rh=Math.max(...ref.map(b=>b.high)),rl=Math.min(...ref.map(b=>b.low));
   const lb=S.bars.slice(-21,-1),h20=Math.max(...lb.map(b=>b.high)),l20=Math.min(...lb.map(b=>b.low));
-  [[rh,'#ab47bc','Wyckoff علوي',0],[rl,'#ab47bc','Wyckoff سفلي',0],[h20,'#ffd54f','قمة 20',2],[l20,'#ffd54f','قاع 20',2]].forEach(([p,col,t,st])=>pl.push(cs.createPriceLine({price:p,color:col,lineWidth:1,lineStyle:st,axisLabelVisible:true,title:t})))}
+  const WC=window.__WYC||{};[[rh,WC.cr||'#ab47bc','Wyckoff علوي',0],[rl,WC.cr||'#ab47bc','Wyckoff سفلي',0],[h20,WC.c2||'#ffd54f','قمة 20',2],[l20,WC.c2||'#ffd54f','قاع 20',2]].filter((_,i)=>i<2?WC.sr!==0:WC.s2!==0).forEach(([p,col,t,st])=>pl.push(cs.createPriceLine({price:p,color:col,lineWidth:WC.lw||1,lineStyle:WC.ls!=null?WC.ls:st,axisLabelVisible:true,title:t})))}
  drawVP();dirty=true};
 /* ---- Pump tab ---- */
 const tabs=document.getElementById('tabs'),tb=document.createElement('button');tb.dataset.p='pm';tb.textContent='🔥 Pump';tabs.appendChild(tb);
