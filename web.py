@@ -28,6 +28,9 @@ def _clean(o):
     return o
 
 
+_df_cache = {}
+
+
 def _analyze(sym: str):
     sym = sym.upper().replace(".CA", "") + ".CA"
     hit = _cache.get(sym)
@@ -46,6 +49,7 @@ def _analyze(sym: str):
     out = _clean({"symbol": sym.replace(".CA", ""), "name": bot.EGYPTIAN_STOCKS.get(sym, sym),
                   "indicators": ind, "levels": kl, "recommendation": rec, "candles": candles})
     _cache[sym] = (time.time(), out)
+    _df_cache[sym] = df
     return out
 
 
@@ -136,7 +140,9 @@ async def ai(symbol: str):
         return {"text": "⚠️ التحليل بالـ AI مش مفعّل: ضيف "+bot.AI_KEY_NAME+" في ملف .env"}
     a = await asyncio.to_thread(_analyze, symbol)
     sym = a["symbol"] + ".CA"
-    df = await asyncio.to_thread(bot.fetch_data, sym)
+    df = _df_cache.get(sym)
+    if df is None:
+        df = await asyncio.wait_for(asyncio.to_thread(bot.fetch_data, sym), 40)
     ind = bot.calculate_indicators(df)
     kl = bot.find_key_levels(df)
     rec = bot.generate_recommendation(df, ind, kl, symbol=sym)
