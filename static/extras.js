@@ -63,14 +63,14 @@ function nonTime(t){NTT=t||NTT;let m=document.getElementById('ntwin');if(m)m.rem
 
 /* ---------- volume footprint (approximation from 15-minute bars) ---------- */
 const fmtV=v=>v>=1e6?(v/1e6).toFixed(1)+'M':v>=1e3?(v/1e3).toFixed(0)+'K':String(Math.round(v));
-function footCalc(B,ND,ROWS){
+function footCalc(B,ND,ROWS,auc){
  const dayOf=t=>new Date(t*1000).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
  const days={};B.forEach(b=>{(days[dayOf(b.time)]=days[dayOf(b.time)]||[]).push(b)});
  const keys=Object.keys(days).sort();
   const ks=keys.slice(-ND),D=ks.map(k=>days[k]);
   const hi=Math.max(...D.flat().map(b=>b.high)),lo=Math.min(...D.flat().map(b=>b.low)),step=(hi-lo)/ROWS||1;
   const cols=D.map((bars,di)=>{const cells=new Array(ROWS).fill(0).map(()=>({v:0,up:0,dn:0}));
-   bars.forEach(b=>{const v=b.value||0;if(!v)return;const a=Math.max(0,Math.floor((b.low-lo)/step)),z=Math.min(ROWS-1,Math.floor((b.high-lo)/step)),n=z-a+1;for(let r=a;r<=z;r++){const x=v/n;cells[r].v+=x;(b.close>=b.open?cells[r].up+=x:cells[r].dn+=x)}});
+   bars.forEach((b,bi)=>{const v=b.value||0;if(!v)return;let a=Math.max(0,Math.floor((b.low-lo)/step)),z=Math.min(ROWS-1,Math.floor((b.high-lo)/step));if(auc&&bi===bars.length-1&&new Date(b.time*1000).toLocaleTimeString('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit'})>='14:15'){a=z=Math.max(0,Math.min(ROWS-1,Math.floor((b.close-lo)/step)))}const n=z-a+1;for(let r=a;r<=z;r++){const x=v/n;cells[r].v+=x;(b.close>=b.open?cells[r].up+=x:cells[r].dn+=x)}});
    const o=bars[0].open,c=bars[bars.length-1].close,h=Math.max(...bars.map(b=>b.high)),l=Math.min(...bars.map(b=>b.low)),tot=cells.reduce((p,q)=>p+q.v,0),dl=cells.reduce((p,q)=>p+q.up-q.dn,0);
    let poc=0;cells.forEach((q,i)=>{if(q.v>cells[poc].v)poc=i});return{k:ks[di],cells,o,c,h,l,tot,dl,poc}});
  return{ks,lo,hi,step,cols}}
@@ -84,9 +84,9 @@ async function footprint(){
  if(!B||B.length<30){box.innerHTML='<div style="padding:20px;color:#ef5350">مفيش بيانات 15 دقيقة كفاية للسهم ده <button id="fx">✕</button></div>';box.querySelector('#fx').onclick=()=>m.remove();return}
  const dayOf=t=>new Date(t*1000).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
  const days={};B.forEach(b=>{(days[dayOf(b.time)]=days[dayOf(b.time)]||[]).push(b)});
- const keys=Object.keys(days).sort();let ND=8,ROWS=22;
+ const keys=Object.keys(days).sort();let ND=8,ROWS=22,AUC=true;
  const draw=()=>{
-  const R=footCalc(B,ND,ROWS),ks=R.ks,lo=R.lo,hi=R.hi,step=R.step,cols=R.cols;
+  const R=footCalc(B,ND,ROWS,AUC),ks=R.ks,lo=R.lo,hi=R.hi,step=R.step,cols=R.cols;
   const mx=Math.max(...cols.flatMap(c=>c.cells.map(q=>q.v)),1);
   const W=980,H=520,PL=56,PT=34,cw=(W-PL-8)/ND,rh=(H-PT-8)/ROWS;
   const cv=box.querySelector('canvas');cv.width=W*2;cv.height=H*2;const x=cv.getContext('2d');x.scale(2,2);x.fillStyle='#131722';x.fillRect(0,0,W,H);x.direction='ltr';
@@ -98,8 +98,8 @@ async function footprint(){
    const yv=p=>PT+(ROWS-(p-lo)/step)*rh;x.strokeStyle=c.c>=c.o?'#26a69a':'#ef5350';x.lineWidth=2;x.beginPath();x.moveTo(x0+w+1,yv(c.h));x.lineTo(x0+w+1,yv(c.l));x.stroke();x.lineWidth=1;
    x.fillStyle='#d1d4dc';x.textAlign='center';x.font='11px sans-serif';x.fillText(c.k.slice(5),x0+w/2,14);x.font='10px sans-serif';x.fillStyle=c.dl>=0?'#26a69a':'#ef5350';x.fillText('Δ '+(c.dl>=0?'+':'')+fmtV(c.dl)+' | '+fmtV(c.tot),x0+w/2,27)});
  };
- box.innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>👣 بصمة حجم التداول (تقريبية): ${S.sym}</b><span style="margin-right:auto"></span><label>أيام <select id="fnd" style="background:#131722;color:#fff;border:1px solid #2a2e39;border-radius:6px;padding:3px"><option>5</option><option selected>8</option><option>12</option></select></label><label>مستويات <select id="frw" style="background:#131722;color:#fff;border:1px solid #2a2e39;border-radius:6px;padding:3px"><option>14</option><option selected>22</option><option>30</option></select></label><button id="fx" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></div><div style="overflow:auto"><canvas style="width:980px;height:520px;max-width:none;display:block"></canvas></div><div style="color:#ef9a9a;font-size:12px;line-height:1.7;margin-top:6px">⚠️ دي مش بصمة حقيقية: الـ Footprint الحقيقي محتاج بيانات صفقات (bid/ask) لكل سعر وده مش متاح ببلاش. اللي معروض: حجم كل يوم متوزع على مستويات السعر من شموع 15 دقيقة (موزّع بالتساوي على مدى كل شمعة)، واللون = اتجاه شموع الـ15 دقيقة (أخضر صاعدة / أحمر هابطة) مش شراء/بيع فعلي. Δ = فرق حجم الصاعدة والهابطة (تقدير). الإطار الأصفر = أعلى حجم (POC). آخر ~حوالي 100 يوم بس متاحة.</div>`;
- box.querySelector('#fx').onclick=()=>m.remove();box.querySelector('#fnd').onchange=e=>{ND=+e.target.value;draw()};box.querySelector('#frw').onchange=e=>{ROWS=+e.target.value;draw()};draw()}
+ box.innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>👣 بصمة حجم التداول (تقريبية): ${S.sym}</b><span style="margin-right:auto"></span><label>أيام <select id="fnd" style="background:#131722;color:#fff;border:1px solid #2a2e39;border-radius:6px;padding:3px"><option>5</option><option selected>8</option><option>12</option></select></label><label>مستويات <select id="frw" style="background:#131722;color:#fff;border:1px solid #2a2e39;border-radius:6px;padding:3px"><option>14</option><option selected>22</option><option>30</option></select></label><label title="شمعة 14:15 هي مزاد الإغلاق وبتتنفذ على سعر واحد"><input type="checkbox" id="fauc" checked> شمعة المزاد (14:15) على سعر الإغلاق</label><button id="fx" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button></div><div style="overflow:auto"><canvas style="width:980px;height:520px;max-width:none;display:block"></canvas></div><div style="color:#ef9a9a;font-size:12px;line-height:1.7;margin-top:6px">⚠️ دي مش بصمة حقيقية: الـ Footprint الحقيقي محتاج بيانات صفقات (bid/ask) لكل سعر وده مش متاح ببلاش. اللي معروض: حجم كل يوم متوزع على مستويات السعر من شموع 15 دقيقة (موزّع بالتساوي على مدى كل شمعة، ما عدا شمعة المزاد الأخيرة 14:15 اللي بتتحط كلها على سعر الإغلاق وتقدر تقفل ده من المربع فوق)، واللون = اتجاه شموع الـ15 دقيقة (أخضر صاعدة / أحمر هابطة) مش شراء/بيع فعلي. Δ = فرق حجم الصاعدة والهابطة (تقدير). الإطار الأصفر = أعلى حجم (POC). آخر ~حوالي 100 يوم بس متاحة.</div>`;
+ box.querySelector('#fx').onclick=()=>m.remove();box.querySelector('#fauc').onchange=e=>{AUC=e.target.checked;draw()};box.querySelector('#fnd').onchange=e=>{ND=+e.target.value;draw()};box.querySelector('#frw').onchange=e=>{ROWS=+e.target.value;draw()};draw()}
 const sel=document.createElement('select');sel.id='ctype';sel.title='نوع الشارت';sel.className='tbtn';
 sel.style.cssText='background:var(--bg2,#1e222d);color:var(--txt,#d1d4dc);border:1px solid #2a2e39;border-radius:4px;padding:5px 4px;font:inherit';
 [['candle','🕯 شموع'],['hollow','🕯 شموع مفرغة'],['vcandle','🕯 شموع بالحجم'],['ha','🕯 هايكن آشي'],['bars','📊 أعمدة OHLC'],['hilo','▮ High-Low'],['line','📈 خط'],['linem','📈 خط بنقاط'],['step','📈 خط درجات'],['area','📈 مساحة'],['hlc','📈 مساحة HLC'],['base','📈 Baseline'],['col','▮ أعمدة (إغلاق)'],['_renko','🧱 Renko (نافذة)'],['_lb','🧱 Line Break (نافذة)'],['_range','🧱 Range (نافذة)'],['_foot','👣 بصمة الحجم (تقريبي)']].forEach(x=>{const o=document.createElement('option');o.value=x[0];o.textContent=x[1];sel.appendChild(o)});
