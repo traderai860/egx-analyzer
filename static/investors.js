@@ -54,7 +54,7 @@ function sec(){const d=LIVE&&LIVE[scope];return d||null}
 function natTot(d,k){return d.nat[k]||z}
 function tyTot(d,t){const o={b:0,s:0,n:0};NAT.forEach(([k])=>{const x=(d[t]||{})[k]||z;o.b+=x.b;o.s+=x.s;o.n+=x.n});return o}
 
-function setup(cv){const dpr=window.devicePixelRatio||1;const w=cv.clientWidth||600;const h=+cv.getAttribute('height');cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);c.font='12px sans-serif';return {c,w,h}}
+function setup(cv){const dpr=window.devicePixelRatio||1;const w=cv.clientWidth||600;const h=+cv.getAttribute('height');cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);c.font='12px sans-serif';c.direction='ltr';return {c,w,h}}
 function txt(c,t,x,y,col,al){c.fillStyle=col||'#d1d4dc';c.textAlign=al||'center';c.fillText(t,x,y)}
 
 function bars(cv,items){ // items:[{l,v,col?}]
