@@ -544,10 +544,27 @@ def find_key_levels(df: pd.DataFrame) -> dict:
             kind = "resistance" if "high" in key else "support"
             days = key.replace("high_", "").replace("low_", "")
             all_levels.append({"value": val, "type": kind, "name": f"أعلى/أدنى {days}"})
-    supports    = sorted([l for l in all_levels if l["value"] < price], key=lambda x: x["value"], reverse=True)
-    resistances = sorted([l for l in all_levels if l["value"] > price], key=lambda x: x["value"])
+    try:
+        _pc = df["Close"].shift(1)
+        _tr = pd.concat([df["High"]-df["Low"], (df["High"]-_pc).abs(), (df["Low"]-_pc).abs()], axis=1).max(axis=1)
+        _atr = float(_rma(_tr.dropna(), 14).iloc[-1])
+        if not _atr == _atr: _atr = 0.0
+    except Exception:
+        _atr = 0.0
+    _gap = 0.3 * _atr
+    # دعم = تحت السعر فقط، مقاومة = فوقه فقط، وبنتخطى أي مستوى أقرب من 0.3 ATR للسعر
+    supports    = sorted([l for l in all_levels if l["value"] < price - _gap], key=lambda x: x["value"], reverse=True)
+    resistances = sorted([l for l in all_levels if l["value"] > price + _gap], key=lambda x: x["value"])
+    def _dedupe(lst):
+        out = []
+        for l in lst:
+            if not out or abs(l["value"] - out[-1]["value"]) > max(0.1 * _atr, price * 0.002):
+                out.append(l)
+        return out
+    supports, resistances = _dedupe(supports), _dedupe(resistances)
     return {
         "price":              price,
+        "level_atr":          _atr,
         "pivots":             pivots,
         "levels":             levels,
         "supports":           supports[:4],
