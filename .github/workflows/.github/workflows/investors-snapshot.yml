@@ -1,0 +1,75 @@
+name: investors-snapshot
+# يسحب فئات المستثمرين من موقع البورصة المصرية (الموقع بيرفض سيرفر Render ومتصفح المستخدم ممنوع بالـCORS)
+# كل 20 دقيقة أثناء الجلسة ويحفظها في data/investors.json (آخر لقطة + سجل يومي). آخر لقطة في اليوم = الإغلاق.
+on:
+  schedule:
+    - cron: '*/20 7-13 * * 0-4'
+    - cron: '10 14 * * 0-4'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: investors-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch EGX investor categories
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.parse
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          URL = "https://www.egx.com.eg/WebService.asmx/GetInvestorTables"
+          H = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+               "Accept": "application/json, text/plain, */*", "Accept-Language": "ar,en;q=0.8",
+               "Referer": "https://www.egx.com.eg/ar/InvestorsTypeCharts.aspx"}
+          NAT = {"مصريين": "eg", "عرب": "ar", "أجانب": "fo", "اجانب": "fo"}
+          GRP = {"1": "all", "2": "ind", "3": "inst"}
+          def get(sb):
+              last = None
+              for i in range(3):
+                  try:
+                      req = urllib.request.Request(URL + "?" + urllib.parse.urlencode({"Lang": "ar", "SB": sb}), headers=H)
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          rows = json.loads(r.read().decode("utf-8"))
+                      out = {"all": {}, "ind": {}, "inst": {}}
+                      for x in rows:
+                          g = GRP.get(str(x.get("Group"))); n = NAT.get(str(x.get("Type", "")).strip())
+                          if g and n:
+                              out[g][n] = {"b": round(x.get("Buy") or 0), "s": round(x.get("Sell") or 0), "n": round(x.get("Net") or 0)}
+                      return out
+                  except Exception as e:
+                      last = e; print("sb", sb, "attempt", i, "failed:", type(e).__name__, str(e)[:200]); time.sleep(5)
+              raise last
+          now = datetime.now(ZoneInfo("Africa/Cairo"))
+          snap = {sb: get(sb) for sb in ("1", "2", "3", "4")}
+          tot = sum(v["b"] for v in snap["1"]["all"].values())
+          print("total buy", tot)
+          os.makedirs("data", exist_ok=True)
+          p = "data/investors.json"
+          try:
+              d = json.load(open(p, encoding="utf-8"))
+          except Exception:
+              d = {"hist": {}}
+          if tot <= 0:
+              print("no trading data yet"); sys.exit(0)
+          d["live"] = {"ts": int(now.timestamp()), "day": now.strftime("%Y-%m-%d"), "sb": snap}
+          d.setdefault("hist", {})[now.strftime("%Y-%m-%d")] = {"1": snap["1"], "2": snap["2"]}
+          for k in sorted(d["hist"])[:-400]:
+              del d["hist"][k]
+          json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+          PY
+      - name: Commit if changed
+        run: |
+          git config user.name "egx-bot"; git config user.email "egx-bot@users.noreply.github.com"
+          git add data/investors.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "investors snapshot"
+          git pull --rebase -q origin main || true
+          git push origin HEAD:main
