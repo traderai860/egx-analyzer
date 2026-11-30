@@ -6,7 +6,7 @@ const KEY='egx_pf';
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){return[]}};
 const save=l=>localStorage.setItem(KEY,JSON.stringify(l));
 const f=(n,d=2)=>n==null||isNaN(n)?'-':Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
-const px=s=>{const q=(window.S&&S.quotes&&S.quotes[s])||null;return q&&q.c!=null?q.c:null};
+let QX={};const px=s=>{let q=null;try{q=S.quotes&&S.quotes[s]}catch(e){}q=q||QX[s]||null;return q&&q.c!=null?q.c:null};
 const sec=s=>typeof secOf==='function'?secOf(s):'أخرى';
 const inp='background:#131722;color:#fff;border:1px solid #2a2e39;border-radius:6px;padding:6px;font:inherit;min-width:0';
 function addPos(l,s,q,c){s=(s||'').toUpperCase().replace('.CA','').trim();q=+q;c=+c;if(!s||!(q>0)||!(c>=0))return false;
@@ -41,7 +41,7 @@ function draw(m){
  $('pfe').onclick=()=>{const t='symbol,qty,cost\n'+load().map(h=>h.s+','+h.q+','+h.c).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='egx-portfolio.csv';a.click()};
  $('pfi').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.csv,text/csv,text/plain';i.onchange=async()=>{const t=await i.files[0].text();const L=load();let n=0;const lines=t.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);let ci=[0,1,2];const h=lines[0].toLowerCase().split(/[;,\t]/).map(x=>x.trim());if(h.some(x=>/symbol|رمز|ticker|سهم/.test(x))){const g=re=>h.findIndex(x=>re.test(x));ci=[g(/symbol|رمز|ticker|سهم/),g(/qty|quantity|كمية|shares/),g(/cost|price|سعر|avg/)];lines.shift()}
   lines.forEach(r=>{const p=r.split(/[;,\t]/).map(x=>x.trim());if(addPos(L,p[ci[0]],(p[ci[1]]||'').replace(/,/g,''),(p[ci[2]]||'').replace(/,/g,'')))n++});save(L);draw(m);alert('اتستورد '+n+' صف من '+lines.length)};i.click()}}
-function open(){let m=$('pfdlg');if(m){m.remove();return}m=document.createElement('div');m.id='pfdlg';m.style.cssText='position:fixed;inset:0;z-index:85;background:#000a;display:flex;align-items:center;justify-content:center';m.onclick=e=>{if(e.target===m)m.remove()};document.body.appendChild(m);draw(m)}
+function open(){let m=$('pfdlg');if(m){m.remove();return}m=document.createElement('div');m.id='pfdlg';m.style.cssText='position:fixed;inset:0;z-index:85;background:#000a;display:flex;align-items:center;justify-content:center';m.onclick=e=>{if(e.target===m)m.remove()};document.body.appendChild(m);draw(m);fetch('/api/quotes').then(r=>r.json()).then(j=>{QX=j||{};if($('pfdlg'))draw(m)}).catch(()=>{})}
 const b=document.createElement('button');b.className='tbtn';b.id='pfbtn';b.textContent='💼 محفظتي';b.onclick=open;$('top').insertBefore(b,$('indbtn'));
 window.EGXPortfolio={open};
 })();
