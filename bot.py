@@ -765,6 +765,28 @@ async def ai_analysis(name: str, ind: dict, key_levels: dict, rec: dict, df: pd.
         return "⚠️ _تعذّر الحصول على تحليل AI الآن_"
 
 
+def _calc_adx(df: pd.DataFrame, n: int = 14, closed: bool = False):
+    """ADX بطريقة Wilder (زي TradingView). closed=True يتجاهل الشمعة الناقصة."""
+    try:
+        d = df.iloc[:-1] if closed and len(df) > 1 else df
+        if len(d) < n * 2 + 1:
+            return None
+        h, l, c = d["High"].astype(float), d["Low"].astype(float), d["Close"].astype(float)
+        up, dn = h.diff(), -l.diff()
+        pdm = pd.Series(np.where((up > dn) & (up > 0), up, 0.0), index=d.index)
+        mdm = pd.Series(np.where((dn > up) & (dn > 0), dn, 0.0), index=d.index)
+        pc = c.shift(1)
+        tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
+        a = _rma(tr.iloc[1:], n)
+        pdi = 100 * _rma(pdm.iloc[1:], n) / a
+        mdi = 100 * _rma(mdm.iloc[1:], n) / a
+        dx = (100 * (pdi - mdi).abs() / (pdi + mdi)).replace([np.inf, -np.inf], np.nan).dropna()
+        v = float(_rma(dx, n).iloc[-1])
+        return v if v == v else None
+    except Exception:
+        return None
+
+
 def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbol: str = "") -> dict:
     price = ind["price"]
     atr   = ind.get("atr", price * 0.02)
@@ -782,17 +804,26 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
     liq_score, liq_reason = score_liquidity(liquidity, tier)
     score += liq_score
     reasons.append(liq_reason)
+    _basis = " على إغلاق أمس" if ind.get("live_partial") else ""
     if not np.isnan(rsi):
         if rsi < 35:
-            score += 3; reasons.append(f"✅ RSI = {rsi:.0f} (تشبع بيعي — فرصة شراء)")
+            score += 3; reasons.append(f"✅ RSI = {rsi:.0f} (تشبع بيعي — فرصة شراء{_basis})")
         elif rsi < 45:
-            score -= 1; reasons.append(f"📉 RSI = {rsi:.0f} (ضعيف — أقل من 45)")
+            score -= 1; reasons.append(f"📉 RSI = {rsi:.0f} (ضعيف — أقل من 45{_basis})")
         elif rsi > 70:
-            score -= 3; reasons.append(f"⚠️ RSI = {rsi:.0f} (تشبع شرائي — تحذير)")
+            score -= 3; reasons.append(f"⚠️ RSI = {rsi:.0f} (تشبع شرائي — تحذير{_basis})")
         elif rsi > 55:
-            score += 1; reasons.append(f"📈 RSI = {rsi:.0f} (إيجابي — فوق 55)")
+            score += 1; reasons.append(f"📈 RSI = {rsi:.0f} (إيجابي — فوق 55{_basis})")
         else:
-            reasons.append(f"📊 RSI = {rsi:.0f} (محايد — بين 45 و55)")
+            reasons.append(f"📊 RSI = {rsi:.0f} (محايد — بين 45 و55{_basis})")
+    adx = _calc_adx(df, closed=bool(ind.get("live_partial")))
+    if adx is not None:
+        if adx < 20:
+            reasons.append(f"〰️ ADX = {adx:.0f} (اتجاه ضعيف/عرضي)")
+        elif adx < 25:
+            reasons.append(f"〰️ ADX = {adx:.0f} (اتجاه بيتكوّن)")
+        else:
+            reasons.append(f"💪 ADX = {adx:.0f} (اتجاه قوي)")
     macd_sig = ind.get("macd_signal", float("nan"))
     if not np.isnan(macd) and not np.isnan(macd_sig):
         if macd > macd_sig:
@@ -852,27 +883,33 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
             entry = nearest_res * 0.997
         else:
             entry = price
-        stop_from_resistance = nearest_res * 1.015
-        stop_from_atr        = entry + (1.5 * atr)
-        stop_loss = min(stop_from_resistance, stop_from_atr)
-        stop_loss = max(stop_loss, entry * 1.03)
-        stop_loss = min(stop_loss, entry * 1.06)
+        _cl = df.iloc[:-1] if (ind.get("live_partial") and len(df) > 1) else df
+        swing_high = float(_cl["High"].iloc[-10:].max())
+        _struct = [v for v in (nearest_res, swing_high) if v >= entry + 0.5 * atr]
+        stop_atr = entry + 1.5 * atr
+        if _struct and (min(_struct) - entry) <= 3 * atr:
+            stop_loss = min(_struct) + 0.2 * atr
+        else:
+            stop_loss = stop_atr
+        stop_loss = min(stop_loss, entry * 1.10)
         risk = stop_loss - entry
         if risk <= 0:
             risk = entry * 0.03
+            stop_loss = entry + risk
 
-        t1_candidates = [s["value"] for s in supports if s["value"] < entry * 0.97]
-        if t1_candidates and (entry - t1_candidates[0]) / entry < 0.15:
+        t1_candidates = [x["value"] for x in supports if x["value"] < entry - 0.3 * atr]
+        t2_real = False
+        if t1_candidates:
             target1 = t1_candidates[0]
+            t2_candidates = [x["value"] for x in supports if x["value"] < target1 - 0.5 * atr]
+            if t2_candidates and (entry - t2_candidates[0]) / entry < 0.30:
+                target2 = t2_candidates[0]; t2_real = True
+            else:
+                target2 = target1 - 1.5 * atr
         else:
-            target1 = entry - max(atr * 2.0, entry * 0.05)
-        t2_candidates = [s["value"] for s in supports if s["value"] < target1 * 0.97]
-        if t2_candidates and (entry - t2_candidates[0]) / entry < 0.30:
-            target2 = t2_candidates[0]
-        else:
-            target2 = entry - max(atr * 4.0, entry * 0.10)
-        if target2 >= target1 * 0.97:
-            target2 = target1 * 0.92
+            target1 = entry - 2.0 * atr
+            target2 = entry - 3.5 * atr
+        t1_real = bool(t1_candidates)
         target1 = max(target1, 0.01)
         target2 = max(target2, 0.01)
 
@@ -888,27 +925,35 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
             entry = nearest_sup * 1.003
         else:
             entry = price
-        stop_from_support = nearest_sup * 0.985
-        stop_from_atr     = entry - (1.5 * atr)
-        stop_loss = max(stop_from_support, stop_from_atr)
-        stop_loss = min(stop_loss, entry * 0.93)
-        stop_loss = max(stop_loss, entry * 0.96)
+        # وقف الخسارة: تحت أقرب دعم حقيقي أو قاع حديث (بعيد 0.5 ATR على الأقل)، وإلا 1.5 ATR
+        _cl = df.iloc[:-1] if (ind.get("live_partial") and len(df) > 1) else df
+        swing_low = float(_cl["Low"].iloc[-10:].min())
+        _struct = [v for v in (nearest_sup, swing_low) if v <= entry - 0.5 * atr]
+        stop_atr = entry - 1.5 * atr
+        if _struct and (entry - max(_struct)) <= 3 * atr:
+            stop_loss = max(_struct) - 0.2 * atr
+        else:
+            stop_loss = stop_atr
+        stop_loss = max(stop_loss, entry * 0.90)
         risk = entry - stop_loss
         if risk <= 0:
             risk = entry * 0.03
+            stop_loss = entry - risk
 
-        t1_candidates = [r["value"] for r in resistances if r["value"] > entry * 1.03]
-        if t1_candidates and (t1_candidates[0] - entry) / entry < 0.15:
+        # الأهداف: مستويات مقاومة حقيقية بس
+        t1_candidates = [r["value"] for r in resistances if r["value"] > entry + 0.3 * atr]
+        t2_real = False
+        if t1_candidates:
             target1 = t1_candidates[0]
+            t2_candidates = [r["value"] for r in resistances if r["value"] > target1 + 0.5 * atr]
+            if t2_candidates and (t2_candidates[0] - entry) / entry < 0.30:
+                target2 = t2_candidates[0]; t2_real = True
+            else:
+                target2 = target1 + 1.5 * atr
         else:
-            target1 = entry + max(atr * 2.0, entry * 0.05)
-        t2_candidates = [r["value"] for r in resistances if r["value"] > target1 * 1.03]
-        if t2_candidates and (t2_candidates[0] - entry) / entry < 0.30:
-            target2 = t2_candidates[0]
-        else:
-            target2 = entry + max(atr * 4.0, entry * 0.10)
-        if target2 <= target1 * 1.03:
-            target2 = target1 * 1.08
+            target1 = entry + 2.0 * atr
+            target2 = entry + 3.5 * atr
+        t1_real = bool(t1_candidates)
 
         rr1 = (target1 - entry) / risk if risk > 0 else 0
         rr2 = (target2 - entry) / risk if risk > 0 else 0
@@ -918,6 +963,7 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
         risk_pct = (risk / entry) * 100
 
     else:  # neutral — لا توجد صفقة موصى بها، نعرض مستويات مرجعية فقط
+        t1_real = t2_real = False
         entry     = price
         stop_loss = price - max(atr * 1.5, price * 0.03)
         target1   = price + max(atr * 2.0, price * 0.04)
@@ -932,7 +978,32 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
         sl_pct   = ((entry - stop_loss) / entry) * 100
         risk_pct = (risk / entry) * 100
 
+    # بوابة الجودة: العائد/المخاطرة >= 1.5، و"قوي" لازم اتجاه + زخم + حجم يأكدوا
+    if direction in ("long", "short"):
+        _vol_ok = False
+        try:
+            _vv = df["Volume"].astype(float)
+            _vcl = _vv.iloc[:-1] if (ind.get("live_partial") and len(_vv) > 1) else _vv
+            _vol_ok = bool(_vcl.iloc[-1] >= _vcl.iloc[-20:].mean())
+        except Exception:
+            pass
+        _s20 = ind.get("sma_20"); _s50 = ind.get("sma_50")
+        _ms = ind.get("macd_signal", float("nan"))
+        _up = direction == "long"
+        _trend_ok = bool(_s20 and _s50 and ((price > _s20 and price > _s50) if _up else (price < _s20 and price < _s50)))
+        _mom_ok = bool(not np.isnan(macd) and not np.isnan(_ms) and not np.isnan(rsi) and
+                       ((macd > _ms and 45 <= rsi <= 70) if _up else (macd < _ms and 30 <= rsi <= 55)))
+        if rr1 < 1.5:
+            rec_type = "انتظار"; rec_emoji = "⚪"; direction = "neutral"
+            reasons.append(f"⏳ العائد/المخاطرة للهدف الأول 1:{rr1:.1f} أقل من 1.5 — مفيش صفقة")
+        elif "قوي" in rec_type and not (_trend_ok and _mom_ok and _vol_ok):
+            rec_type = "شراء" if _up else "بيع (شورت)"; rec_emoji = "🟢" if _up else "🔴"
+            _miss = [n for n, ok in (("الاتجاه", _trend_ok), ("الزخم", _mom_ok), ("الحجم", _vol_ok)) if not ok]
+            reasons.append("ℹ️ مش 'قوي': " + "، ".join(_miss) + " مش مأكدين")
     return {
+        "adx":       adx,
+        "t1_real":   t1_real,
+        "t2_real":   t2_real,
         "rec_type":  rec_type,
         "rec_emoji": rec_emoji,
         "direction": direction,   # "long" | "short" | "neutral"
