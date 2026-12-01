@@ -7,26 +7,54 @@ const css=document.createElement('style');css.textContent=`#lypanel{position:abs
 #lypanel .lyn{flex:1 1 100%;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lypanel button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:6px;padding:5px 8px;cursor:pointer;font:inherit;min-width:34px}
 #lypanel button.on{background:#c62828;color:#fff}#lypanel button:disabled{opacity:.3}
-#lypanel small{color:#787b86;display:block;margin-top:6px;line-height:1.5}`;document.head.appendChild(css);
+#lypanel .lyo{display:flex;align-items:center;gap:3px;padding:3px 2px 3px 2px;margin-right:14px;border-radius:6px;font-size:12px}#lypanel .lyo.sel{background:#2962ff33}#lypanel .lyo.off .lyn2{opacity:.45;text-decoration:line-through}#lypanel .lyo .lyn2{flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lypanel .lyo button{padding:3px 5px;min-width:26px;font-size:12px}#lypanel .lybulk{display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:#2a2e39;border-radius:8px;padding:5px;margin:4px 0}#lypanel .lybulk select{background:#131722;color:#d1d4dc;border:1px solid #2a2e39;border-radius:6px;padding:3px;max-width:110px}#lypanel small{color:#787b86;display:block;margin-top:6px;line-height:1.5}`;document.head.appendChild(css);
 const esc=s=>String(s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
 const cnt=id=>D.list.filter(d=>!d.temp&&(d.ly||'L0')===id).length;
 const uidL=()=>'L'+Date.now().toString(36)+Math.floor(Math.random()*1e3).toString(36);
-function after(){saveLy();if(D.sel){const d=D.list.find(x=>x.id===D.sel);if(d&&(lyOff(d)||lyLk(d))){D.sel=null}}try{selUI()}catch(e){}dirty=true}
+function after(){saveLy();saveDr();if(D.sel){const d=D.list.find(x=>x.id===D.sel);if(!d||lyOff(d)||lyLk(d)){D.sel=null}}try{selUI()}catch(e){}dirty=true;render()}
+const OPEN=new Set(),PICK=new Set();
+const TN={trend:'خط اتجاه',hline:'أفقي',vline:'رأسي',rect:'مستطيل',ray:'شعاع',text:'نص',brush:'فرشاة',fib:'فيبو',emoji:'إيموجي',channel:'قناة',measure:'قياس'};
+const nmOf=d=>d.nm||((TN[d.type]||d.type)+(d.label?' · '+String(d.label).slice(0,14):''));
+function objs(id){return D.list.filter(d=>!d.temp&&(d.ly||'L0')===id).reverse()}
+function zmove(d,dir){const id=d.ly||'L0';const ix=[];D.list.forEach((x,i)=>{if(!x.temp&&(x.ly||'L0')===id)ix.push(i)});const k=ix.findIndex(i=>D.list[i]===d);const j=k+dir;if(k<0||j<0||j>=ix.length)return;const a=ix[k],b=ix[j];[D.list[a],D.list[b]]=[D.list[b],D.list[a]]}
+function zedge(d,top){const id=d.ly||'L0';D.list=D.list.filter(x=>x!==d);const ix=[];D.list.forEach((x,i)=>{if(!x.temp&&(x.ly||'L0')===id)ix.push(i)});const at=top?(ix.length?ix[ix.length-1]+1:D.list.length):(ix.length?ix[0]:D.list.length);D.list.splice(at,0,d)}
 function render(){const p=document.getElementById('lypanel');if(!p)return;
  const L=LY.list;
  p.innerHTML=`<div class="lyh"><b>🗂 الطبقات — ${esc(S.sym)}</b><button id="lyadd">＋ طبقة</button><button id="lyx">✕</button></div>`
+ +`<div class="lybulk"><button id="lyhall">${L.every(l=>l.hide)?'👁 إظهار الكل':'🙈 إخفاء الكل'}</button><button id="lylall">${L.every(l=>l.lock)?'🔓 فك قفل الكل':'🔒 قفل الكل'}</button></div>`
+ +(PICK.size?`<div class="lybulk"><b>${PICK.size} محدد</b><select id="lybmv">${L.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select><button id="lybgo">نقل</button><button id="lybh">إخفاء</button><button id="lybl">قفل</button><button id="lybd">حذف</button><button id="lybx">✕</button></div>`:'')
  +L.map((l,i)=>`<div class="lyr${LY.act===l.id?' act':''}${l.hide?' off':''}" data-id="${l.id}">
   <span class="lyn" data-a="act" title="اضغط عشان تخليها الطبقة النشطة (الرسومات الجديدة تتحط فيها)">${LY.act===l.id?'● ':'○ '}${esc(l.name)} <small style="display:inline;color:#787b86">(${cnt(l.id)})</small></span>
-  <button data-a="up" title="فوق" ${i===0?'disabled':''}>▲</button><button data-a="dn" title="تحت" ${i===L.length-1?'disabled':''}>▼</button>
+  <button data-a="exp" title="رسومات الطبقة">${OPEN.has(l.id)?'▾':'▸'}</button><button data-a="up" title="فوق" ${i===0?'disabled':''}>▲</button><button data-a="dn" title="تحت" ${i===L.length-1?'disabled':''}>▼</button>
   <button data-a="ren" title="تغيير الاسم">✏️</button>
   <button data-a="eye" title="${l.hide?'إظهار':'إخفاء'}" class="${l.hide?'on':''}">${l.hide?'🙈':'👁'}</button>
   <button data-a="lock" title="${l.lock?'فك القفل':'قفل (مينفعش تتحدد)'}" class="${l.lock?'on':''}">${l.lock?'🔒':'🔓'}</button>
-  <button data-a="del" title="حذف الطبقة" ${l.id==='L0'?'disabled':''}>🗑</button></div>`).join('')
+  <button data-a="del" title="حذف الطبقة" ${l.id==='L0'?'disabled':''}>🗑</button></div>`+(OPEN.has(l.id)?(objs(l.id).map((d,k,A)=>`<div class="lyo${d.hid?' off':''}${D.sel===d.id?' sel':''}" data-o="${d.id}"><input type="checkbox" data-o="pk" ${PICK.has(d.id)?'checked':''}><span class="lyn2" data-o="go" title="تحديد على الشارت">${esc(nmOf(d))}</span><button data-o="fw" title="قدّام" ${k===0?'disabled':''}>▲</button><button data-o="bk" title="ورا" ${k===A.length-1?'disabled':''}>▼</button><button data-o="ren" title="اسم">✏️</button><button data-o="eye" class="${d.hid?'on':''}">${d.hid?'🙈':'👁'}</button><button data-o="lk" class="${d.lock?'on':''}">${d.lock?'🔒':'🔓'}</button><button data-o="rm">🗑</button></div>`).join('')||'<div class="lyo"><span class="lyn2" style="opacity:.5">مفيش رسومات</span></div>'):'')).join('')
  +`<small>الطبقة النشطة (●) بتستقبل الرسومات الجديدة. لنقل رسمة لطبقة تانية: حددها واختار الطبقة من الشريط اللي فوق. الطبقة المخفية أو المقفولة مش بتتحدد. بتتحفظ لكل سهم.</small>`;
  p.querySelector('#lyx').onclick=()=>p.remove();
  p.querySelector('#lyadd').onclick=()=>{const nm=(prompt('اسم الطبقة الجديدة','تحليل '+(L.length+1))||'').trim().slice(0,30);if(!nm)return;const id=uidL();L.push({id,name:nm,hide:0,lock:0});LY.act=id;after()};
+ const pk=()=>D.list.filter(d=>PICK.has(d.id));
+ p.querySelector('#lyhall').onclick=()=>{const v=L.every(l=>l.hide)?0:1;L.forEach(l=>l.hide=v);after()};
+ p.querySelector('#lylall').onclick=()=>{const v=L.every(l=>l.lock)?0:1;L.forEach(l=>l.lock=v);after()};
+ const g=id=>p.querySelector(id);
+ if(g('#lybgo')){g('#lybgo').onclick=()=>{const t=g('#lybmv').value;pk().forEach(d=>d.ly=t);PICK.clear();after()};
+  g('#lybh').onclick=()=>{const a=pk(),v=a.every(d=>d.hid)?0:1;a.forEach(d=>d.hid=v);after()};
+  g('#lybl').onclick=()=>{const a=pk(),v=a.every(d=>d.lock)?0:1;a.forEach(d=>d.lock=v);after()};
+  g('#lybd').onclick=()=>{const a=pk();if(!confirm('حذف '+a.length+' رسمة؟ (ينفع تراجع بـ Ctrl+Z)'))return;D.list=D.list.filter(d=>!PICK.has(d.id));PICK.clear();D.sel=null;after()};
+  g('#lybx').onclick=()=>{PICK.clear();render()}}
+ p.querySelectorAll('.lyo[data-o]').forEach(r=>{const d=D.list.find(x=>x.id===r.dataset.o);if(!d)return;
+  r.querySelectorAll('[data-o]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.o;
+   if(a==='pk'){b.checked?PICK.add(d.id):PICK.delete(d.id);render();return}
+   if(a==='go'){if(!lyOff(d)&&!lyLk(d)){D.sel=d.id;selUI();dirty=true}render();return}
+   if(a==='fw')zmove(d,1);else if(a==='bk')zmove(d,-1);
+   else if(a==='ren'){const nm=(prompt('اسم الرسمة',nmOf(d))||'').trim().slice(0,30);if(nm)d.nm=nm}
+   else if(a==='eye'){d.hid=d.hid?0:1}
+   else if(a==='lk'){d.lock=d.lock?0:1}
+   else if(a==='rm'){D.list=D.list.filter(x=>x!==d);PICK.delete(d.id);if(D.sel===d.id)D.sel=null}
+   after()})});
  p.querySelectorAll('.lyr').forEach(r=>{const id=r.dataset.id,i=L.findIndex(l=>l.id===id),l=L[i];
   r.querySelectorAll('[data-a]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.a;
+   if(a==='exp'){OPEN.has(id)?OPEN.delete(id):OPEN.add(id);render();return}
    if(a==='act'){LY.act=id;if(l.hide||l.lock){l.hide=0;l.lock=0}}
    else if(a==='up'&&i>0){[L[i-1],L[i]]=[L[i],L[i-1]]}
    else if(a==='dn'&&i<L.length-1){[L[i+1],L[i]]=[L[i],L[i+1]]}
