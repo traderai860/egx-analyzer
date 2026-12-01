@@ -533,6 +533,7 @@ _TG_ALERTS = {}  # chat_id(str) -> [{sym, name, target, dir, set_at}]: server-si
 _TG_STORE = "local"   # repo | gist | local
 _SIG_PAUSED = True    # automatic signal broadcasts (daily scan batch + shared-scan pick messages). Default OFF; the admin toggles it with /signals or the button, saved in the subscribers store
 _TG_REPO_SHA = None
+_DAILY_PREV = None  # durable copy of the daily baseline (rides in the subscribers store, so a restart/deploy does not wipe it)
 _TG_LOCK = threading.Lock()
 _TG_TF_AR = {"5": "5 دقايق", "15": "15 دقيقة", "30": "30 دقيقة", "60": "ساعة", "240": "4 ساعات", "1D": "يومي", "1W": "أسبوعي"}
 try:
@@ -606,7 +607,15 @@ def _subs_load():
             data = {}
     _TG_SUBS = data.get("subs", {}) if isinstance(data, dict) else {}
     _TG_ALERTS = data.get("alerts", {}) if isinstance(data, dict) else {}
-    global _SIG_PAUSED
+    global _SIG_PAUSED, _DAILY_PREV
+    if isinstance(data, dict) and isinstance(data.get("daily_prev"), dict):
+        _DAILY_PREV = data["daily_prev"]
+        try:
+            if not _TG_DAILY_FILE.exists():  # fresh disk after a deploy: restore the baseline
+                _TG_DAILY_FILE.parent.mkdir(exist_ok=True)
+                _TG_DAILY_FILE.write_text(_json.dumps(_DAILY_PREV, ensure_ascii=False))
+        except Exception:
+            pass
     if isinstance(data, dict) and "sig_paused" in data:
         _SIG_PAUSED = bool(data.get("sig_paused"))
     for _cid, _s in list(_TG_SUBS.items()):  # drop legacy unused fields
@@ -623,6 +632,8 @@ def _subs_load():
 def _subs_save():
     global _TG_REPO_SHA
     payload = {"subs": _TG_SUBS, "alerts": _TG_ALERTS, "sig_paused": _SIG_PAUSED, "updated": _tg_today()}
+    if _DAILY_PREV:
+        payload["daily_prev"] = _DAILY_PREV
     try:
         _TG_SUBS_FILE.parent.mkdir(exist_ok=True)
         _TG_SUBS_FILE.write_text(_json.dumps(payload, ensure_ascii=False))
@@ -771,13 +782,20 @@ def _daily_prev_load_sent():
 
 
 def _daily_prev_save(cur, admin_only=False, sent=None):
+    global _DAILY_PREV
+    rec = {"batch_date": _tg_today(), "admin_only": admin_only, "symbols": sorted(cur),
+           "sent": sorted(cur if sent is None else sent)}
     try:
         _TG_DAILY_FILE.parent.mkdir(exist_ok=True)
-        _TG_DAILY_FILE.write_text(_json.dumps({"batch_date": _tg_today(), "admin_only": admin_only,
-                                               "symbols": sorted(cur),
-                                               "sent": sorted(cur if sent is None else sent)}, ensure_ascii=False))
+        _TG_DAILY_FILE.write_text(_json.dumps(rec, ensure_ascii=False))
     except Exception:
         pass
+    if not admin_only:
+        _DAILY_PREV = rec
+        try:
+            _subs_save()
+        except Exception:
+            pass
 
 
 def _sig_kb():
@@ -1843,6 +1861,70 @@ async def tg_test_picks(key: str = "", tf: str = "1D", cap: int = 3, mode: str =
         _scan_results_send(_TG_ADMIN, tf, None, cap=cap)
         r = {"started": True}
     return {"sent": True, "mode": mode, "cap": cap, "bull_total": len(st["bull"]), "result": r}
+
+
+@app.get("/api/tg-admin-ops")
+async def tg_admin_ops(key: str = "", act: str = "status", tf: str = "1D", skip: int = 0):
+    """Admin-key only. act=status | send_picks (every pick of the last finished shared scan to the ADMIN chat only,
+    skipping the first `skip`) | seed (record today's scan as the daily baseline, so tomorrow's batch only
+    sends picks that are new vs today) | unpause | pause."""
+    if not _is_admin_key(key):
+        raise HTTPException(404)
+    st = _pscan_state(tf)
+    out = {"act": act, "scan_state": st["state"], "bull": len(st.get("bull") or [])}
+    if act == "send_picks":
+        if st["state"] != "done" or not st["bull"]:
+            return {**out, "sent": False}
+        picks = _picks_sorted(st["bull"])
+        n = len(picks)
+        gate = bool(st.get("mkt_gate", True))
+        # keep the 'i/N' numbering of the full list
+        def run():
+            r = {"ok": 0, "failed": 0}
+            t0 = time.time()
+            for i, e in enumerate(picks, 1):
+                if i <= skip:
+                    continue
+                if _tg_send_retry(_TG_ADMIN, _pick_text(tf, e, gate, i, n)):
+                    r["ok"] += 1
+                else:
+                    r["failed"] += 1
+                time.sleep(_PICK_GAP)
+            r["secs"] = round(time.time() - t0, 1)
+            _OPS_LAST.update(r)
+            print(f"tg: admin picks sent {r}", flush=True)
+        _OPS_LAST.clear()
+        threading.Thread(target=run, daemon=True).start()
+        return {**out, "sent": True, "will_send": max(0, n - skip), "chat": "admin only"}
+    if act == "seed":
+        if st["state"] != "done":
+            return {**out, "seeded": False}
+        strong = {x["symbol"] for x in st["bull"] if x.get("strong")}
+        _PSCAN_PREV[tf] = strong
+        _PSCAN_PREV_SENT[tf] = {x["symbol"] for x in st["bull"]}
+        _daily_prev_save(strong, sent=_PSCAN_PREV_SENT[tf])
+        return {**out, "seeded": True, "strong": len(strong), "sent_marked": len(_PSCAN_PREV_SENT[tf])}
+    if act in ("unpause", "pause"):
+        _sig_set(act == "pause")
+    # status (also after a toggle): live value + what the durable store holds
+    dur = None
+    try:
+        if _TG_STORE == "repo":
+            dur, _, _s = _repo_read()
+        elif _GH_TOKEN and _GIST_ID:
+            r = _rq.get(f"https://api.github.com/gists/{_GIST_ID}", headers={"Authorization": f"Bearer {_GH_TOKEN}", "Accept": "application/vnd.github+json"}, timeout=10)
+            dur = _json.loads(r.json()["files"]["subscribers.json"]["content"])
+    except Exception as ex:
+        dur = {"error": type(ex).__name__}
+    out.update(paused=_SIG_PAUSED, store=_TG_STORE, durable_paused=(dur or {}).get("sig_paused"),
+               durable_daily_prev=((dur or {}).get("daily_prev") or {}).get("batch_date"),
+               durable_daily_symbols=len(((dur or {}).get("daily_prev") or {}).get("symbols", [])),
+               local_daily=(_json.loads(_TG_DAILY_FILE.read_text()) if _TG_DAILY_FILE.exists() else None),
+               last_send=dict(_OPS_LAST), active_subs=len([c for c in _TG_SUBS if _sub_active(c)]))
+    return out
+
+
+_OPS_LAST = {}
 
 
 @app.get("/api/daily-scan")
