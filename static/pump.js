@@ -83,6 +83,13 @@ let idxBars=[],idxKey='';
 async function loadIdx(){const k=S.tf;if(k===idxKey&&idxBars.length)return idxBars;
  try{const r=await fetch('/api/bars/EGX30?tf='+k);const j=await r.json();if(j&&j.bars){idxBars=j.bars;idxKey=k}}catch(e){}
  return idxBars}
+/* Sub-panes only get data from their first valid bar (RSI from bar 14, MACD from 26), so their own logical index 0 is a later bar than the main chart's.
+   A whitespace series carrying every bar time gives each pane the main chart's exact time grid, so the synced logical range lines up bar for bar. */
+const _padS=new Map();
+function padPanes(){const T=S.T||[];if(!T.length)return;const ws=T.map(t=>({time:t})),P=[['rsi',rsiChart],['macd',mc],['obv',oc]];
+ P.forEach(([k,c])=>{let s=_padS.get(k);if(!s){s=c.addLineSeries({color:'rgba(0,0,0,0)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});_padS.set(k,s)}s.setData(ws)});
+ try{const r=chart.timeScale().getVisibleLogicalRange();if(r)P.forEach(([k,c])=>c.timeScale().setVisibleLogicalRange(r))}catch(e){}}
+window.padPanes=padPanes;
 const baseSet=setLines;
 setLines=function(){baseSet();
  const c=S.bars.map(b=>b.close),n=c.length;
@@ -114,6 +121,7 @@ setLines=function(){baseSet();
   ow.style.display='block';fit();fitO();syncPW();oa.setData(od);
   try{const r=chart.timeScale().getVisibleLogicalRange();if(r)oc.timeScale().setVisibleLogicalRange(r)}catch(e){}}
  else if(ow.style.display!=='none'){ow.style.display='none';fit()}
+ try{padPanes()}catch(e){}
  /* RS vs EGX30 (% normalized from first visible bar) */
  if(S.tgl.rs&&n>30){loadIdx().then(()=>{
   if(!S.tgl.rs)return;const im={};idxBars.forEach(b=>im[b.time]=b.close);
