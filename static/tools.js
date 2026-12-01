@@ -252,7 +252,8 @@ const GROUPS=[
  {id:'shapes',tip:'Brushes and Shapes',secs:[['BRUSHES',['brush']],['SHAPES',['rect','rotrect','circle','ellipse','triangle','arc','curve']]]},
  {id:'text',tip:'Annotation Tools',secs:[['ANNOTATION',['text','note','comment','signpost','pricelabel']],['ICONS',['arrow','arrowup','arrowdown','flag','pin','emoji']]]}];
 GROUPS.forEach(g=>{g.tools=[].concat(...g.secs.map(s=>s[1]))});
-const UTIL=['undo','redo','magnet','lock','eye','alerts','trash','savefile','loadfile','zoomreset'];
+const UTIL=['undo','redo','magnet','lock','eye','stay','alerts','trash','savefile','loadfile','zoomreset'];
+D.stay=LS('egx_stay',true)!==false;
 const svg=i=>`<svg viewBox="0 0 24 24">${i}</svg>`;
 const GRP=LS('egx_grp',{});
 let FAV=LS('egx_favs',['trend','hline','fib','rect','text']);
@@ -318,6 +319,7 @@ left.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
  else if(u==='zoomreset')resetZoom();
  else if(u==='lock')D.locked=!D.locked;
  else if(u==='eye')D.hidden=!D.hidden;
+ else if(u==='stay'){D.stay=!D.stay;SV('egx_stay',D.stay);if(typeof toast==='function')toast(D.stay?'🔁 هتفضل في وضع الرسم بعد كل رسمة (Esc للخروج)':'☝️ بعد كل رسمة هترجع للمؤشر')}
  else if(u==='alerts'){ALERTS=!ALERTS;SV('egx_linealerts',ALERTS);if(typeof toast==='function')toast(ALERTS?'🔔 تنبيهات خطوط الرسم: شغالة':'🔕 تنبيهات خطوط الرسم: مقفولة')}
  else if(u==='trash'){if(D.list.length&&confirm('حذف كل الرسومات على هذا السهم؟')){D.list=[];D.sel=null;saveDr();selUI()}}
  else if(u==='savefile'){if(window.EGXBackup)EGXBackup.saveNow();else exportDr()}
@@ -330,7 +332,7 @@ toolUI=function(){const uo=typeof UNDO!=='undefined'&&UNDO.length>0,re=typeof RE
   if(b.dataset.u==='undo'){b.disabled=!uo;return}
   if(b.dataset.u==='redo'){b.disabled=!re;return}
   if(b.dataset.g){const g=GROUPS.find(x=>x.id===b.dataset.g);b.classList.toggle('on',g.tools.includes(D.tool)&&!(g.id==='cur'&&D.tool!=='cursor'))}
-  else{const u=b.dataset.u;b.classList.toggle('on',(u==='magnet'&&(D.magnet||ctrlDown))||(u==='lock'&&D.locked)||(u==='eye'&&D.hidden)||(u==='favs'&&FAVSHOW)||(u==='alerts'&&typeof ALERTS!=='undefined'&&ALERTS))}});
+  else{const u=b.dataset.u;b.classList.toggle('on',(u==='magnet'&&(D.magnet||ctrlDown))||(u==='lock'&&D.locked)||(u==='eye'&&D.hidden)||(u==='stay'&&D.stay)||(u==='favs'&&FAVSHOW)||(u==='alerts'&&typeof ALERTS!=='undefined'&&ALERTS))}});
  $('chartwrap').style.cursor=D.tool==='cursor'?'':'crosshair';
  document.querySelectorAll('#favbar button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===D.tool))};
 
