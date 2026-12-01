@@ -912,6 +912,7 @@ def _wyk_line(phase):
 
 _PICK_GAP = 1.1  # seconds between messages to the same chat (Telegram allows about 1 per second per chat)
 _PICK_SENDING = set()
+_ADMIN_WAIT_TFS = set()
 
 
 def _tg_send_retry(cid, txt, kb=None, tries=4):
@@ -1018,6 +1019,8 @@ def _scan_results_send(cid, tf, owner=None, cap=None):
             _tg_send_picks([cid], tf, bull, bool(st.get("mkt_gate", True)), header=head, cap=cap)
         finally:
             _PICK_SENDING.discard(key)
+            if cid == _TG_ADMIN and owner is None:
+                _ADMIN_WAIT_TFS.discard(tf)
     threading.Thread(target=run, daemon=True).start()
 
 
@@ -1053,6 +1056,9 @@ def _tg_scan_waiter(cid, tf, owner=None):
     """Wait for the tf scan to finish, then deliver results to the chat that asked."""
     lbl = _SCAN_BTN_TFS.get(tf, tf)
     t0 = time.time()
+    if cid == _TG_ADMIN and owner is None:
+        _ADMIN_WAIT_TFS.add(tf)  # the admin gets the per-stock list from this waiter, so _tg_signal must not also DM the same picks
+        threading.Timer(900, lambda: _ADMIN_WAIT_TFS.discard(tf)).start()
     while time.time() - t0 < 900:
         time.sleep(10)
         st = _pscan_state(tf, owner)
@@ -1512,7 +1518,7 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
             # DM only when the owner is a Telegram chat id; site-visitor vids get no Telegram send (never broadcast)
             targets = [owner] if (str(owner).isdigit() and len(str(owner)) <= 11) else []
         else:
-            targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
+            targets = [cid for cid in _TG_SUBS if _sub_active(cid) and not (cid == _TG_ADMIN and tf in _ADMIN_WAIT_TFS)]
     for cid in targets:
         _tg_send(cid, txt, kb=(_sig_kb() if (cid == _TG_ADMIN and not owner and not only) else None))
 
