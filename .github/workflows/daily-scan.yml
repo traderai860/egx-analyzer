@@ -4,7 +4,9 @@ name: daily-egx-scan
 # GitHub cron jitter or a manual re-run never causes duplicate scans or messages.
 on:
   schedule:
-    - cron: '0 13 * * 0-4'
+    - cron: '35,50 12 * * 0-4'
+    - cron: '0,10,20,30,40,50 13 * * 0-4'
+    - cron: '0,20,40 14 * * 0-4'
   workflow_dispatch: {}
 
 jobs:
