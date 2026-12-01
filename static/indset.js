@@ -103,7 +103,7 @@ function applyAll(){
  if(S.tgl.rs)chip('rs',cfg('rs').ci,'RS');
  const lg=$('indlegend');if(lg)lg.innerHTML=chips.join('')}
 const base=setLines;
-setLines=function(){base();try{applyAll()}catch(e){console.error('indset',e)}};
+setLines=function(){base();try{applyAll()}catch(e){console.error('indset',e)}try{padPanes()}catch(e){}};
 /* ---- فتح الإعدادات من الشارت ---- */
 document.addEventListener('click',e=>{const il=e.target.closest&&e.target.closest('#indlegend .il');if(il){e.stopPropagation();openSet(il.dataset.k)}});
 ['macdlbl','rsilbl'].forEach(id=>{const el=$(id);if(el)el.onclick=()=>openSet(id==='macdlbl'?'macd':'rsi')});
