@@ -11,7 +11,7 @@ function pen(c,rec,base){const segs=[],rings=[],fills=[];
  const P={segs,rings,fills,
  line(x1,y1,x2,y2,o){if(![x1,y1,x2,y2].every(isFinite))return;if(rec){segs.push([x1,y1,x2,y2]);return}o=o||{};
   c.save();c.strokeStyle=o.col||base.col;c.lineWidth=o.w||base.w;c.setLineDash(o.dash||[]);c.globalAlpha=o.a==null?1:o.a;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.restore()},
- ray(a,b,o){const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy);if(!l)return;const k=5000/l;P.line(a.x,a.y,a.x+dx*k,a.y+dy*k,o)},
+ ray(a,b,o){const dx=b.x-a.x,dy=b.y-a.y;if(!dx&&!dy)return;const e=ext(a,b,false);P.line(e[0].x,e[0].y,e[1].x,e[1].y,o)},
  poly(pts,o){o=o||{};if(rec){if(o.fill)fills.push(pts.map(p=>[p.x,p.y]));for(let i=1;i<pts.length;i++)segs.push([pts[i-1].x,pts[i-1].y,pts[i].x,pts[i].y]);if(o.close&&pts.length>2)segs.push([pts[pts.length-1].x,pts[pts.length-1].y,pts[0].x,pts[0].y]);return}
   if(pts.some(p=>!isFinite(p.x)||!isFinite(p.y)))return;
   c.save();c.setLineDash(o.dash||[]);c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));if(o.close)c.closePath();
