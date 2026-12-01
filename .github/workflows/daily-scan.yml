@@ -21,7 +21,7 @@ jobs:
             echo "attempt $i: $body"
             case "$body" in
               *'"started": true'*) exit 0;;                            # scan actually started
-              *'"already ran today"'*|*'"already running"'*) exit 0;;  # idempotent skips
+              *'"already ran today"'*|*'"already running"'*|*'"signals paused"'*) exit 0;;  # idempotent skips
               # anything else - notably "no EGX bar today (holiday or data unavailable)" - is
               # retried: post-close data can lag. If it never clears, the job fails red so the
               # miss gets noticed instead of being logged as a green run.
