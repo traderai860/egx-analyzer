@@ -1544,6 +1544,35 @@ def _egx_traded_today():
         return False
 
 
+_NOTICE_TEXT = "تنبيه: تجاهلوا إشارات النهارده، اتبعتت بالغلط أثناء تعديلات على النظام. الإشارات التلقائية واقفة حالياً."
+_NOTICE_FLAG = Path("data/notice_signals_sent.json")
+_NOTICE_LOCK = threading.Lock()
+
+
+@app.get("/api/send-notice")
+async def send_notice_api(key: str = ""):
+    """One-shot notice to the active subscribers (not the admin), exact approved text, sent at most once."""
+    import secrets as _sec
+    secret = os.environ.get("DAILY_SCAN_SECRET", "")
+    if not secret or not key or not _sec.compare_digest(key, secret):
+        raise HTTPException(404)
+    if not _TG_TOKEN:
+        return {"sent": False, "reason": "bot disabled"}
+    with _NOTICE_LOCK:
+        if _NOTICE_FLAG.exists():
+            return {"sent": False, "reason": "already sent"}
+        targets = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+        _NOTICE_FLAG.parent.mkdir(exist_ok=True)
+        _NOTICE_FLAG.write_text(_json.dumps({"t": time.time(), "targets": len(targets)}))
+        ok = 0; failed = []
+        for cid in targets:
+            if _tg_send(cid, _NOTICE_TEXT):
+                ok += 1
+            else:
+                failed.append(cid)
+    return {"sent": True, "recipients": len(targets), "ok": ok, "failed": len(failed)}
+
+
 @app.get("/api/daily-scan")
 async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     """External scheduler trigger (GitHub Actions cron, Sun-Thu ~15:00 Cairo, after the 14:30
