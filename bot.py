@@ -893,9 +893,9 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
     elif score >= 2:
         rec_type = "شراء"; rec_emoji = "🟢"; direction = "long"
     elif score <= -4:
-        rec_type = "بيع قوي (شورت)"; rec_emoji = "🔴🔴"; direction = "short"
+        rec_type = "تجنب (اتجاه هابط)"; rec_emoji = "🔴"; direction = "neutral"
     elif score <= -2:
-        rec_type = "بيع (شورت)"; rec_emoji = "🔴"; direction = "short"
+        rec_type = "تجنب (اتجاه هابط)"; rec_emoji = "🔴"; direction = "neutral"
     else:
         rec_type = "انتظار"; rec_emoji = "⚪"; direction = "neutral"
 
@@ -1023,7 +1023,7 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
             rec_type = "انتظار"; rec_emoji = "⚪"; direction = "neutral"
             reasons.append(f"⏳ العائد/المخاطرة للهدف الأول 1:{rr1:.1f} أقل من 1.5 — مفيش صفقة")
         elif "قوي" in rec_type and not (_trend_ok and _mom_ok and _vol_ok):
-            rec_type = "شراء" if _up else "بيع (شورت)"; rec_emoji = "🟢" if _up else "🔴"
+            rec_type = "شراء"; rec_emoji = "🟢"
             _miss = [n for n, ok in (("الاتجاه", _trend_ok), ("الزخم", _mom_ok), ("الحجم", _vol_ok)) if not ok]
             reasons.append("ℹ️ مش 'قوي': " + "، ".join(_miss) + " مش مأكدين")
     return {
@@ -1338,11 +1338,11 @@ def detect_strong_setup(df: pd.DataFrame, symbol: str = "", idx_df: Optional[pd.
         if core_pump and score >= 7:
             signal_text = "🔥🔥 Pre-Pump مؤكد (شراء)"
         elif core_dump and score <= -7:
-            signal_text = "🔻🔻 Pre-Dump مؤكد (بيع/شورت)"
+            signal_text = "🔻🔻 هبوط قوي — لا شراء"
         elif core_pump or score >= 6:
             signal_text = "🔥 إشارة صعود قوية (شراء)"
         elif core_dump or score <= -6:
-            signal_text = "🔻 إشارة هبوط قوية (بيع/شورت)"
+            signal_text = "🔻 اتجاه هابط — لا شراء"
         elif score >= 4:
             signal_text = "🟢 مراقبة صعود جيدة"
         elif score <= -4:
@@ -1603,7 +1603,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("📊 توصية سهم معين",  callback_data="rec_one")],
         [InlineKeyboardButton("🔍 مسح كل الأسهم",   callback_data="scan_all")],
         [InlineKeyboardButton("🟢 أفضل فرص الشراء", callback_data="best_buy")],
-        [InlineKeyboardButton("🔴 أفضل فرص البيع (شورت)", callback_data="best_short")],
         [InlineKeyboardButton("🔥 مرشحات Pump",      callback_data="pump_scan")],
         [InlineKeyboardButton("📊 مؤشرات EGX30/70",  callback_data="egx_indices")],
         [InlineKeyboardButton("🔄 تحديث البيانات",  callback_data="refresh")],
@@ -1613,13 +1612,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 🇪🇬 *بوت توصيات البورصة المصرية*
 
 كل توصية بتشمل:
-• 📥 سعر الدخول (شراء أو بيع على المكشوف/شورت)
+• 📥 سعر الدخول (شراء)
 • 🎯 هدف ربح 1 و 2
 • 🛑 وقف الخسارة
 • 📐 نسبة المخاطرة/العائد
 • 🏗️ الدعوم والمقاومات (Pivot Points)
 
-📌 البوت بيدعم توصيات الشراء (Long) والبيع على المكشوف (Short Selling) مع تحليل AI مخصص لكل اتجاه.
+📌 البوت بيدعم توصيات الشراء (Long) فقط، مع تحليل AI.
 
 ابعت رمز السهم مباشرة أو اختار من القائمة:
 """
@@ -1898,7 +1897,7 @@ async def scan_all(update: Update, context: ContextTypes.DEFAULT_TYPE):
     summary += f"🟢🟢 شراء قوي: `{len(strong_buy)}` سهم\n"
     summary += f"🟢 شراء:       `{len(buy)}` سهم\n"
     summary += f"⚪ انتظار:     `{len(wait_list)}` سهم\n"
-    summary += f"🔴 بيع/تحذير: `{len(sell)}` سهم\n"
+    summary += f"🔴 تجنب (اتجاه هابط): `{len(sell)}` سهم\n"
     if errors:
         summary += f"\n⚠️ تعذّر جلب: `{'، '.join(errors[:5])}`"
     summary += "\n\n_التفاصيل في الرسائل التالية 👇_"
@@ -1915,21 +1914,6 @@ async def scan_all(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🎯 هدف:   `{r['target1']:.2f}` _(+{r['t1_pct']:.1f}%)_\n"
                 f"🛑 وقف:   `{r['stop_loss']:.2f}` _(-{r['sl_pct']:.1f}%)_\n"
                 f"🔢 نقاط:  `{r['score']:+d}` | RR: `1:{r['rr1']:.1f}`"
-            )
-            await msg.reply_text(text, parse_mode="Markdown")
-            await asyncio.sleep(0.3)
-    if sell:
-        await msg.reply_text("🔴 *توصيات بيع (شورت):*", parse_mode="Markdown")
-        for r in sell:
-            arrow = "🔺" if r["change"] >= 0 else "🔻"
-            rec_r = r["rec"]
-            text = (
-                f"{r['rec_emoji']} *{r['name'][:28]}*\n"
-                f"🏷️ `{r['symbol'].replace('.CA','')}` | {arrow}{r['change']:.1f}%\n"
-                f"📥 دخول شورت: `{rec_r['entry']:.2f}`\n"
-                f"🎯 هدف (تغطية): `{rec_r['target1']:.2f}` _(-{rec_r['t1_pct']:.1f}%)_\n"
-                f"🛑 وقف: `{rec_r['stop_loss']:.2f}` _(+{rec_r['sl_pct']:.1f}%)_\n"
-                f"🔢 نقاط: `{r['score']:+d}` | RR: `1:{rec_r['rr1']:.1f}`"
             )
             await msg.reply_text(text, parse_mode="Markdown")
             await asyncio.sleep(0.3)
@@ -1971,47 +1955,6 @@ async def best_buy(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text += f"*{i}. {r['name'][:25]}* (`{r['symbol'].replace('.CA','')}`)\n"
         text += f"💰 السعر: `{r['price']:.2f}` | {arrow}{r['change']:.1f}% | RSI: `{r['rsi']:.0f}`\n"
         text += f"📥 دخول: `{r['entry']:.2f}` | 🎯 هدف1: `{r['target1']:.2f}` (+{r['t1_pct']:.1f}%)\n"
-        text += f"🛑 وقف: `{r['stop_loss']:.2f}` | 📐 RR: `1:{r['rr1']:.1f}`\n\n"
-    text += "_للتوصية الكاملة: /rec + رمز السهم_\n"
-    text += "⚠️ _للمعلومات فقط — ليس نصيحة مالية_"
-    await wait.edit_text(text, parse_mode="Markdown")
-
-
-async def best_short(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = update.message or (update.callback_query.message if update.callback_query else None)
-    if not msg:
-        return
-    wait = await msg.reply_text("🔍 جاري البحث عن أفضل فرص البيع (شورت)...")
-    await asyncio.to_thread(build_liquidity_tiers, EGYPTIAN_STOCKS)
-    results = []
-    for symbol, name in EGYPTIAN_STOCKS.items():
-        try:
-            df = await asyncio.to_thread(fetch_data, symbol)
-            if df is None:
-                continue
-            ind        = calculate_indicators(df)
-            key_levels = find_key_levels(df)
-            rec        = generate_recommendation(df, ind, key_levels, symbol=symbol)
-            if rec["direction"] == "short" and rec["rr1"] >= 1.5:
-                results.append({
-                    "symbol": symbol, "name": name,
-                    "price": ind["price"], "change": ind["change_pct"],
-                    "rsi": ind.get("rsi", 0), **rec
-                })
-        except Exception as e:
-            logger.error(f"خطأ {symbol}: {e}")
-        await asyncio.sleep(0.5)
-    if not results:
-        await wait.edit_text("😔 لا توجد فرص بيع (شورت) قوية بنسبة مخاطرة/عائد مناسبة الآن.")
-        return
-    results.sort(key=lambda x: (-x["score"], x["rr1"]), reverse=True)
-    text  = "🔴 *أفضل فرص البيع (شورت) — البورصة المصرية*\n"
-    text += f"📅 {datetime.now().strftime('%Y-%m-%d')}\n\n"
-    for i, r in enumerate(results[:8], 1):
-        arrow = "🔺" if r["change"] >= 0 else "🔻"
-        text += f"*{i}. {r['name'][:25]}* (`{r['symbol'].replace('.CA','')}`)\n"
-        text += f"💰 السعر: `{r['price']:.2f}` | {arrow}{r['change']:.1f}% | RSI: `{r['rsi']:.0f}`\n"
-        text += f"📥 دخول شورت: `{r['entry']:.2f}` | 🎯 هدف: `{r['target1']:.2f}` (-{r['t1_pct']:.1f}%)\n"
         text += f"🛑 وقف: `{r['stop_loss']:.2f}` | 📐 RR: `1:{r['rr1']:.1f}`\n\n"
     text += "_للتوصية الكاملة: /rec + رمز السهم_\n"
     text += "⚠️ _للمعلومات فقط — ليس نصيحة مالية_"
@@ -2214,7 +2157,7 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
         direction  = setup.get("direction", "neutral")
         is_bearish = direction == "bearish"
         pump_badge = (
-            ("✅ Dump مؤكد (بيع/شورت)" if setup.get("core_dump") else "❌ لا يستوفي شروط الـ Dump")
+            "❌ لا يستوفي شروط الـ Pump (الاتجاه هابط — لا شراء)"
             if is_bearish else
             ("✅ Pump مؤكد (شراء)" if setup.get("core_pump") else "❌ لا يستوفي شروط الـ Pump")
         )
@@ -2225,22 +2168,16 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
         key_levels = find_key_levels(df)
         trade      = generate_recommendation(df, ind, key_levels, symbol=symbol)
 
-        title = "تحليل Dump (بيع/شورت)" if is_bearish else "تحليل Pump (شراء)"
+        title = "تحليل Pump — لا توجد إشارة شراء" if is_bearish else "تحليل Pump (شراء)"
         report  = f"🔥 *{title} — {name}*\n"
         report += f"🏷️ `{raw}` | 📅 {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n"
         report += f"💰 *السعر:* `{setup['price']:.2f}` جنيه {arrow} `{setup.get('price_change', 0):+.2f}%`\n"
         report += f"🎯 *الإشارة:* {setup['signal']} | 🔢 *نقاط:* `{setup['score']}`\n"
-        report += f"📌 *{'Dump' if is_bearish else 'Pump'}:* {pump_badge}\n"
+        report += f"📌 *Pump:* {pump_badge}\n"
         if setup.get("wyckoff_phase"):
             report += f"🧭 *Wyckoff:* {setup['wyckoff_phase']}\n"
         report += f"📊 RSI: `{setup['rsi']}` | RVOL: `{setup['rvol']}×`\n\n"
-        if trade["direction"] == "short":
-            report += (
-                f"📥 دخول شورت: `{trade['entry']:.2f}` | 🎯 هدف: `{trade['target1']:.2f}` "
-                f"_(-{trade['t1_pct']:.1f}%)_ | 🛑 وقف: `{trade['stop_loss']:.2f}` "
-                f"_(+{trade['sl_pct']:.1f}%)_ | RR `1:{trade['rr1']:.1f}`\n\n"
-            )
-        elif trade["direction"] == "long":
+        if trade["direction"] == "long":
             report += (
                 f"📥 دخول شراء: `{trade['entry']:.2f}` | 🎯 هدف: `{trade['target1']:.2f}` "
                 f"_(+{trade['t1_pct']:.1f}%)_ | 🛑 وقف: `{trade['stop_loss']:.2f}` "
@@ -2251,6 +2188,8 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
             report += f"  • {r}\n"
 
         await wait.edit_text(report, parse_mode="Markdown")
+        if is_bearish:
+            return  # buy-only: no AI short analysis
 
         prices  = df["Close"].tolist()[-30:]
         highs   = df["High"].tolist()[-30:]
@@ -2269,7 +2208,7 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if groq_client:
             ai_wait = await msg.reply_text(
-                "🤖 جاري تحليل AI للدامب..." if is_bearish else "🤖 جاري تحليل AI للبامب...",
+                "🤖 جاري تحليل AI للبامب...",
                 parse_mode="Markdown"
             )
             try:
@@ -2284,7 +2223,7 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
                 ai_text   = _groq_text(response)
                 header    = (
-                    f"🤖 *AI — تحليل {'Dump' if is_bearish else 'Pump'} — {raw}*\n"
+                    f"🤖 *AI — تحليل Pump — {raw}*\n"
                     f"💰 السعر: `{current:.4f}` | {ch_arrow} `{change:+.2f}%`\n"
                     f"{'─'*30}\n\n"
                 )
@@ -2330,7 +2269,7 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     wait = await msg.reply_text(
-        "🔥 جاري مسح مرشحي الـ Pump (شراء) والـ Dump (بيع/شورت)...\n"
+        "🔥 جاري مسح مرشحي الـ Pump (شراء)...\n"
         "_(تراكم/توزيع صامت + ضغط BB + كسر مقاومة/دعم + زخم — بيانات يومية)_\n"
         "⏳ انتظر دقيقتين...",
         parse_mode="Markdown"
@@ -2370,8 +2309,6 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
             }
             if setup["score"] >= 12:
                 results_bull.append(entry)
-            elif setup["score"] <= -10:
-                results_bear.append(entry)
         except Exception as e:
             logger.error(f"خطأ pump {symbol}: {e}")
 
@@ -2380,16 +2317,16 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
             try:
                 await wait.edit_text(
                     f"🔍 جاري المسح... {done}/{total} سهم\n"
-                    f"✅ لقينا {len(results_bull)} بامب و {len(results_bear)} دامب حتى الآن",
+                    f"✅ لقينا {len(results_bull)} بامب حتى الآن",
                     parse_mode="Markdown"
                 )
             except Exception:
                 pass
         await asyncio.sleep(0.2)
 
-    if not results_bull and not results_bear:
+    if not results_bull:
         await wait.edit_text(
-            "😔 لا توجد مرشحات Pump أو Dump حالياً\n_(لا يوجد حجم غير طبيعي أو اختراق)_",
+            "😔 لا توجد مرشحات Pump حالياً\n_(لا يوجد حجم غير طبيعي أو اختراق)_",
             parse_mode="Markdown"
         )
         return
@@ -2398,10 +2335,10 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     results_bear.sort(key=lambda x: x["score"])
 
     now  = datetime.now().strftime("%Y-%m-%d %H:%M")
-    summary  = f"🔥 *مرشحات Pump/Dump — البورصة المصرية*\n"
+    summary  = f"🔥 *مرشحات Pump — البورصة المصرية*\n"
     summary += f"📅 {now} | فُحص `{len(EGYPTIAN_STOCKS)}` سهم\n"
     summary += f"🟢 فرص شراء (Pump): `{len(results_bull)}`\n"
-    summary += f"🔴 فرص بيع/شورت (Dump): `{len(results_bear)}`\n\n"
+    summary += "\n"
     summary += "_لتحليل AI لسهم بعينه: /pump COMI_\n"
     summary += "⚠️ _للمعلومات فقط — ليس نصيحة مالية_"
     await wait.edit_text(summary, parse_mode="Markdown")
@@ -2423,22 +2360,6 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await msg.reply_text(text, parse_mode="Markdown")
         await asyncio.sleep(0.3)
 
-    if results_bear:
-        await msg.reply_text("🔴 *مرشحات Dump (بيع/شورت):*", parse_mode="Markdown")
-    for r in results_bear:
-        arrow = "🔺" if r["change"] >= 0 else "🔻"
-        badge = "🔻🔻" if r.get("core_dump") else ("🔻" if r["score"] <= -7 else "🟤")
-        text  = (
-            f"{badge} {r['signal']} *{r['name'][:28]}*\n"
-            f"🏷️ `{r['symbol'].replace('.CA','')}` | "
-            f"💰 `{r['price']:.2f}` | {arrow}{r['change']:.1f}%\n"
-            f"📊 RVOL: `{r['rvol']}x` | RSI: `{r['rsi']}` | 🔢 نقاط: `{r['score']}`\n"
-        )
-        if r.get("wyckoff_phase"):
-            text += f"🧭 {r['wyckoff_phase']}\n"
-        text += "  ".join(r["reasons"][:3])
-        await msg.reply_text(text, parse_mode="Markdown")
-        await asyncio.sleep(0.3)
 
 
 SMC_AI_SYSTEM = """أنت محلل متخصص حصريًا في منهجية Smart Money Concepts (SMC) لتحليل الأسهم والمؤشرات.
@@ -2603,8 +2524,6 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await scan_all(update, context)
     elif data == "best_buy":
         await best_buy(update, context)
-    elif data == "best_short":
-        await best_short(update, context)
     elif data == "list_stocks":
         await list_stocks(update, context)
     elif data == "refresh":
@@ -2680,7 +2599,6 @@ async def daily_report(context):
     logger.info(f"📊 إرسال التقرير اليومي لـ {len(SUBSCRIBED_USERS)} مستخدم...")
     await asyncio.to_thread(build_liquidity_tiers, EGYPTIAN_STOCKS)
     results      = []
-    short_results = []
     alerts  = []
     for symbol, name in EGYPTIAN_STOCKS.items():
         try:
@@ -2703,8 +2621,6 @@ async def daily_report(context):
             }
             if rec["direction"] == "long" and rec["score"] >= 2:
                 results.append(entry_data)
-            elif rec["direction"] == "short" and rec["score"] <= -2:
-                short_results.append(entry_data)
 
             if rec["direction"] == "long":
                 if price >= rec["target1"]:
@@ -2732,7 +2648,6 @@ async def daily_report(context):
             logger.error(f"خطأ daily {symbol}: {e}")
         await asyncio.sleep(0.4)
     results.sort(key=lambda x: x["score"], reverse=True)
-    short_results.sort(key=lambda x: x["score"])
     for chat_id in list(SUBSCRIBED_USERS):
         try:
             header = (
@@ -2740,7 +2655,6 @@ async def daily_report(context):
                 f"📅 {now.strftime('%Y-%m-%d')} | الساعة 07:00 ص\n\n"
                 f"✅ تم تحليل `{len(EGYPTIAN_STOCKS)}` سهم\n"
                 f"🟢 فرص شراء: `{len(results)}` سهم\n"
-                f"🔴 فرص بيع/شورت: `{len(short_results)}` سهم\n"
                 f"⚠️ تنبيهات: `{len(alerts)}`\n"
             )
             await context.bot.send_message(chat_id, header, parse_mode="Markdown")
@@ -2758,20 +2672,6 @@ async def daily_report(context):
                         f"📥 شراء:  `{r['entry']:.2f}`\n"
                         f"🎯 هدف:   `{r['target1']:.2f}` _(+{r['t1_pct']:.1f}%)_\n"
                         f"🛑 وقف:   `{r['stop_loss']:.2f}` _(-{r['sl_pct']:.1f}%)_\n"
-                        f"🔢 نقاط:  `{r['score']:+d}` | RR: `1:{r['rr1']:.1f}`"
-                    )
-                    await context.bot.send_message(chat_id, text, parse_mode="Markdown")
-                    await asyncio.sleep(0.4)
-            if short_results:
-                await context.bot.send_message(chat_id, "📉 *أفضل فرص البيع (شورت) اليوم:*", parse_mode="Markdown")
-                for r in short_results[:10]:
-                    arrow = "🔺" if r["change"] >= 0 else "🔻"
-                    text = (
-                        f"{r['rec_emoji']} *{r['name'][:28]}*\n"
-                        f"🏷️ `{r['symbol'].replace('.CA','')}` | {arrow}{r['change']:.1f}% | RSI:`{r['rsi']:.0f}`\n"
-                        f"📥 دخول شورت: `{r['entry']:.2f}`\n"
-                        f"🎯 هدف (تغطية): `{r['target1']:.2f}` _(-{r['t1_pct']:.1f}%)_\n"
-                        f"🛑 وقف: `{r['stop_loss']:.2f}` _(+{r['sl_pct']:.1f}%)_\n"
                         f"🔢 نقاط:  `{r['score']:+d}` | RR: `1:{r['rr1']:.1f}`"
                     )
                     await context.bot.send_message(chat_id, text, parse_mode="Markdown")
@@ -2825,8 +2725,6 @@ def main():
     app.add_handler(CommandHandler("r",           recommend_stock))
     app.add_handler(CommandHandler("scan",        scan_all))
     app.add_handler(CommandHandler("buy",         best_buy))
-    app.add_handler(CommandHandler("short",       best_short))
-    app.add_handler(CommandHandler("sell",        best_short))
     app.add_handler(CommandHandler("pump",        pump_scan))
     app.add_handler(CommandHandler("list",        list_stocks))
     app.add_handler(CommandHandler("smc",         smc_command))
@@ -2851,8 +2749,7 @@ def main():
             BotCommand("rec",         "توصية سهم — مثال: /rec COMI"),
             BotCommand("scan",        "مسح كل الأسهم"),
             BotCommand("buy",         "أفضل فرص الشراء"),
-            BotCommand("short",       "🔴 أفضل فرص البيع (شورت)"),
-            BotCommand("pump",        "🔥 مرشحات Pump/Dump + AI — مثال: /pump أو /pump COMI"),
+            BotCommand("pump",        "🔥 مرشحات Pump (شراء) + AI — مثال: /pump أو /pump COMI"),
             BotCommand("smc",         "🧠 تحليل SMC بالـ AI — مثال: /smc COMI"),
             BotCommand("egx",         "📊 تحليل مؤشري EGX30 و EGX70"),
             BotCommand("refresh",     "تحديث البيانات — مثال: /refresh COMI"),
