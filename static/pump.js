@@ -1,4 +1,4 @@
-/* Pump / Dump: port of the bot's /pump command + the indicators it uses (Bollinger, MACD, RVOL, Wyckoff range, 20d breakout levels) */
+/* Pump (buy-only): port of the bot's /pump command + the indicators it uses (Bollinger, MACD, RVOL, Wyckoff range, 20d breakout levels) */
 (function(){
 const css=document.createElement('style');css.textContent=`#p-pm{padding:0 0 20px}#p-pm .pb{display:flex;gap:6px;flex-wrap:wrap;padding:8px}
 #p-pm .pb button{background:#2a2e39;padding:6px 10px}#p-pm .pb button.hot{background:#c62828;color:#fff}
@@ -147,12 +147,12 @@ function enableInds(){['bb','macd','rvol','wyk','vol','vwap','obv'].forEach(k=>S
 async function run(){const sym=S.sym;lastSym=sym;const rep=document.getElementById('pmrep');rep.textContent='جاري التحليل...';
  try{const r=await fetch('/api/pump/'+sym);const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);if(sym!==S.sym)return;
   const s=j.setup,t=j.trade,bear=s.direction==='bearish',bull=s.direction==='bullish';
-  const badge=bear?(s.core_dump?'✅ Dump مؤكد (بيع/شورت)':'❌ لا يستوفي شروط الـ Dump'):(s.core_pump?'✅ Pump مؤكد (شراء)':'❌ لا يستوفي شروط الـ Pump');
+  const badge=bear?'❌ لا يستوفي شروط الـ Pump (الاتجاه هابط — لا شراء)':(s.core_pump?'✅ Pump مؤكد (شراء)':'❌ لا يستوفي شروط الـ Pump');
   let h=`<h3 style="margin:0 0 4px">${esc(j.name)} <small>(${esc(j.symbol)})</small></h3>
-  <span class="badge ${bull?'bu':bear?'be':'ne'}">${esc(s.signal)}</span> <span class="badge ${s.core_pump?'bu':s.core_dump?'be':'ne'}">${badge}</span><br>
+  <span class="badge ${bull?'bu':bear?'be':'ne'}">${esc(s.signal)}</span> <span class="badge ${s.core_pump?'bu':'ne'}">${badge}</span><br>
   السعر <b>${f2(s.price)}</b> <span class="${s.price_change>=0?'up':'dn'}">${s.price_change>=0?'+':''}${f2(s.price_change)}%</span> | نقاط <b>${s.score}</b> | RSI <b>${s.rsi}</b> | RVOL <b>${s.rvol}×</b><br>`;
   if(s.wyckoff_phase)h+=`🧭 Wyckoff: ${esc(s.wyckoff_phase)}<br>`;
-  if(t&&(t.direction==='long'||t.direction==='short'))h+=`${t.direction==='long'?'📥 دخول شراء':'📥 دخول شورت'} <b>${f2(t.entry)}</b> | 🎯 هدف <b>${f2(t.target1)}</b> (${t.direction==='long'?'+':'-'}${f2(t.t1_pct)}%) | 🛑 وقف <b>${f2(t.stop_loss)}</b> | RR 1:${f2(t.rr1)}<br>`;
+  if(t&&t.direction==='long')h+=`📥 دخول شراء <b>${f2(t.entry)}</b> | 🎯 هدف <b>${f2(t.target1)}</b> (+${f2(t.t1_pct)}%) | 🛑 وقف <b>${f2(t.stop_loss)}</b> | RR 1:${f2(t.rr1)}<br>`;
   h+=`<b>الأسباب:</b><ul>${(s.reasons||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><div class="disc">كشف تقريبي بالسعر والحجم. للمعلومات فقط وليس نصيحة مالية. بيانات متأخرة ~15 دقيقة.</div><div id="pmaibox"></div>`;
   rep.innerHTML=h;enableInds()}
  catch(e){rep.textContent='⚠️ '+e.message}}
@@ -212,10 +212,10 @@ function bindFilt(){const g=id=>document.getElementById(id);if(!g('pfq'))return;
  g('pfclr').onclick=()=>{Object.keys(FILT).forEach(k=>{if(k!=='_open'&&k!=='sort')FILT[k]=typeof FILT[k]==='boolean'?false:''});FILT.sort='score';saveF();rerender()};
  const det=g('pmfildet');if(det)det.ontoggle=()=>{FILT._open=det.open;saveF()}}
 const PATN={double_bottom:'قاع مزدوج (W) 🟢',double_top:'قمة مزدوجة (M) 🔻',inverse_hs:'رأس وكتفين مقلوب 🟢',head_shoulders:'رأس وكتفين 🔻'};
-function patHTML(j){const p=j.patterns||[];if(!p.length)return '';return '<div class="rep"><b>📐 نماذج سعرية (كسر خط العنق النهارده)</b><br><small>معلومة مش إشارة دخول: الاختبار التاريخي ما أثبتش ميزة على السوق. الهابطة للتحذير بس.</small></div>'+p.map(x=>`<div class="sc" onclick="go('${x.symbol}')"><b>${esc(x.symbol)}</b> ${esc(x.name||'')}<br><span class="${x.dir==='long'?'up':'dn'}">${PATN[x.kind]||x.kind}</span> | ${f2(x.price)}<br>خط العنق <b>${f2(x.neck)}</b> | 🎯 هدف النموذج <b>${f2(x.target)}</b> (${x.dir==='long'?'+':'-'}${f2(x.t_pct)}%) | 🛑 وقف <b>${f2(x.stop)}</b> (${x.dir==='long'?'-':'+'}${f2(x.s_pct)}%) | RR 1:${f2(x.rr)}</div>`).join('')}
+function patHTML(j){const p=(j.patterns||[]).filter(x=>x.dir==='long');if(!p.length)return '';return '<div class="rep"><b>📐 نماذج سعرية (كسر خط العنق النهارده)</b><br><small>معلومة مش إشارة دخول: الاختبار التاريخي ما أثبتش ميزة على السوق.</small></div>'+p.map(x=>`<div class="sc" onclick="go('${x.symbol}')"><b>${esc(x.symbol)}</b> ${esc(x.name||'')}<br><span class="${x.dir==='long'?'up':'dn'}">${PATN[x.kind]||x.kind}</span> | ${f2(x.price)}<br>خط العنق <b>${f2(x.neck)}</b> | 🎯 هدف النموذج <b>${f2(x.target)}</b> (${x.dir==='long'?'+':'-'}${f2(x.t_pct)}%) | 🛑 وقف <b>${f2(x.stop)}</b> (${x.dir==='long'?'-':'+'}${f2(x.s_pct)}%) | RR 1:${f2(x.rr)}</div>`).join('')}
 function renderDone(j,lbl){const box=document.getElementById('pmscanbox');
  const bs=applyF(j.bull||[]),br=applyF(j.bear||[]);
- box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج دي ظاهرة ليك بس على جهازك، ومفيش إشارات اتبعتت منها.</div>':''}<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 12)</b><br>🟢 شراء: ${j.bull.length} · مطابق للفلاتر: ${bs.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+filtHTML(j)+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(bs.length?'<div class="rep"><b>🟢 Pump</b></div>'+bs.map(x=>row(x,'up')).join(''):'')+(br.length?'<div class="rep"><b>🔻 Dump</b></div>'+br.map(x=>row(x,'dn')).join(''):'')+(!bs.length&&!br.length?'<div class="rep">مفيش نتايج مطابقة للفلاتر الحالية — خففها شوية.</div>':'')+patHTML(j)+gateNoteOf(j);
+ box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج دي ظاهرة ليك بس على جهازك، ومفيش إشارات اتبعتت منها.</div>':''}<div class="rep"><b>مرشحات Pump (${lbl}، شراء فقط، نقاط ≥ 12)</b><br>🟢 شراء: ${j.bull.length} · مطابق للفلاتر: ${bs.length}<br>تم مسح ${j.total-(j.nodata||[]).length-(j.short||[]).length} من ${j.total} سهم</div>`+filtHTML(j)+(((j.nodata||[]).length+(j.short||[]).length)?`<details class="rep"><summary>⚠️ بدون بيانات كافية (${(j.nodata||[]).length+(j.short||[]).length})</summary>${[...(j.nodata||[]),...(j.short||[])].join('، ')}</details>`:'')+(bs.length?'<div class="rep"><b>🟢 Pump</b></div>'+bs.map(x=>row(x,'up')).join(''):'')+(!bs.length?'<div class="rep">مفيش نتايج مطابقة للفلاتر الحالية — خففها شوية.</div>':'')+patHTML(j)+gateNoteOf(j);
  bindFilt()}
 /* visitor identity + admin key: every browser gets a random vid; the admin opens the ?adm= link
    once (bot command /site) and his scans become the shared ones everyone sees. Without the key
@@ -249,8 +249,7 @@ async function scan(refresh,tf,auto){const box=document.getElementById('pmscanbo
   if(j.state==='running'){
    const bs=applyF(j.bull||[]),br=applyF(j.bear||[]);
    box.innerHTML=`${j.private?'<div class="rep">🔒 مسح خاص بيك — النتايج ظاهرة ليك بس على جهازك.</div>':''}<div class="rep">🔍 جاري المسح (${lbl})... ${j.done}/${j.total} — 🟢 ${j.bull.length} بامب</div>`+filtHTML(j)
-    +(bs.length?'<div class="rep"><b>🟢 Pump لحد دلوقتي</b></div>'+bs.map(x=>row(x,'up')).join(''):'')
-    +(br.length?'<div class="rep"><b>🔻 Dump لحد دلوقتي</b></div>'+br.map(x=>row(x,'dn')).join(''):'');
+    +(bs.length?'<div class="rep"><b>🟢 Pump لحد دلوقتي</b></div>'+bs.map(x=>row(x,'up')).join(''):'');
    clearTimeout(poll);poll=setTimeout(()=>scan(0,tf,1),4000);return}
   if(j.state==='error'){box.innerHTML=`<div class="rep">⚠️ المسح وقف بمشكلة (${lbl}): ${esc(j.error||'غير معروفة')}<br>اضغط "Scan" للمحاولة تاني.</div>`;
   if(autoTF===tf){clearTimeout(autoTimer);const w=AUTO_WAIT[tf]||5;autoSt(`<div class="rep">⚠️ مسح (${lbl}) فشل — هحاول تاني بعد ~${w} دقيقة</div>`);autoTimer=setTimeout(()=>{if(autoTF===tf)scan(1,tf)},w*60000)}
