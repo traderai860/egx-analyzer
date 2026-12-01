@@ -1316,15 +1316,17 @@ def _tg_poll():
             time.sleep(5)
 
 
-def _tg_signal(tf, e, kind, gate=True, owner=None):
+def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
     """One Telegram message per new signal, deduped per tf/symbol/kind/day. Shared scan: to every
     active subscriber. Private scan (owner set): DM to the owner only, per-owner in-memory dedup."""
     if not _TG_TOKEN:
         return
-    if _SIG_PAUSED and not owner:
+    if _SIG_PAUSED and not owner and not only:
         return
     key = f"{_tg_today()}:{tf}:{e['symbol']}:{kind}"
-    if owner:
+    if only:
+        pass  # one-off test to a single chat: no dedup, nothing recorded
+    elif owner:
         with _TG_LOCK:
             seen = _TG_SENT_PRIV.setdefault(owner, set())
             if key in seen:
@@ -1361,14 +1363,18 @@ def _tg_signal(tf, e, kind, gate=True, owner=None):
         txt += "\n⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة"
     if owner:
         txt += "\n🔒 من مسحك الخاص — ليك بس"
+    if prefix:
+        txt = prefix + txt
     with _TG_LOCK:
-        if owner:
+        if only:
+            targets = [only]
+        elif owner:
             # DM only when the owner is a Telegram chat id; site-visitor vids get no Telegram send (never broadcast)
             targets = [owner] if (str(owner).isdigit() and len(str(owner)) <= 11) else []
         else:
             targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
     for cid in targets:
-        _tg_send(cid, txt, kb=(_sig_kb() if (cid == _TG_ADMIN and not owner) else None))
+        _tg_send(cid, txt, kb=(_sig_kb() if (cid == _TG_ADMIN and not owner and not only) else None))
 
 
 if _TG_TOKEN:
@@ -1549,6 +1555,42 @@ def _egx_traded_today():
 _NOTICE_TEXT = "تنبيه: تجاهلوا إشارات النهارده، اتبعتت بالغلط أثناء تعديلات على النظام. الإشارات التلقائية واقفة حالياً."
 _NOTICE_FLAG = Path("data/notice_signals_sent.json")
 _NOTICE_LOCK = threading.Lock()
+
+
+_TSIG_FLAG = Path("data/test_signal_sent.json")
+
+
+@app.get("/api/send-test-signal")
+async def send_test_signal_api(key: str = "", sym: str = ""):
+    """One-off test signal to the ADMIN chat only (never subscribers), labelled as a test. Once only."""
+    import secrets as _sec, re as _re
+    secret = os.environ.get("DAILY_SCAN_SECRET", "")
+    if not secret or not key or not _sec.compare_digest(key, secret):
+        raise HTTPException(404)
+    if not _TG_TOKEN or not _TG_ADMIN:
+        return {"sent": False, "reason": "bot disabled"}
+    sym = (sym or "").upper()
+    if not _re.fullmatch(r"[A-Z0-9]{2,8}", sym):
+        return {"sent": False, "reason": "bad symbol"}
+    if _TSIG_FLAG.exists():
+        return {"sent": False, "reason": "already sent"}
+    df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=250, interval="1D"))
+    idx_df = None
+    try:
+        idx_df = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=60, interval="1D"))
+    except Exception:
+        pass
+    st = bot.detect_strong_setup(df, sym + ".CA", idx_df=idx_df)
+    if not st or st["signal"] == "ERROR" or st["score"] < _BULL_MIN_SCORE:
+        return {"sent": False, "reason": "not a bull pick now", "score": (st or {}).get("score")}
+    e = _clean({"symbol": sym, "name": (bot.EGYPTIAN_STOCKS.get(sym + ".CA") or ""), "price": st["price"], "change": st.get("price_change", 0),
+                "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
+                "wyckoff_phase": st.get("wyckoff_phase"), "volbrk": st.get("vol_breakout"), "rs": st.get("rs_pct")})
+    e.update(_scan_trade(df, sym + ".CA", "long"))
+    _TSIG_FLAG.parent.mkdir(exist_ok=True)
+    _TSIG_FLAG.write_text(_json.dumps({"t": time.time(), "sym": sym}))
+    _tg_signal("1D", e, "pump", gate=_market_gate_ok(), only=_TG_ADMIN, prefix="🧪 اختبار وليست للدخول\n\n")
+    return {"sent": True, "to": "admin", "sym": sym, "score": e["score"]}
 
 
 @app.get("/api/send-notice")
