@@ -522,7 +522,10 @@ const NEED={trend:2,ray:2,extended:2,arrow:2,fib:2,rect:2,ellipse:2,measure:2,zo
 /* multi-point tools: path/polyline are open-ended; Elliott tools auto-finish at a fixed anchor count and label each anchor */
 const ELL={elliott5:['0','1','2','3','4','5'],elliott3:['A','B','C'],elliotttri:['A','B','C','D','E'],elliottdbl:['W','X','Y'],elliotttpl:['W','X','Y','X','Z']};
 const isPath=t=>t==='path'||t==='polyline'||!!ELL[t];
-const ext=(a,b,both)=>{const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1,k=4000/l;return[both?{x:a.x-dx*k,y:a.y-dy*k}:a,{x:a.x+dx*k,y:a.y+dy*k}]};
+/* ray / extended line: clip the infinite line to the visible canvas. (A fixed 4000px length from the start point vanished whenever zooming put the start point further than that off-screen.) */
+const ext=(a,b,both)=>{const dx=b.x-a.x,dy=b.y-a.y;if(!dx&&!dy)return[a,b];const M=60,xl=-M,xh=(OW||2000)+M,yl=-M,yh=(OH||1200)+M;let t0=both?-Infinity:0,t1=Infinity;
+ for(const[o,d,lo,hi]of[[a.x,dx,xl,xh],[a.y,dy,yl,yh]]){if(!d){if(o<lo||o>hi)return[a,a]}else{let u=(lo-o)/d,v=(hi-o)/d;if(u>v){const s=u;u=v;v=s}t0=Math.max(t0,u);t1=Math.min(t1,v)}}
+ if(!(t0<=t1))return[a,a];return[{x:a.x+dx*t0,y:a.y+dy*t0},{x:a.x+dx*t1,y:a.y+dy*t1}]};
 function chanDy(d){if(d.pts.length<3)return 0;const[a,b,c]=d.pts,l0=t2l(a.t),l1=t2l(b.t),l2=t2l(c.t);if(l1===l0)return 0;const lp=a.p+(b.p-a.p)*(l2-l0)/(l1-l0);const y1=Y(c.p),y2=Y(lp);return y1==null||y2==null?0:y1-y2}
 const px=d=>d.pts.map(p=>({x:X(p.t),y:Y(p.p)}));
 const dseg=(x,y,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((x-a.x)*dx+(y-a.y)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(x-(a.x+t*dx),y-(a.y+t*dy))};
