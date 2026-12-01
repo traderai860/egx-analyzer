@@ -1,11 +1,11 @@
 /* Drawing layers panel: create / rename / delete / reorder, active layer, show-hide, lock. State lives in LY (index.html), saved per stock. */
 (function(){
-const css=document.createElement('style');css.textContent=`#lypanel{position:absolute;right:56px;top:46px;z-index:32;width:290px;max-width:92vw;max-height:70vh;overflow:auto;background:#1e222d;border:1px solid #2a2e39;border-radius:10px;padding:8px;box-shadow:0 8px 24px #000b;direction:rtl;color:#d1d4dc;font-size:13px}
+const css=document.createElement('style');css.textContent=`#lypanel{position:absolute;right:56px;top:46px;z-index:32;width:310px;max-width:92vw;max-height:70vh;overflow:auto;background:#1e222d;border:1px solid #2a2e39;border-radius:10px;padding:8px;box-shadow:0 8px 24px #000b;direction:rtl;color:#d1d4dc;font-size:13px}
 #lypanel .lyh{display:flex;align-items:center;gap:6px;margin-bottom:6px}#lypanel .lyh b{flex:1}
-#lypanel .lyr{display:flex;align-items:center;gap:3px;padding:5px 4px;border-radius:7px;border:1px solid transparent}
+#lypanel .lyr{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px 4px;border-radius:7px;border:1px solid transparent}
 #lypanel .lyr.act{background:#2a2e39;border-color:#2962ff}#lypanel .lyr.off .lyn{opacity:.45;text-decoration:line-through}
-#lypanel .lyn{flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#lypanel button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:6px;padding:4px 6px;cursor:pointer;font:inherit;min-width:28px}
+#lypanel .lyn{flex:1 1 100%;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lypanel button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:6px;padding:5px 8px;cursor:pointer;font:inherit;min-width:34px}
 #lypanel button.on{background:#c62828;color:#fff}#lypanel button:disabled{opacity:.3}
 #lypanel small{color:#787b86;display:block;margin-top:6px;line-height:1.5}`;document.head.appendChild(css);
 const esc=s=>String(s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
