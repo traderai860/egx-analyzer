@@ -1385,8 +1385,48 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
         _tg_send(cid, txt, kb=(_sig_kb() if (cid == _TG_ADMIN and not owner and not only) else None))
 
 
+_TG_CMDS_USER = [
+    ("start", "الاشتراك وبدء البوت"),
+    ("scan", "مسح الأسهم (شراء فقط) على الفريم اللي تختاره"),
+    ("alert", "تنبيه سعر، مثال: /alert COMI 25.5"),
+    ("alerts", "عرض تنبيهاتك"),
+    ("delalert", "مسح تنبيه، مثال: /delalert 1 أو /delalert الكل"),
+    ("stop", "إيقاف الاشتراك"),
+]
+_TG_CMDS_ADMIN = _TG_CMDS_USER + [
+    ("signals", "تشغيل أو إيقاف الإشارات"),
+    ("users", "المشتركين وحالتهم"),
+    ("activate", "تفعيل مشترك: /activate id [أيام]"),
+    ("deactivate", "إلغاء تفعيل مشترك: /deactivate id"),
+    ("site", "لينك الموقع كأدمن"),
+]
+
+
+def _tg_call(method, payload=None):
+    import requests as _rq
+    try:
+        r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/{method}", json=payload or {}, timeout=10)
+        return r.json()
+    except Exception as ex:
+        return {"ok": False, "error": str(ex)[:120]}
+
+
+def _tg_setup_menu():
+    """Commands menu (the button next to the message box): user commands for everyone, admin extras only in the admin chat."""
+    out = {}
+    cm = lambda L: [{"command": c, "description": d} for c, d in L]
+    out["set_default"] = _tg_call("setMyCommands", {"commands": cm(_TG_CMDS_USER), "scope": {"type": "default"}})
+    out["set_private"] = _tg_call("setMyCommands", {"commands": cm(_TG_CMDS_USER), "scope": {"type": "all_private_chats"}})
+    if _TG_ADMIN:
+        out["set_admin"] = _tg_call("setMyCommands", {"commands": cm(_TG_CMDS_ADMIN), "scope": {"type": "chat", "chat_id": int(_TG_ADMIN)}})
+        out["menu_admin"] = _tg_call("setChatMenuButton", {"chat_id": int(_TG_ADMIN), "menu_button": {"type": "commands"}})
+    out["menu_default"] = _tg_call("setChatMenuButton", {"menu_button": {"type": "commands"}})
+    return out
+
+
 if _TG_TOKEN:
     _subs_load()
+    threading.Thread(target=_tg_setup_menu, daemon=True).start()
     print(f"tg: bot wiring up, admin={_TG_ADMIN}, subs={len(_TG_SUBS)}, store={_TG_STORE}", flush=True)
     threading.Thread(target=_tg_poll, daemon=True).start()
     threading.Thread(target=_tg_alert_loop, daemon=True).start()
@@ -1577,6 +1617,26 @@ _NOTICE_LOCK = threading.Lock()
 
 
 _TSIG_FLAG = Path("data/test_signal_sent.json")
+
+
+@app.get("/api/tg-menu")
+async def tg_menu_api(key: str = "", apply: int = 0):
+    """Admin only: (re)apply the Telegram commands menu and return getMyCommands / getChatMenuButton results."""
+    import secrets as _sec
+    secret = os.environ.get("DAILY_SCAN_SECRET", "")
+    if not secret or not key or not _sec.compare_digest(key, secret):
+        raise HTTPException(404)
+    if not _TG_TOKEN:
+        return {"ok": False, "reason": "bot disabled"}
+    res = {"applied": _tg_setup_menu()} if apply else {}
+    ad = int(_TG_ADMIN) if _TG_ADMIN else None
+    res["get_default"] = _tg_call("getMyCommands", {"scope": {"type": "default"}})
+    res["get_private"] = _tg_call("getMyCommands", {"scope": {"type": "all_private_chats"}})
+    if ad:
+        res["get_admin"] = _tg_call("getMyCommands", {"scope": {"type": "chat", "chat_id": ad}})
+        res["menu_admin"] = _tg_call("getChatMenuButton", {"chat_id": ad})
+    res["menu_default"] = _tg_call("getChatMenuButton", {})
+    return res
 
 
 @app.get("/api/send-test-signal")
