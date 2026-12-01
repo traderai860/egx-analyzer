@@ -41,7 +41,7 @@ function lon(t,body,geo){const T=Tof(t),prec=1.3969713*T,[ex,ey]=planetXY(t,0);l
  else{const[px,py]=planetXY(t,body);if(geo){x=px-ex;y=py-ey}else{x=px;y=py}}
  const a=ang(x,y);return isMoon&&geo?a:(a+prec)%360}
 const BODIES=[['mer','عطارد',1,'#c0c0c0'],['ven','الزهرة',2,'#ff00ff'],['sun','الشمس',9,'#ffeb3b'],['moon','القمر',10,'#ffffff'],['mar','المريخ',3,'#f44336'],['jup','المشتري',4,'#ff9800'],['sat','زحل',5,'#00bcd4'],['ura','أورانوس',6,'#009688'],['nep','نبتون',7,'#2962ff'],['plu','بلوتو',8,'#9c27b0']];
-const defCfg={on:{mer:1,ven:1,sun:1,moon:0,mar:1,jup:1,sat:1,ura:0,nep:0,plu:0},geo:true,helio:false,unit:0,days:60,fut:true,panel:true,labels:true,wrap:false};
+const defCfg={on:{mer:1,ven:1,sun:1,moon:0,mar:1,jup:1,sat:1,ura:0,nep:0,plu:0},geo:true,helio:false,unit:0,days:60,fut:true,panel:true,labels:true,wrap:false,zone:false,zd:3,cross:false};
 const cfg=Object.assign({},defCfg,LS('egx_gann',{}));cfg.wrap=false;cfg.on=Object.assign({},defCfg.on,cfg.on);
 const save=()=>SV('egx_gann',cfg);
 const akey=()=>'egx_gann_a_'+S.sym;
@@ -92,6 +92,17 @@ function drawGann(c){
   if(cfg.labels&&cfg.fut){const k=Math.min(tr.kmax,Math.round((G.tl+cfg.days*86400-G.t0)/G.step));const x=gX(G.t0+k*G.step),y=Y(tr.P[k-tr.kmin]);
    if(x!=null&&y!=null){c.globalAlpha=1;c.font='11px system-ui';const txt=tr.nm+(tr.geo?'':' (H) ')+' '+tr.P[k-tr.kmin].toFixed(2);c.fillStyle=tr.col;const w=c.measureText(txt).width;c.fillText(txt,Math.min(x+4,W-w-2),y-3)}}
   c.globalAlpha=1}
+ if(cfg.zone||cfg.cross){const kk=G.tracks.length?G.tracks[0]:null;
+  if(kk){const i0=Math.max(kk.kmin,Math.floor((ta-G.t0)/G.step)-1),i1=Math.min(kk.kmax,Math.ceil((tb-G.t0)/G.step)+1);
+   if(cfg.zone){const hw=Math.max(0,cfg.zd||0)*G.u;
+    for(const tr of G.tracks){const up=[],dn=[];
+     for(let k=i0;k<=i1;k++){const x=gX(G.t0+k*G.step),v=tr.P[k-tr.kmin],y1=Y(v+hw),y2=Y(v-hw);if(x==null||y1==null||y2==null||!isFinite(y1)||!isFinite(y2)||Math.abs(v)>1e6)continue;up.push([x,y1]);dn.push([x,y2])}
+     if(up.length>1){c.globalAlpha=.16*(cfg.op==null?1:cfg.op)*(tr.geo?1:.6);c.fillStyle=tr.col;c.beginPath();up.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));for(let i=dn.length-1;i>=0;i--)c.lineTo(dn[i][0],dn[i][1]);c.closePath();c.fill();c.globalAlpha=1}}}
+   if(cfg.cross){let n=0;c.lineWidth=1.5;c.strokeStyle='#fff';
+    for(let a=0;a<G.tracks.length&&n<80;a++)for(let b=a+1;b<G.tracks.length&&n<80;b++){const A=G.tracks[a],B=G.tracks[b];
+     for(let k=i0+1;k<=i1;k++){const d0=A.P[k-1-A.kmin]-B.P[k-1-B.kmin],d1=A.P[k-A.kmin]-B.P[k-B.kmin];
+      if(d0===0||d0*d1>=0&&d1!==0)continue;if(!isFinite(d0)||!isFinite(d1))continue;const f=d0/(d0-d1),t=G.t0+(k-1+f)*G.step,v=A.P[k-1-A.kmin]+(A.P[k-A.kmin]-A.P[k-1-A.kmin])*f,x=gX(t),y=Y(v);
+      if(x==null||y==null||x<0||x>W||y<0||y>H)continue;c.fillStyle=A.col;c.beginPath();c.arc(x,y,4,0,7);c.fill();c.strokeStyle='#fff';c.stroke();n++}}}}}
  /* separator for "now" */
  const nx=gX(G.tl);if(nx!=null){c.strokeStyle='rgba(255,255,255,.25)';c.setLineDash([4,4]);c.beginPath();c.moveTo(nx,0);c.lineTo(nx,H);c.stroke();c.setLineDash([])}
  if(ax!=null&&ay!=null){c.fillStyle='#fff';c.strokeStyle='#2962ff';c.lineWidth=2;c.beginPath();c.arc(ax,ay,5,0,7);c.fill();c.stroke();c.fillStyle='#fff';c.font='12px system-ui';c.fillText('⚓ '+anchor.p.toFixed(2)+(anchor.kind==='H'?' قمة':' قاع'),Math.min(Math.max(ax+8,2),W-110),ay+(anchor.kind==='H'?-10:18))}
@@ -115,9 +126,9 @@ box.innerHTML=`<div class="hd"><span>🪐 Gann الكواكب</span><button clas
 <div><button class="gb" id="ghi">آخر قمة</button><button class="gb" id="glo">آخر قاع</button><button class="gb" id="gclr">مسح</button></div>
 <div class="disc" id="ginfo" style="margin:4px 0"></div>
 <div class="chips" id="gchips"></div>
-<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label> <label><input type="checkbox" id="gwrap"> لفّ ±180° (خطوط متقطعة)</label></div>
+<div><label><input type="checkbox" id="ggeo"> Geo</label> <label><input type="checkbox" id="ghel"> Helio</label> <label><input type="checkbox" id="gfut"> مستقبل</label> <label><input type="checkbox" id="glab"> أسماء</label> <label><input type="checkbox" id="gpan"> جدول</label> <label><input type="checkbox" id="gzone"> منطقة حول الخط</label> <label><input type="checkbox" id="gcross"> تقاطع الخطوط</label> <label><input type="checkbox" id="gwrap"> لفّ ±180° (خطوط متقطعة)</label></div>
 <div style="margin:4px 0">وحدة السعر لكل درجة: <input type="number" id="gunit" step="any" min="0" placeholder="تلقائي"></div>
-<div style="margin:4px 0">أيام المستقبل: <input type="number" id="gdays" min="5" max="365"></div>
+<div style="margin:4px 0">عرض المنطقة (± درجة): <input type="number" id="gzd" min="0" max="30" step="0.5"></div><div style="margin:4px 0">أيام المستقبل: <input type="number" id="gdays" min="5" max="365"></div>
 <div style="margin:4px 0">سُمك الخطوط: <select id="glw"><option value="0.6">رفيع</option><option value="1">عادي</option><option value="1.6">سميك</option><option value="2.2">أسمك</option></select> شفافية: <input type="range" id="gop" min="20" max="100" style="width:80px;vertical-align:middle"> <button class="gb" id="grc">ألوان افتراضية</button></div>
 <table id="gpanelTbl"></table></div>`;
 $('chartwrap').appendChild(box);
@@ -125,13 +136,14 @@ const ch=$('gchips');BODIES.forEach(([id,nm,b,col])=>{const l=document.createEle
 ch.addEventListener('input',e=>{const id=e.target.dataset&&e.target.dataset.gc;if(!id)return;cfg.cols=cfg.cols||{};cfg.cols[id]=e.target.value;e.target.previousSibling.style.color=e.target.value;save();cache=null;dirty=true})
 function syncUI(){box.style.display=S.tgl.gann?'block':'none';
  ch.querySelectorAll('input').forEach(i=>i.checked=!!cfg.on[i.dataset.b]);
- $('ggeo').checked=cfg.geo;$('ghel').checked=cfg.helio;$('gfut').checked=cfg.fut;$('glab').checked=cfg.labels;$('gpan').checked=cfg.panel;$('gwrap').checked=cfg.wrap;$('gunit').value=cfg.unit||'';$('gdays').value=cfg.days;
+ $('ggeo').checked=cfg.geo;$('ghel').checked=cfg.helio;$('gfut').checked=cfg.fut;$('glab').checked=cfg.labels;$('gpan').checked=cfg.panel;$('gwrap').checked=cfg.wrap;$('gunit').value=cfg.unit||'';$('gzone').checked=!!cfg.zone;$('gcross').checked=!!cfg.cross;$('gzd').value=cfg.zd;$('gdays').value=cfg.days;
  $('gpick').classList.toggle('on',picking);
  $('ginfo').textContent=picking?'اضغط على الشمعة (فوق/تحت منتصفها = قمة أو قاع)':anchor?`النقطة: ${anchor.kind==='H'?'قمة':'قاع'} ${anchor.p.toFixed(2)} بتاريخ ${fmtT(anchor.t,{day:'numeric',month:'short',year:'numeric'})} | 1° = ${(unit()).toPrecision(3)}`:'حدّد نقطة البداية (قمة أو قاع) علشان الخطوط تترسم منها'}
 ch.onchange=e=>{if(!e.target.dataset.b)return;cfg.on[e.target.dataset.b]=e.target.checked?1:0;save();cache=null;dirty=true};
 $('ggeo').onchange=e=>{cfg.geo=e.target.checked;save();dirty=true};$('ghel').onchange=e=>{cfg.helio=e.target.checked;save();dirty=true};
 $('gfut').onchange=e=>{cfg.fut=e.target.checked;save();dirty=true};$('glab').onchange=e=>{cfg.labels=e.target.checked;save();dirty=true};
 $('gwrap').onchange=e=>{cfg.wrap=e.target.checked;save();cache=null;dirty=true};
+$('gzone').onchange=e=>{cfg.zone=e.target.checked;save();dirty=true};$('gcross').onchange=e=>{cfg.cross=e.target.checked;save();dirty=true};$('gzd').onchange=e=>{cfg.zd=Math.min(30,Math.max(0,+e.target.value||0));save();dirty=true};
 $('gpan').onchange=e=>{cfg.panel=e.target.checked;save();dirty=true};
 $('gunit').onchange=e=>{cfg.unit=Math.max(0,+e.target.value||0);save();syncUI();dirty=true};
 $('glw').value=String(cfg.lw||1);$('gop').value=Math.round((cfg.op==null?1:cfg.op)*100);
