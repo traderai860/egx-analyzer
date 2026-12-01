@@ -2368,7 +2368,7 @@ async def pump_scan(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "reasons":       setup["reasons"],
                 "wyckoff_phase": setup.get("wyckoff_phase"),
             }
-            if setup["score"] >= 10:
+            if setup["score"] >= 12:
                 results_bull.append(entry)
             elif setup["score"] <= -10:
                 results_bear.append(entry)
