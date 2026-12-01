@@ -384,6 +384,7 @@ async def models():
 # ---------- Pump / Dump (نفس منطق أمر /pump في البوت) ----------
 import threading, concurrent.futures as _cf
 import pandas as _pd
+import patterns as _patterns
 
 
 def _pump_series(df, n=140):
@@ -483,7 +484,7 @@ _MAX_SCANS = 2     # concurrent scan jobs cap: TradingView rate limits
 
 
 def _new_pscan():
-    return {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": [], "mkt_gate": True}
+    return {"state": "idle", "done": 0, "total": 0, "t": 0, "bull": [], "bear": [], "nodata": [], "short": [], "patterns": [], "mkt_gate": True}
 
 
 def _pscan_state(tf, owner=None):
@@ -847,7 +848,7 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     for x in new[:10]:
         lines.append(f"⭐ {x['symbol']} {x.get('name', '')} | نقاط {x['score']} | RVOL {x['rvol']}× | {x['price']} ({'+' if x.get('change', 0) >= 0 else ''}{x.get('change', 0)}%)")
         if x.get("entry") and x.get("target") and x.get("stop"):
-            lines.append(f"   📥 دخول {x['entry']} | 🎯 {x['target']} (+{x.get('t_pct', 0)}%) | 🛑 {x['stop']} | RR 1:{x.get('rr', 0)}")
+            lines.append(f"   📥 دخول {x['entry']} | 🎯 {x['target']} (+{x.get('t_pct', 0)}%) | 🛑 {x['stop']} (-{round(abs(x['entry'] - x['stop']) / x['entry'] * 100, 1)}%) | RR 1:{x.get('rr', 0)}")
     if len(new) > 10:
         lines.append(f"+{len(new) - 10} غيرهم على الموقع")
     if not fallback:
@@ -1316,6 +1317,9 @@ def _tg_poll():
             time.sleep(5)
 
 
+_PAT_AR = {"double_bottom": "قاع مزدوج (W) صاعد", "double_top": "قمة مزدوجة (M) هابط", "inverse_hs": "رأس وكتفين مقلوب (صاعد)", "head_shoulders": "رأس وكتفين (هابط)"}
+
+
 def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
     """One Telegram message per new signal, deduped per tf/symbol/kind/day. Shared scan: to every
     active subscriber. Private scan (owner set): DM to the owner only, per-owner in-memory dedup."""
@@ -1353,12 +1357,16 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
     wl = _wyk_line(e.get("wyckoff_phase"))
     if wl:
         txt += "\n" + wl
+    if e.get("pattern"):
+        _pk = e["pattern"]
+        txt += f"\n📐 نموذج: {_PAT_AR.get(_pk['kind'], _pk['kind'])} | خط العنق {_pk['neck']} | هدف النموذج {_pk['target']} | وقف تحت العنق {_pk['stop']}"
     if e.get("rs") is not None:
         txt += f"\n💪 القوة النسبية مقابل المؤشر: {'+' if e['rs'] >= 0 else ''}{e['rs']}%"
     if e.get("entry") and e.get("target") and e.get("stop"):
         sign = "+" if kind == "pump" else "-"
+        _sp = round(abs(e['entry'] - e['stop']) / e['entry'] * 100, 1) if e.get('entry') else 0
         txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
-                f"\n🛑 وقف خسارة: {e['stop']} | RR 1:{e.get('rr', 0)}")
+                f"\n🛑 وقف خسارة: {e['stop']} (-{_sp}%) | RR 1:{e.get('rr', 0)}")
     if not gate:
         txt += "\n⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة"
     if owner:
@@ -1459,7 +1467,7 @@ def _pump_scan_job(tf="1D", owner=None):
     loop_mode = shared and bool(_pscan.get("loop"))  # set by the site auto-scan button (admin key only)
     admin_only = bool(_pscan.get("admin_only"))  # dry-run flag from /api/daily-scan?admin=1
     dry = bool(_pscan.get("dry"))  # admin preview from the site: shared results, no Telegram signals
-    _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], error="", batch=None, mkt_gate=_gate)
+    _pscan.update(state="prep", done=0, total=0, bull=[], bear=[], nodata=[], short=[], patterns=[], error="", batch=None, mkt_gate=_gate)
     ts, cached = _stocks_cache
     res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
     idx = {i["symbol"] for i in tv_data.INDICES}
@@ -1503,6 +1511,17 @@ def _pump_scan_job(tf="1D", owner=None):
             e["atr_pct"] = _ap
             e["priority"] = bool(_is_wyk_event(st.get("wyckoff")) and _ap is not None and _ap <= _prio_cap(tf))
             e["strong"] = _strong_buy(e, df)
+            try:  # chart patterns breaking out on the last bar; shown separately, never part of the score or the signals
+                for pt in _patterns.scan_df(df):
+                    px = float(st["price"]); ent = px
+                    _pscan["patterns"].append(_clean({"symbol": sym, "name": name, "price": st["price"], "kind": pt["kind"], "dir": pt["dir"],
+                        "neck": round(pt["neck"], 2), "target": round(pt["target"], 2), "stop": round(pt["stop"], 2),
+                        "t_pct": round(abs(pt["target"] - ent) / ent * 100, 1), "s_pct": round(abs(pt["stop"] - ent) / ent * 100, 1),
+                        "rr": round(abs(pt["target"] - ent) / max(abs(pt["stop"] - ent), 1e-9), 2), "score": st["score"]}))
+                    if pt["dir"] == "long":
+                        e["pattern"] = {"kind": pt["kind"], "neck": round(pt["neck"], 2), "target": round(pt["target"], 2), "stop": round(pt["stop"], 2)}
+            except Exception:
+                pass
             if st["score"] >= _BULL_MIN_SCORE:  # market gate no longer suppresses picks; it only drives the warning
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e)
@@ -1696,7 +1715,7 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: i
             show = priv if _pscan_vis(priv) else glob
         # a poll without vid and without the admin key never triggers anything
 
-    out = {"tf": tf, **{k: show.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "mkt_gate", "batch")}}
+    out = {"tf": tf, **{k: show.get(k) for k in ("state", "done", "total", "bull", "bear", "nodata", "short", "patterns", "mkt_gate", "batch")}}
     out["private"] = show is not glob
     if is_adm:
         out["admin"] = True
