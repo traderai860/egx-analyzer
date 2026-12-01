@@ -255,7 +255,7 @@ async function loadBars(keep){
  finally{clearTimeout(warmTimer);if(barsInFlight===key)barsInFlight=null}}
 function setTF(tf){S.tf=tf;SV('egx_tf',tf);document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===tf));loadBars(false)}
 document.querySelectorAll('.tfb').forEach(b=>b.onclick=()=>setTF(b.dataset.tf));
-setInterval(()=>{if(!document.hidden)loadBars(true).then(()=>setTimeout(alertTick,300))},60000);
+setInterval(()=>{if(!document.hidden&&!D.creating&&!D.drag)loadBars(true).then(()=>setTimeout(alertTick,300))},60000);
 $('reload').onclick=()=>loadBars(true);
 $('forceupd').onclick=async()=>{$('forceupd').textContent='...بيتحدث';try{const r=await navigator.serviceWorker.getRegistrations();for(const x of r)await x.unregister();const ks=await caches.keys();for(const k of ks)await caches.delete(k)}catch(e){}location.reload()};
 
@@ -363,6 +363,7 @@ const TOOLS=[
  ['eye','إخفاء/إظهار الرسومات','<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'],
  ['alerts','تنبيهات خطوط الرسم (L) — صوت وإشعار لما السعر يكسر خط ترند أو مستوى','<path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/>'],
  ['trash','حذف كل الرسومات','<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>'],
+ ['stay','ابقى في وضع الرسم بعد كل رسمة (شغال/مقفول). اخرج بـ Esc أو زرار المؤشر','<path d="M4 8a6 6 0 0 1 10-3l2 2M20 16a6 6 0 0 1-10 3l-2-2"/><path d="M16 3v4h-4M8 21v-4h4"/>'],
  ['savefile','حفظ نسخة احتياطية كاملة لكل الأسهم (Ctrl+S)','<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'],
  ['loadfile','استرجاع / استيراد من ملف نسخة احتياطية','<path d="M3 7h6l2 2h10v11H3z"/><path d="M12 18v-6M9 15l3-3 3 3"/>']];
 const KM={t:'trend',h:'hline',v:'vline',f:'fib',r:'rect',b:'brush',n:'text',x:'extended',a:'arrow',e:'ellipse',c:'channel',m:'measure',z:'zoom',q:'cursor',p:'path'};
@@ -689,12 +690,14 @@ function render(){const c=ctx;c.setTransform(DPR,0,0,DPR,0,0);c.direction='ltr';
  D.list.forEach(d=>drawOne(c,d,d.id===D.sel));
  if(D.creating)drawOne(c,D.creating,true);
  c.restore()}
-let lastSig='',lastD='';
+let lastSig='',lastD='',_drLock=false;
 const dSig=()=>(D.list||[]).map(d=>(d.pts||[]).map(p=>p&&p.p!=null?(+p.p).toFixed(2):'').join(',')).join(';');
 (function loop(){requestAnimationFrame(loop);const r=ts().getVisibleLogicalRange();
  const sig=[r&&r.from,r&&r.to,Y(100),Y(0),OW,OH,S.bars.length,S.bars.length?S.bars[S.bars.length-1].close:0].join('|');
  const ds=dSig();
- if(ds!==lastD){lastD=ds;if(!S.free&&!S.zoomP){const ps=chart.priceScale('right');ps.applyOptions({autoScale:false});ps.applyOptions({autoScale:true})}}
+ const _dr=!!(D.creating||D.drag||D.tool!=='cursor');
+ if(_dr!==_drLock){_drLock=_dr;chart.applyOptions({handleScroll:{mouseWheel:true,pressedMouseMove:!_dr,horzTouchDrag:!_dr,vertTouchDrag:!_dr},handleScale:{mouseWheel:true,pinch:!_dr,axisPressedMouseMove:true,axisDoubleClickReset:true}})}
+ if(ds!==lastD&&!D.creating&&!D.drag){lastD=ds;if(!S.free&&!S.zoomP){const ps=chart.priceScale('right');ps.applyOptions({autoScale:false});ps.applyOptions({autoScale:true})}}
  if(dirty||sig!==lastSig){lastSig=sig;dirty=false;render()}})();
 
 /* ---------- التفاعل ---------- */
@@ -711,7 +714,8 @@ function straightFrom(d,x,y,s){if(!shiftDown||!d||d.pts.length<2)return s;const 
 const ONE=['hline','vline','text','emoji','hray'];
 function shouldCapture(x,y){if(!inPane(x,y))return false;if(D.creating||D.tool!=='cursor')return true;if(D.locked)return false;return !!hitAll(x,y)}
 function finish(d){D.creating=null;if(d.type==='zoom'){doZoom(d);D.tool='cursor';toolUI();dirty=true;return}if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
- D.list.push(d);D.sel=d.id;D.tool='cursor';saveDr();selUI();toolUI();dirty=true}
+ const keep=D.stay!==false&&D.tool!=='cursor'&&d.type!=='measure'&&d.type!=='zoom';
+ D.list.push(d);D.sel=d.id;if(!keep)D.tool='cursor';saveDr();selUI();toolUI();dirty=true}
 /* end a multi-point path/polyline: drop the live preview anchor, keep it when it has 2+ real anchors */
 function endPath(n){const c=D.creating;if(!c||!isPath(c.type))return false;
  n=n||1;while(n-->0&&c.pts.length>1)c.pts.pop();
