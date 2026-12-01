@@ -284,8 +284,17 @@ let ctrlDown=false,shiftDown=false;
 let TPL=LS('egx_tpl',[]);
 const COLORS=['#2962ff','#ef5350','#26a69a','#f0b90b','#ab47bc','#ffffff'];
 const dkey=()=>'egx_dr_'+S.sym;
+/* ---- layers: each drawing carries d.ly (layer id; missing = the default layer). Layers are saved per stock in egx_ly_<SYM>, so backups carry them. ---- */
+const LY0=()=>({list:[{id:'L0',name:'الأساسية',hide:0,lock:0}],act:'L0'});
+let LY=LY0();
+const lyKey=()=>'egx_ly_'+S.sym;
+function loadLy(){let v=LS(lyKey(),null);if(!v||!Array.isArray(v.list)||!v.list.length)v=LY0();if(!v.list.some(l=>l.id==='L0')){}LY=v;if(!LY.list.some(l=>l.id===LY.act))LY.act=LY.list[0].id;try{window.lyRender&&window.lyRender()}catch(e){}}
+function saveLy(){SV(lyKey(),LY);try{window.lyRender&&window.lyRender()}catch(e){}}
+const lyGet=d=>{const id=(d&&d.ly)||'L0';return LY.list.find(l=>l.id===id)||LY.list[0]};
+const lyOff=d=>!!(d&&!d.temp&&d!==D.creating&&lyGet(d).hide);
+const lyLk=d=>!!(d&&lyGet(d).lock);
 let UNDO=[],REDO=[],lastSer=null;
-function loadDr(){D.list=LS(dkey(),[]);D.sel=null;D.creating=null;UNDO=[];REDO=[];try{D.fit=drawRange()}catch(e){D.fit={lo:null,hi:null}};lastSer=JSON.stringify(D.list.filter(d=>!d.temp));selUI()}
+function loadDr(){loadLy();D.list=LS(dkey(),[]);D.sel=null;D.creating=null;UNDO=[];REDO=[];try{D.fit=drawRange()}catch(e){D.fit={lo:null,hi:null}};lastSer=JSON.stringify(D.list.filter(d=>!d.temp));selUI()}
 function saveDr(){const v=D.list.filter(d=>!d.temp);const ser=JSON.stringify(v);if(ser!==lastSer){if(lastSer!==null){UNDO.push(lastSer);if(UNDO.length>60)UNDO.shift()}lastSer=ser;REDO=[]}if(typeof AL==='object')AL={};SV(dkey(),v)}
 function undoDr(){if(!UNDO.length)return;REDO.push(lastSer);lastSer=UNDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
 function redoDr(){if(!REDO.length)return;UNDO.push(lastSer);lastSer=REDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
@@ -321,7 +330,7 @@ function fireAlert(d,lp,px){beep();const nm={trend:'خط اتجاه',ray:'شعا
  const up=px>=lp;toast(`🔔 ${S.sym} — السعر (${f(px)}) ${up?'اخترق فوق':'كسر تحت'} ${nm} عند ${f(lp)}`);
  if(window.Notification&&Notification.permission==='granted'){try{new Notification(`🔔 تنبيه ${S.sym}`,{body:`السعر (${f(px)}) ${up?'اخترق فوق':'كسر تحت'} ${nm} عند ${f(lp)}`})}catch(e){}}}
 function checkAlerts(px,t){if(!ALERTS||px==null)return;
- D.list.forEach(d=>{if(!AL_TYPES.includes(d.type)||d.temp)return;const lp=lineAt(d,t);if(lp==null)return;
+ D.list.forEach(d=>{if(!AL_TYPES.includes(d.type)||d.temp||lyOff(d))return;const lp=lineAt(d,t);if(lp==null)return;
   const side=px>=lp?1:-1,prev=AL[d.id];AL[d.id]=side;
   if(prev!=null&&prev!==side)fireAlert(d,lp,px)})}
 function alertTick(){try{if(document.hidden)return;
@@ -395,7 +404,7 @@ function resetZoom(){S.zoomP=null;S.free=false;SV('egx_free',false);applyScale()
 function doZoom(d){const[a,b]=d.pts,l1=t2l(a.t),l2=t2l(b.t);if(Math.abs(l1-l2)<3||Math.abs(a.p-b.p)<=0)return;
  S.zoomP={min:Math.min(a.p,b.p),max:Math.max(a.p,b.p)};ts().setVisibleLogicalRange({from:Math.min(l1,l2),to:Math.max(l1,l2)});dirty=true}
 function drawRange(){let lo=null,hi=null,fib=false;const put=v=>{if(typeof v!=='number'||!isFinite(v))return;lo=lo==null?v:Math.min(lo,v);hi=hi==null?v:Math.max(hi,v)};
- (D.list||[]).forEach(d=>{if(!d||!d.pts)return;d.pts.forEach(p=>put(p&&p.p));
+ (D.list||[]).forEach(d=>{if(!d||!d.pts||lyOff(d))return;d.pts.forEach(p=>put(p&&p.p));
   if(d.type&&/fib/i.test(d.type))fib=true;
   if(d.type==='fib'){try{fibLevels(d).forEach(L=>put(L.p))}catch(e){}}});
  if(fib&&lo!=null&&hi!=null&&hi>lo)hi+=(hi-lo)*0.62;
@@ -427,22 +436,25 @@ function selUI(){const sb=$('selbar'),d=D.list.find(x=>x.id===D.sel);
  sb.innerHTML=COLORS.map(c=>`<i data-c="${c}" style="background:${c}" class="${d.color===c?'on':''}"></i>`).join('')
   +`<input type="color" id="ccol" value="${d.color||'#2962ff'}" title="لون مخصص">`
   +[1,2,3,4].map(w=>`<button class="lw${(d.lw||2)===w?' on':''}" data-w="${w}">${w}px</button>`).join('')
+  +(LY.list.length>1?`<select id="lysel" title="انقل الرسمة لطبقة تانية" style="background:#131722;color:#d1d4dc;border:1px solid #2a2e39;border-radius:6px;padding:3px;max-width:120px">${LY.list.map(l=>`<option value="${l.id}"${l.id===lyGet(d).id?' selected':''}>🗂 ${l.name.replace(/[<>&"]/g,'')}</option>`).join('')}</select>`:'')
   +`<button id="setb" title="إعدادات الرسم">⚙️ إعدادات</button>`
   +`<button id="tplb" title="قوالب الرسم">📋 قالب</button>`
   +`<button id="delb">🗑 حذف</button>`;
  sb.querySelectorAll('i').forEach(i=>i.onclick=()=>{d.color=i.dataset.c;D.color=d.color;SV('egx_color',D.color);saveCfg(d);saveDr();selUI();dirty=true});
  $('ccol').oninput=e=>{d.color=e.target.value;D.color=d.color;SV('egx_color',D.color);saveCfg(d);saveDr();dirty=true};
  sb.querySelectorAll('button.lw').forEach(b=>b.onclick=()=>{d.lw=+b.dataset.w;D.lw=d.lw;SV('egx_lw',D.lw);saveCfg(d);saveDr();selUI();dirty=true});
+ if($('lysel'))$('lysel').onchange=e=>{d.ly=e.target.value;saveDr();selUI();dirty=true;try{window.lyRender&&window.lyRender()}catch(x){}};
  $('setb').onclick=()=>dsOpen(d);
  $('tplb').onclick=()=>tplMenu(d);
  $('delb').onclick=()=>delSel()}
-function exportDr(){const data={app:'egx-analyzer',version:1,sym:S.sym,savedAt:new Date().toISOString(),drawings:D.list.filter(d=>!d.temp)};
+function exportDr(){const data={app:'egx-analyzer',version:1,sym:S.sym,savedAt:new Date().toISOString(),drawings:D.list.filter(d=>!d.temp),layers:LY};
  const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});const a=document.createElement('a');
  a.href=URL.createObjectURL(blob);a.download=`egx-${S.sym}-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 function importDr(file){const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);const list=Array.isArray(j)?j:(j.drawings||[]);
   if(!list.length)throw new Error('empty');
   if(D.list.length&&!confirm(`عندك ${D.list.length} رسم على ${S.sym}. استبدالهم بـ ${list.length} رسم من الملف؟`))return;
+  if(j&&j.layers&&Array.isArray(j.layers.list)&&j.layers.list.length){LY=j.layers;if(!LY.list.some(l=>l.id===LY.act))LY.act=LY.list[0].id;saveLy()}
   D.list=list.map(d=>({...d,id:d.id||uid()}));D.sel=null;saveDr();selUI();dirty=true;
   alert(`تم استعادة ${list.length} رسم على ${S.sym}`)}catch(e){alert('الملف مش صالح — لازم يكون ملف تحليل حفظناه من هنا')}};r.readAsText(file)}
 /* ---- لوحة إعدادات الرسمة (تتفتح من الزرار، بوتوم شيت على الموبايل) ---- */
@@ -550,7 +562,7 @@ function hit(d,x,y){const q=px(d);if(q.some(p=>p.x==null||p.y==null))return null
  case'text':case'emoji':{const w=(d.text||'').length*(d.type==='emoji'?26:9)+8,h=d.type==='emoji'?30:20;return x>=q[0].x-4&&x<=q[0].x+w&&y>=q[0].y-h&&y<=q[0].y+4?{b:1}:null}
  case'brush':case'path':case'polyline':case'elliott5':case'elliott3':case'elliotttri':case'elliottdbl':case'elliotttpl':for(let i=1;i<q.length;i++)if(q[i].x!=null&&q[i-1].x!=null&&dseg(x,y,q[i-1],q[i])<=T)return{b:1};return null}
  return null}
-function hitAll(x,y){if(D.hidden)return null;for(let i=D.list.length-1;i>=0;i--){const h=hit(D.list[i],x,y);if(h)return{d:D.list[i],h}}return null}
+function hitAll(x,y){if(D.hidden)return null;for(let i=D.list.length-1;i>=0;i--){if(lyOff(D.list[i])||lyLk(D.list[i]))continue;const h=hit(D.list[i],x,y);if(h)return{d:D.list[i],h}}return null}
 
 function drawOne0(c,d,sel){const q=px(d);if(q.some(p=>p.x==null||p.y==null))return;if(window.XD&&XD.types[d.type]){XD.draw(c,d,q,sel);return}const col=d.color||'#2962ff',W=paneW();
  c.strokeStyle=col;c.fillStyle=col;c.lineWidth=d.lw||2;c.setLineDash([]);
@@ -690,7 +702,8 @@ function render(){const c=ctx;c.setTransform(DPR,0,0,DPR,0,0);c.direction='ltr';
   c.fillStyle='#363a45';c.fillRect(lx,paneH()+1,w,ts().height()-2);c.fillStyle='#fff';c.fillText(txt,lx+8,paneH()+ts().height()/2+4)}}
  if(D.hidden)return;
  c.save();c.beginPath();c.rect(0,0,paneW(),paneH());c.clip();
- D.list.forEach(d=>drawOne(c,d,d.id===D.sel));
+ {let arr=D.list.filter(d=>!lyOff(d));if(LY.list.length>1){const ix={};LY.list.forEach((l,i)=>ix[l.id]=i);arr=arr.map((d,i)=>[d,i]).sort((a,b)=>((ix[a[0].ly||'L0']||0)-(ix[b[0].ly||'L0']||0))||a[1]-b[1]).map(a=>a[0])}
+  arr.forEach(d=>drawOne(c,d,d.id===D.sel))}
  if(D.creating)drawOne(c,D.creating,true);
  c.restore()}
 let lastSig='',lastD='',_drLock=false;
@@ -718,6 +731,7 @@ const ONE=['hline','vline','text','emoji','hray'];
 function shouldCapture(x,y){if(!inPane(x,y))return false;if(D.creating||D.tool!=='cursor')return true;if(D.locked)return false;return !!hitAll(x,y)}
 function finish(d){D.creating=null;if(d.type==='zoom'){doZoom(d);D.tool='cursor';toolUI();dirty=true;return}if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
  const keep=D.stay!==false&&D.tool!=='cursor'&&d.type!=='measure'&&d.type!=='zoom';
+ if(!d.temp){const L=LY.list.find(l=>l.id===LY.act)||LY.list[0];d.ly=L.id;if(L.hide||L.lock){L.hide=0;L.lock=0;saveLy();toast&&toast('🗂 الطبقة "'+L.name+'" اتفعلت عشان الرسمة تظهر')}}
  D.list.push(d);D.sel=d.id;if(!keep)D.tool='cursor';saveDr();selUI();toolUI();dirty=true}
 /* end a multi-point path/polyline: drop the live preview anchor, keep it when it has 2+ real anchors */
 function endPath(n){const c=D.creating;if(!c||!isPath(c.type))return false;
@@ -755,7 +769,7 @@ function onUp(e){const{x,y}=rel(e);
  if(D.drag){const g=D.drag;D.drag=null;if(g.dup&&JSON.stringify(g.dup.pts)===JSON.stringify(g.orig)){D.list=D.list.filter(x=>x!==g.dup);D.sel=null;selUI();dirty=true}else saveDr()}}
 let LD=null;
 wrap.addEventListener('pointerdown',e=>{if(e.button>0||D.creating||D.tool!=='cursor'||inUI(e)||(e.target&&e.target.tagName==='INPUT'))return;const{x,y}=rel(e);if(!inPane(x,y))return;
- for(let i=D.list.length-1;i>=0;i--){const d=D.list[i],b=LB[d.id];if(d.label&&!d.lock&&b&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h&&d.type!=='text'&&d.type!=='emoji'){LD={d,x0:x,y0:y,ox:d.tox||0,oy:d.toy||0,m:0};D.sel=d.id;selUI();e.stopImmediatePropagation();e.preventDefault();return}}},true);
+ for(let i=D.list.length-1;i>=0;i--){const d=D.list[i],b=LB[d.id];if(!lyOff(d)&&!lyLk(d)&&d.label&&!d.lock&&b&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h&&d.type!=='text'&&d.type!=='emoji'){LD={d,x0:x,y0:y,ox:d.tox||0,oy:d.toy||0,m:0};D.sel=d.id;selUI();e.stopImmediatePropagation();e.preventDefault();return}}},true);
 window.addEventListener('pointermove',e=>{if(!LD)return;const{x,y}=rel(e);if(Math.hypot(x-LD.x0,y-LD.y0)>3)LD.m=1;LD.d.tox=LD.ox+x-LD.x0;LD.d.toy=LD.oy+y-LD.y0;dirty=true},true);
 window.addEventListener('pointerup',e=>{if(!LD)return;if(LD.m)saveDr();else{LD.d.tox=LD.ox;LD.d.toy=LD.oy}LD=null},true);
 wrap.addEventListener('pointerdown',onDown,true);
@@ -901,4 +915,4 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script>(function(){var e=document.getElementById('dlapp');if(e&&(/Electron/i.test(navigator.userAgent)||matchMedia('(display-mode: standalone)').matches||!/Windows/i.test(navigator.userAgent)&&false))e.style.display='none'})()</script><script src="/static/backup.js?v=4"></script><script src="/static/extras.js?v=5"></script><script src="/static/portfolio.js?v=2"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=11"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
+</script><script>(function(){var e=document.getElementById('dlapp');if(e&&(/Electron/i.test(navigator.userAgent)||matchMedia('(display-mode: standalone)').matches||!/Windows/i.test(navigator.userAgent)&&false))e.style.display='none'})()</script><script src="/static/backup.js?v=4"></script><script src="/static/extras.js?v=5"></script><script src="/static/portfolio.js?v=2"></script><script src="/static/gann.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=11"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=12"></script><script src="/static/layers.js?v=1"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.addEventListener('controllerchange',()=>{if(window.__rl)return;window.__rl=1;location.reload()});navigator.serviceWorker.register("/sw.js")})}</script></body></html>
