@@ -530,6 +530,7 @@ _TG_SENT_PRIV = {}  # owner -> set of dedup keys: private-scan signals, in-memor
 _TG_SUBS = {}   # chat_id(str) -> {name, username, status(pending/active/inactive), expires}
 _TG_ALERTS = {}  # chat_id(str) -> [{sym, name, target, dir, set_at}]: server-side price alerts, DM'd to their owner only (durable copy rides in the subs store payload)
 _TG_STORE = "local"   # repo | gist | local
+_SIG_PAUSED = True    # automatic signal broadcasts (daily scan batch + shared-scan pick messages). Default OFF; the admin toggles it with /signals or the button, saved in the subscribers store
 _TG_REPO_SHA = None
 _TG_LOCK = threading.Lock()
 _TG_TF_AR = {"5": "5 دقايق", "15": "15 دقيقة", "30": "30 دقيقة", "60": "ساعة", "240": "4 ساعات", "1D": "يومي", "1W": "أسبوعي"}
@@ -604,6 +605,9 @@ def _subs_load():
             data = {}
     _TG_SUBS = data.get("subs", {}) if isinstance(data, dict) else {}
     _TG_ALERTS = data.get("alerts", {}) if isinstance(data, dict) else {}
+    global _SIG_PAUSED
+    if isinstance(data, dict) and "sig_paused" in data:
+        _SIG_PAUSED = bool(data.get("sig_paused"))
     for _cid, _s in list(_TG_SUBS.items()):  # drop legacy unused fields
         if isinstance(_s, dict):
             _s.pop("requested_at", None)
@@ -617,7 +621,7 @@ def _subs_load():
 
 def _subs_save():
     global _TG_REPO_SHA
-    payload = {"subs": _TG_SUBS, "alerts": _TG_ALERTS, "updated": _tg_today()}
+    payload = {"subs": _TG_SUBS, "alerts": _TG_ALERTS, "sig_paused": _SIG_PAUSED, "updated": _tg_today()}
     try:
         _TG_SUBS_FILE.parent.mkdir(exist_ok=True)
         _TG_SUBS_FILE.write_text(_json.dumps(payload, ensure_ascii=False))
@@ -775,6 +779,23 @@ def _daily_prev_save(cur, admin_only=False, sent=None):
         pass
 
 
+def _sig_kb():
+    if _SIG_PAUSED:
+        return [[{"text": "▶️ شغّل الإشارات", "callback_data": "sg:on"}]]
+    return [[{"text": "⏸ وقف الإشارات", "callback_data": "sg:off"}]]
+
+
+def _sig_status_text():
+    return ("⏸ الإشارات التلقائية موقوفة (لا مسح يومي ولا رسائل للمشتركين)." if _SIG_PAUSED
+            else "▶️ الإشارات التلقائية شغالة (المسح اليومي بعد الإغلاق + رسائل الإشارات للمشتركين).")
+
+
+def _sig_set(paused):
+    global _SIG_PAUSED
+    _SIG_PAUSED = bool(paused)
+    _subs_save()
+
+
 def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     """Auto-scan batch: one Telegram message to the admin AND every active, approved subscriber
     (status active + not expired; pending/inactive/removed never get it). Contents:
@@ -795,6 +816,8 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     nothing, and no baseline advances, so the real run still sees its picks as new.
     Manual scans and bot scan buttons are untouched: those still use _tg_signal per pick."""
     if not _TG_TOKEN or not _TG_ADMIN:
+        return
+    if _SIG_PAUSED and not admin_only:
         return
     bull = pscan.get("bull", [])
     strong = [x for x in bull if x.get("strong")]
@@ -837,7 +860,7 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     body = "\n".join(lines)
     subs = [] if admin_only else [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
     footer = "\n📨 تجريبي: للأدمن بس (مش للمشتركين)" if admin_only else f"\n📨 اتبعت لـ {len(subs)} مشترك مفعّل"
-    ok = _tg_send(_TG_ADMIN, body + footer)
+    ok = _tg_send(_TG_ADMIN, body + footer, kb=_sig_kb())
     for cid in subs:
         _tg_send(cid, body)
     pscan["batch"] = {"kind": "fallback" if fallback else "strong", "picks": [x["symbol"] for x in new],
@@ -967,6 +990,11 @@ def _tg_callback(q):
     if frm_id != _TG_ADMIN:
         _tg_answer_cb(qid, "الأزرار دي للأدمن بس")
         return
+    if data in ("sg:on", "sg:off"):
+        _sig_set(data == "sg:off")
+        _tg_answer_cb(qid, "اتوقفت ⏸" if _SIG_PAUSED else "اشتغلت ▶️")
+        _tg_send(_TG_ADMIN, _sig_status_text(), kb=_sig_kb())
+        return
     msg = q.get("message", {})
     mid = msg.get("message_id")
     base = (msg.get("text") or "").split("\n")[0]
@@ -1076,7 +1104,12 @@ def _tg_handle(msg):
             _tg_send(cid, "تنبيهات السعر للمشتركين النشطين بس. ابعت /start للاشتراك.")
         return
     if cid == _TG_ADMIN and txt.startswith("/"):
-        if txt.startswith("/users"):
+        if txt.startswith("/signals"):
+            _a = txt.split()[1:2]
+            if _a and _a[0] in ("on", "off"):
+                _sig_set(_a[0] == "off")
+            _tg_send(cid, _sig_status_text(), kb=_sig_kb())
+        elif txt.startswith("/users"):
             _tg_send(cid, _tg_admin(txt), kb=_users_kb())
         else:
             _tg_send(cid, _tg_admin(txt))
@@ -1288,6 +1321,8 @@ def _tg_signal(tf, e, kind, gate=True, owner=None):
     active subscriber. Private scan (owner set): DM to the owner only, per-owner in-memory dedup."""
     if not _TG_TOKEN:
         return
+    if _SIG_PAUSED and not owner:
+        return
     key = f"{_tg_today()}:{tf}:{e['symbol']}:{kind}"
     if owner:
         with _TG_LOCK:
@@ -1333,7 +1368,7 @@ def _tg_signal(tf, e, kind, gate=True, owner=None):
         else:
             targets = [cid for cid in _TG_SUBS if _sub_active(cid)]
     for cid in targets:
-        _tg_send(cid, txt)
+        _tg_send(cid, txt, kb=(_sig_kb() if (cid == _TG_ADMIN and not owner) else None))
 
 
 if _TG_TOKEN:
@@ -1508,6 +1543,8 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     # external scheduler URL never has to carry the admin key
     if not secret or not key or not (_sec.compare_digest(key, secret) or _sec.compare_digest(key, scan_tok)):
         raise HTTPException(404)
+    if _SIG_PAUSED and not admin:
+        return {"started": False, "reason": "signals paused"}
     if not _egx_traded_today():
         return {"started": False, "reason": "no EGX bar today (holiday or data unavailable)"}
     if not force:
