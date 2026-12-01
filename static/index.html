@@ -285,7 +285,7 @@ let TPL=LS('egx_tpl',[]);
 const COLORS=['#2962ff','#ef5350','#26a69a','#f0b90b','#ab47bc','#ffffff'];
 const dkey=()=>'egx_dr_'+S.sym;
 let UNDO=[],REDO=[],lastSer=null;
-function loadDr(){D.list=LS(dkey(),[]);D.sel=null;D.creating=null;UNDO=[];REDO=[];lastSer=JSON.stringify(D.list.filter(d=>!d.temp));selUI()}
+function loadDr(){D.list=LS(dkey(),[]);D.sel=null;D.creating=null;UNDO=[];REDO=[];try{D.fit=drawRange()}catch(e){D.fit={lo:null,hi:null}};lastSer=JSON.stringify(D.list.filter(d=>!d.temp));selUI()}
 function saveDr(){const v=D.list.filter(d=>!d.temp);const ser=JSON.stringify(v);if(ser!==lastSer){if(lastSer!==null){UNDO.push(lastSer);if(UNDO.length>60)UNDO.shift()}lastSer=ser;REDO=[]}if(typeof AL==='object')AL={};SV(dkey(),v)}
 function undoDr(){if(!UNDO.length)return;REDO.push(lastSer);lastSer=UNDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
 function redoDr(){if(!REDO.length)return;UNDO.push(lastSer);lastSer=REDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
@@ -402,7 +402,7 @@ function drawRange(){let lo=null,hi=null,fib=false;const put=v=>{if(typeof v!=='
  return{lo,hi}}
 cs.applyOptions({autoscaleInfoProvider:base=>{
  if(S.zoomP)return{priceRange:{minValue:S.zoomP.min,maxValue:S.zoomP.max}};
- const b=base(),br=b&&b.priceRange?b.priceRange:null,dr=drawRange();
+ const b=base(),br=b&&b.priceRange?b.priceRange:null,dr=D.fit||{lo:null,hi:null};
  let lo=br?br.minValue:dr.lo,hi=br?br.maxValue:dr.hi;
  if(dr.lo!=null)lo=lo==null?dr.lo:Math.min(lo,dr.lo);
  if(dr.hi!=null)hi=hi==null?dr.hi:Math.max(hi,dr.hi);
@@ -697,7 +697,7 @@ const dSig=()=>(D.list||[]).map(d=>(d.pts||[]).map(p=>p&&p.p!=null?(+p.p).toFixe
  const ds=dSig();
  const _dr=!!(D.creating||D.drag||D.tool!=='cursor');
  if(_dr!==_drLock){_drLock=_dr;chart.applyOptions({handleScroll:{mouseWheel:true,pressedMouseMove:!_dr,horzTouchDrag:!_dr,vertTouchDrag:!_dr},handleScale:{mouseWheel:true,pinch:!_dr,axisPressedMouseMove:true,axisDoubleClickReset:true}})}
- if(ds!==lastD&&!D.creating&&!D.drag){lastD=ds;if(!S.free&&!S.zoomP){const ps=chart.priceScale('right');ps.applyOptions({autoScale:false});ps.applyOptions({autoScale:true})}}
+ if(ds!==lastD&&!D.creating&&!D.drag)lastD=ds; // drawings never move the price scale after they are placed
  if(dirty||sig!==lastSig){lastSig=sig;dirty=false;render()}})();
 
 /* ---------- التفاعل ---------- */
