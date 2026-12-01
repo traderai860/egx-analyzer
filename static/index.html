@@ -449,7 +449,7 @@ function selUI(){const sb=$('selbar'),d=D.list.find(x=>x.id===D.sel);
  $('delb').onclick=()=>delSel()}
 function exportDr(){const data={app:'egx-analyzer',version:1,sym:S.sym,savedAt:new Date().toISOString(),drawings:D.list.filter(d=>!d.temp),layers:LY};
  const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});const a=document.createElement('a');
- a.href=URL.createObjectURL(blob);a.download=`egx-${S.sym}-${new Date().toISOString().slice(0,10)}.json`;document.body.appendChild(a);a.click();a.remove();
+ a.href=URL.createObjectURL(blob);a.download=`egx-${S.sym}.json`;document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 function importDr(file){const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);const list=Array.isArray(j)?j:(j.drawings||[]);
   if(!list.length)throw new Error('empty');
