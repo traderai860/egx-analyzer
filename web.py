@@ -845,12 +845,7 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
         lines = [f"⏱ سكان تلقائي ({lbl}): مفيش إشارات قوية جديدة النهارده، دي فرص الشراء الجديدة ({len(new)}):"]
     else:
         lines = [f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({len(new)}):"]
-    for x in new[:10]:
-        lines.append(f"⭐ {x['symbol']} {x.get('name', '')} | نقاط {x['score']} | RVOL {x['rvol']}× | {x['price']} ({'+' if x.get('change', 0) >= 0 else ''}{x.get('change', 0)}%)")
-        if x.get("entry") and x.get("target") and x.get("stop"):
-            lines.append(f"   📥 دخول {x['entry']} | 🎯 {x['target']} (+{x.get('t_pct', 0)}%) | 🛑 {x['stop']} (-{round(abs(x['entry'] - x['stop']) / x['entry'] * 100, 1)}%) | RR 1:{x.get('rr', 0)}")
-    if len(new) > 10:
-        lines.append(f"+{len(new) - 10} غيرهم على الموقع")
+    lines.append(f"📨 كل سهم في رسالة لوحده تحت، من الأعلى نقاط (مع الهدف % والوقف %).")
     if not fallback:
         lines.append("💪 القوي = Wyckoff صاعد (SOS/LPS) + تذبذب منخفض + حجم ≥ 0.75× + قريب من قمة 20 شمعة")
     if str(tf) == "1D":
@@ -861,9 +856,17 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     body = "\n".join(lines)
     subs = [] if admin_only else [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
     footer = "\n📨 تجريبي: للأدمن بس (مش للمشتركين)" if admin_only else f"\n📨 اتبعت لـ {len(subs)} مشترك مفعّل"
-    ok = _tg_send(_TG_ADMIN, body + footer, kb=_sig_kb())
-    for cid in subs:
-        _tg_send(cid, body)
+    ok = _tg_send_retry(_TG_ADMIN, body + footer, kb=_sig_kb())
+    if ok:
+        def _rest():
+            # header to the subscribers, then every pick as its own message to admin + subscribers
+            chats = [_TG_ADMIN] + subs
+            for cid in subs:
+                _tg_send_retry(cid, body)
+            time.sleep(_PICK_GAP)
+            r = _tg_send_picks(chats, tf, new, gate)
+            print(f"tg: batch picks sent {r}", flush=True)
+        threading.Thread(target=_rest, daemon=True).start()
     pscan["batch"] = {"kind": "fallback" if fallback else "strong", "picks": [x["symbol"] for x in new],
                       "subs": len(subs), "admin_ok": ok, "t": time.time()}
     if not admin_only and ok:  # advance the baselines only after the admin copy actually went out
@@ -889,7 +892,118 @@ def _wyk_line(phase):
     return f"🧭 Wyckoff: {phase}"
 
 
-def _scan_results_text(tf, owner=None):
+_PICK_GAP = 1.1  # seconds between messages to the same chat (Telegram allows about 1 per second per chat)
+_PICK_SENDING = set()
+
+
+def _tg_send_retry(cid, txt, kb=None, tries=4):
+    """sendMessage that waits out a 429 (retry_after) and retries a few times. True when delivered."""
+    for _ in range(tries):
+        try:
+            payload = {"chat_id": cid, "text": txt}
+            if kb:
+                payload["reply_markup"] = {"inline_keyboard": kb}
+            r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json=payload, timeout=10)
+            if r.status_code == 200:
+                return True
+            if r.status_code == 429:
+                try:
+                    ra = int(r.json().get("parameters", {}).get("retry_after", 3))
+                except Exception:
+                    ra = 3
+                print(f"tg: 429 to {cid}, waiting {ra}s", flush=True)
+                time.sleep(min(ra + 1, 40))
+                continue
+            print(f"tg: sendMessage to {cid} HTTP {r.status_code}: {r.text[:120]}", flush=True)
+            if r.status_code in (400, 403):
+                return False  # bad request / blocked bot: retrying will not help
+            time.sleep(2)
+        except Exception as ex:
+            print(f"tg: sendMessage to {cid} error {type(ex).__name__}: {ex}", flush=True)
+            time.sleep(2)
+    return False
+
+
+def _pick_text(tf, e, gate=True, idx=None, n=None):
+    """One stock = one message: score, price, entry, target (+x%), stop (-x%), R/R, Wyckoff and pattern lines."""
+    num = f" {idx}/{n}" if idx and n else ""
+    ch = e.get("change", 0) or 0
+    txt = (f"{'⭐ ' if e.get('priority') else ''}🟢 شراء{num} | {e['symbol']} {e.get('name', '')}\n"
+           f"نقاط: {e['score']} | RVOL: {e['rvol']}× | RSI: {e.get('rsi', '-')}\n"
+           f"السعر: {e['price']} ({'+' if ch >= 0 else ''}{ch}%)\n"
+           f"الفريم: {_TG_TF_AR.get(tf, tf)}")
+    if e.get("volbrk"):
+        txt += "\n🚨 كسر قمة 20 مؤكد بحجم عالي"
+    wl = _wyk_line(e.get("wyckoff_phase"))
+    if wl:
+        txt += "\n" + wl
+    if e.get("pattern"):
+        _pk = e["pattern"]
+        txt += f"\n📐 نموذج: {_PAT_AR.get(_pk['kind'], _pk['kind'])} | خط العنق {_pk['neck']} | هدف النموذج {_pk['target']} | وقف تحت العنق {_pk['stop']}"
+    if e.get("rs") is not None:
+        txt += f"\n💪 القوة النسبية مقابل المؤشر: {'+' if e['rs'] >= 0 else ''}{e['rs']}%"
+    if e.get("entry") and e.get("target") and e.get("stop"):
+        en = e["entry"]
+        tp = e.get("t_pct")
+        if tp is None:
+            tp = round((e["target"] - en) / en * 100, 1)
+        sp = round(abs(en - e["stop"]) / en * 100, 1)
+        txt += (f"\n📥 دخول: {en} | 🎯 هدف: {e['target']} (+{tp}%)"
+                f"\n🛑 وقف خسارة: {e['stop']} (-{sp}%) | RR 1:{e.get('rr', 0)}")
+    if not gate:
+        txt += "\n⚠️ السوق سلبي (EGX30 تحت متوسط 50 يوم) — خد بالك من المخاطرة"
+    return txt
+
+
+def _picks_sorted(picks):
+    return sorted(picks, key=lambda x: (-(x.get("score") or 0), x.get("symbol", "")))
+
+
+def _tg_send_picks(chats, tf, picks, gate=True, header=None, cap=None):
+    """Header (optional) then every pick as its own message, best score first, to each chat in `chats`.
+    Round-robin over chats with a gap per round so each chat gets about 1 message/second."""
+    picks = _picks_sorted(picks)
+    if cap:
+        picks = picks[:cap]
+    n = len(picks)
+    t0 = time.time()
+    ok = {c: 0 for c in chats}
+    fail = {c: 0 for c in chats}
+    if header:
+        for c in chats:
+            (ok if _tg_send_retry(c, header) else fail)[c] += 1
+        time.sleep(_PICK_GAP)
+    for i, e in enumerate(picks, 1):
+        txt = _pick_text(tf, e, gate, i, n)
+        for c in chats:
+            (ok if _tg_send_retry(c, txt) else fail)[c] += 1
+        time.sleep(_PICK_GAP)
+    return {"picks": n, "ok": sum(ok.values()), "failed": sum(fail.values()), "secs": round(time.time() - t0, 1)}
+
+
+def _scan_results_send(cid, tf, owner=None, cap=None):
+    """/scan output: a short summary message, then one message per stock (best score first)."""
+    key = (cid, tf)
+    if key in _PICK_SENDING:
+        _tg_send(cid, "⏳ لسه ببعتلك نتايج المسح السابق، استنى دقيقة.")
+        return
+
+    def run():
+        _PICK_SENDING.add(key)
+        try:
+            st = _pscan_state(tf, owner)
+            bull = list(st["bull"])
+            est = int(len(bull) * _PICK_GAP) + 1
+            head = _scan_results_text(tf, owner, with_picks=False)
+            if bull:
+                head += f"\n\n📨 هبعتلك كل سهم في رسالة لوحده ({len(bull) if not cap else min(cap, len(bull))} رسالة، ترتيب من الأعلى نقاط، حوالي {est} ثانية)."
+            _tg_send_picks([cid], tf, bull, bool(st.get("mkt_gate", True)), header=head, cap=cap)
+        finally:
+            _PICK_SENDING.discard(key)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _scan_results_text(tf, owner=None, with_picks=True):
     """Summary of the last finished scan on tf, with entry/target/stop and the market caution line."""
     st = _pscan_state(tf, owner)
     lbl = _TG_TF_AR.get(tf, tf)
@@ -897,7 +1011,7 @@ def _scan_results_text(tf, owner=None):
     scanned = st["total"] - len(st["nodata"]) - len(st["short"])
     lines = [f"🔍 نتايج مسح البامب ({lbl}، شراء فقط)" + (" — 🔒 مسح خاص بيك" if owner else ""),
              f"🟢 شراء: {len(bull)} | اتمسح {scanned} من {st['total']} سهم"]
-    for e in bull[:10]:
+    for e in (bull[:10] if with_picks else []):
         ln = (f"{'⭐ ' if e.get('priority') else ''}🟢 {e['symbol']} {e.get('name', '')} | نقاط {e['score']} | RVOL {e['rvol']}× | RSI {e['rsi']}"
               f" | {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)")
         if e.get("entry") and e.get("target") and e.get("stop"):
@@ -908,7 +1022,7 @@ def _scan_results_text(tf, owner=None):
         lines.append(ln)
     if not bull:
         lines.append("مفيش مرشحات حالياً.")
-    elif len(bull) > 10:
+    elif with_picks and len(bull) > 10:
         lines.append(f"…وفيه {len(bull) - 10} تانيين على الموقع.")
     if any(e.get("priority") for e in bull):
         lines.append(f"⭐ = أولوية: حدث Wyckoff صاعد (Phase D/E) + تذبذب منخفض (ATR ≤ {_prio_cap(tf)}% على فريم {lbl})")
@@ -925,7 +1039,7 @@ def _tg_scan_waiter(cid, tf, owner=None):
         time.sleep(10)
         st = _pscan_state(tf, owner)
         if st["state"] == "done":
-            _tg_send(cid, _scan_results_text(tf, owner))
+            _scan_results_send(cid, tf, owner)
             return
         if st["state"] == "error":
             _tg_send(cid, f"⚠️ المسح ({lbl}) وقف بمشكلة: {st.get('error', 'غير معروفة')}\nجرب /scan تاني.")
@@ -945,7 +1059,7 @@ def _tg_scan_press(cid, tf):
         fresh = glob["state"] == "done" and time.time() - glob["t"] < 900
         busy = glob["state"] in ("running", "prep")
         if fresh:
-            _tg_send(cid, _scan_results_text(tf))
+            _scan_results_send(cid, tf, None)
             return
         if not busy:
             glob.update(state="prep", done=0, total=0, error="", batch=None, loop=False, dry=False)
@@ -962,7 +1076,7 @@ def _tg_scan_press(cid, tf):
         return
     priv = _pscan_state(tf, cid)
     if priv["state"] == "done" and time.time() - priv["t"] < 900:
-        _tg_send(cid, _scan_results_text(tf, cid))
+        _scan_results_send(cid, tf, cid)
         return
     if priv["state"] in ("running", "prep"):
         _tg_send(cid, f"⏳ مسحك على ({lbl}) لسه شغال — هبعتلك النتايج أول ما يخلص.")
@@ -1500,6 +1614,18 @@ def _market_gate_ok():
     return ok
 
 
+def _load_egx100():
+    try:
+        with open(Path(__file__).parent / "egx100.json", encoding="utf-8") as fh:
+            return set(_json.load(fh).get("symbols", []))
+    except Exception as ex:
+        print(f"egx100 list unavailable, scan falls back to all stocks: {ex}", flush=True)
+        return set()
+
+
+_EGX100 = _load_egx100()
+
+
 def _pump_scan_job(tf="1D", owner=None):
     _gate = _market_gate_ok()
     _pscan = _pscan_state(tf, owner)
@@ -1512,6 +1638,8 @@ def _pump_scan_job(tf="1D", owner=None):
     res = cached if (cached and time.time() - ts < 3600) else _stocks_build()
     idx = {i["symbol"] for i in tv_data.INDICES}
     syms = [(r["symbol"], r["name"]) for r in res if r["symbol"] not in idx]
+    if _EGX100:  # the scan covers the EGX100 constituents only; single-stock lookups still use the full list
+        syms = [it for it in syms if it[0] in _EGX100]
     with _tier_lock:  # one liquidity rebuild at a time, shared by all timeframes
         bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
     idx_df = None
@@ -1694,6 +1822,27 @@ async def send_notice_api(key: str = ""):
             else:
                 failed.append(cid)
     return {"sent": True, "recipients": len(targets), "ok": ok, "failed": len(failed)}
+
+
+@app.get("/api/tg-test-picks")
+async def tg_test_picks(key: str = "", tf: str = "1D", cap: int = 3, mode: str = "scan"):
+    """Admin-key only. Sends the last finished shared scan's picks (max 3) to the ADMIN chat only,
+    in the per-stock format: mode=scan (like /scan) or mode=batch (like the daily batch). Never touches subscribers or baselines."""
+    if not _is_admin_key(key):
+        raise HTTPException(404)
+    tf = {"D": "1D", "W": "1W"}.get(tf, tf)
+    st = _pscan_state(tf)
+    if st["state"] != "done" or not st["bull"]:
+        return {"sent": False, "reason": "no finished scan with picks", "state": st["state"]}
+    cap = max(1, min(int(cap), 3))
+    gate = bool(st.get("mkt_gate", True))
+    if mode == "batch":
+        head = f"⏱ سكان تلقائي ({_TG_TF_AR.get(tf, tf)}) — تجريبي للأدمن بس ({cap} من {len(st['bull'])})"
+        r = _tg_send_picks([_TG_ADMIN], tf, st["bull"], gate, header=head, cap=cap)
+    else:
+        _scan_results_send(_TG_ADMIN, tf, None, cap=cap)
+        r = {"started": True}
+    return {"sent": True, "mode": mode, "cap": cap, "bull_total": len(st["bull"]), "result": r}
 
 
 @app.get("/api/daily-scan")
