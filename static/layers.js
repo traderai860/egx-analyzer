@@ -1,0 +1,45 @@
+/* Drawing layers panel: create / rename / delete / reorder, active layer, show-hide, lock. State lives in LY (index.html), saved per stock. */
+(function(){
+const css=document.createElement('style');css.textContent=`#lypanel{position:absolute;right:56px;top:46px;z-index:32;width:290px;max-width:92vw;max-height:70vh;overflow:auto;background:#1e222d;border:1px solid #2a2e39;border-radius:10px;padding:8px;box-shadow:0 8px 24px #000b;direction:rtl;color:#d1d4dc;font-size:13px}
+#lypanel .lyh{display:flex;align-items:center;gap:6px;margin-bottom:6px}#lypanel .lyh b{flex:1}
+#lypanel .lyr{display:flex;align-items:center;gap:3px;padding:5px 4px;border-radius:7px;border:1px solid transparent}
+#lypanel .lyr.act{background:#2a2e39;border-color:#2962ff}#lypanel .lyr.off .lyn{opacity:.45;text-decoration:line-through}
+#lypanel .lyn{flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lypanel button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:6px;padding:4px 6px;cursor:pointer;font:inherit;min-width:28px}
+#lypanel button.on{background:#c62828;color:#fff}#lypanel button:disabled{opacity:.3}
+#lypanel small{color:#787b86;display:block;margin-top:6px;line-height:1.5}`;document.head.appendChild(css);
+const esc=s=>String(s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+const cnt=id=>D.list.filter(d=>!d.temp&&(d.ly||'L0')===id).length;
+const uidL=()=>'L'+Date.now().toString(36)+Math.floor(Math.random()*1e3).toString(36);
+function after(){saveLy();if(D.sel){const d=D.list.find(x=>x.id===D.sel);if(d&&(lyOff(d)||lyLk(d))){D.sel=null}}try{selUI()}catch(e){}dirty=true}
+function render(){const p=document.getElementById('lypanel');if(!p)return;
+ const L=LY.list;
+ p.innerHTML=`<div class="lyh"><b>🗂 الطبقات — ${esc(S.sym)}</b><button id="lyadd">＋ طبقة</button><button id="lyx">✕</button></div>`
+ +L.map((l,i)=>`<div class="lyr${LY.act===l.id?' act':''}${l.hide?' off':''}" data-id="${l.id}">
+  <span class="lyn" data-a="act" title="اضغط عشان تخليها الطبقة النشطة (الرسومات الجديدة تتحط فيها)">${LY.act===l.id?'● ':'○ '}${esc(l.name)} <small style="display:inline;color:#787b86">(${cnt(l.id)})</small></span>
+  <button data-a="up" title="فوق" ${i===0?'disabled':''}>▲</button><button data-a="dn" title="تحت" ${i===L.length-1?'disabled':''}>▼</button>
+  <button data-a="ren" title="تغيير الاسم">✏️</button>
+  <button data-a="eye" title="${l.hide?'إظهار':'إخفاء'}" class="${l.hide?'on':''}">${l.hide?'🙈':'👁'}</button>
+  <button data-a="lock" title="${l.lock?'فك القفل':'قفل (مينفعش تتحدد)'}" class="${l.lock?'on':''}">${l.lock?'🔒':'🔓'}</button>
+  <button data-a="del" title="حذف الطبقة" ${l.id==='L0'?'disabled':''}>🗑</button></div>`).join('')
+ +`<small>الطبقة النشطة (●) بتستقبل الرسومات الجديدة. لنقل رسمة لطبقة تانية: حددها واختار الطبقة من الشريط اللي فوق. الطبقة المخفية أو المقفولة مش بتتحدد. بتتحفظ لكل سهم.</small>`;
+ p.querySelector('#lyx').onclick=()=>p.remove();
+ p.querySelector('#lyadd').onclick=()=>{const nm=(prompt('اسم الطبقة الجديدة','تحليل '+(L.length+1))||'').trim().slice(0,30);if(!nm)return;const id=uidL();L.push({id,name:nm,hide:0,lock:0});LY.act=id;after()};
+ p.querySelectorAll('.lyr').forEach(r=>{const id=r.dataset.id,i=L.findIndex(l=>l.id===id),l=L[i];
+  r.querySelectorAll('[data-a]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.a;
+   if(a==='act'){LY.act=id;if(l.hide||l.lock){l.hide=0;l.lock=0}}
+   else if(a==='up'&&i>0){[L[i-1],L[i]]=[L[i],L[i-1]]}
+   else if(a==='dn'&&i<L.length-1){[L[i+1],L[i]]=[L[i],L[i+1]]}
+   else if(a==='ren'){const nm=(prompt('اسم الطبقة',l.name)||'').trim().slice(0,30);if(nm)l.name=nm}
+   else if(a==='eye'){l.hide=l.hide?0:1}
+   else if(a==='lock'){l.lock=l.lock?0:1}
+   else if(a==='del'&&id!=='L0'){const n=cnt(id);if(n&&!confirm(`الطبقة فيها ${n} رسمة. حذف الطبقة وكل رسوماتها؟ (ينفع تراجع بـ Ctrl+Z)`))return;
+    if(n){D.list=D.list.filter(d=>(d.ly||'L0')!==id);D.sel=null;saveDr()}L.splice(i,1);if(LY.act===id)LY.act='L0'}
+   after()})})}
+window.lyRender=render;
+function toggle(){const o=document.getElementById('lypanel');if(o){o.remove();return}
+ const p=document.createElement('div');p.id='lypanel';document.getElementById('chartwrap').parentNode.appendChild(p);render();
+ p.addEventListener('pointerdown',e=>e.stopPropagation())}
+const b=document.createElement('button');b.className='tbtn';b.id='lybtn';b.title='طبقات الرسم';b.textContent='🗂 طبقات';b.onclick=toggle;
+const ib=document.getElementById('indbtn');if(ib)ib.parentNode.insertBefore(b,ib);
+})();
