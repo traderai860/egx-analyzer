@@ -105,4 +105,4 @@ def scan_df(df):
     if len(c) < 60:
         return []
     atr = _atr(h, l, c); piv = pivots(h, l, atr)
-    return detect_at(len(c) - 1, h, l, c, atr, piv)
+    return [r for r in detect_at(len(c) - 1, h, l, c, atr, piv) if r['dir'] == 'long']  # long-only
