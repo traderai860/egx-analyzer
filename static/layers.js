@@ -18,6 +18,14 @@ const nmOf=d=>d.nm||((TN[d.type]||d.type)+(d.label?' · '+String(d.label).slice(
 function objs(id){return D.list.filter(d=>!d.temp&&(d.ly||'L0')===id).reverse()}
 function zmove(d,dir){const id=d.ly||'L0';const ix=[];D.list.forEach((x,i)=>{if(!x.temp&&(x.ly||'L0')===id)ix.push(i)});const k=ix.findIndex(i=>D.list[i]===d);const j=k+dir;if(k<0||j<0||j>=ix.length)return;const a=ix[k],b=ix[j];[D.list[a],D.list[b]]=[D.list[b],D.list[a]]}
 function zedge(d,top){const id=d.ly||'L0';D.list=D.list.filter(x=>x!==d);const ix=[];D.list.forEach((x,i)=>{if(!x.temp&&(x.ly||'L0')===id)ix.push(i)});const at=top?(ix.length?ix[ix.length-1]+1:D.list.length):(ix.length?ix[0]:D.list.length);D.list.splice(at,0,d)}
+function ask(title,def,cb){const p=document.getElementById('lypanel');if(!p)return;const o=document.getElementById('lyask');if(o)o.remove();
+ const d=document.createElement('div');d.id='lyask';d.style.cssText='position:sticky;bottom:0;background:#2a2e39;border:1px solid #2962ff;border-radius:8px;padding:8px;margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center';
+ d.innerHTML='<b style="flex:1 1 100%">'+esc(title)+'</b><input id="lyin" maxlength="30" style="flex:1;min-width:0;background:#131722;color:#d1d4dc;border:1px solid #363a45;border-radius:6px;padding:6px;font:inherit"><button id="lyok">تمام</button><button id="lyno">إلغاء</button>';
+ p.appendChild(d);const i=d.querySelector('#lyin');i.value=def||'';
+ const go=()=>{const v=i.value.trim().slice(0,30);d.remove();if(v)cb(v)};
+ d.querySelector('#lyok').onclick=go;d.querySelector('#lyno').onclick=()=>d.remove();
+ i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();go()}else if(e.key==='Escape')d.remove()};
+ i.onkeyup=e=>e.stopPropagation();setTimeout(()=>{try{i.focus();i.select();d.scrollIntoView({block:'nearest'})}catch(x){}},30)}
 function render(){const p=document.getElementById('lypanel');if(!p)return;
  const L=LY.list;
  p.innerHTML=`<div class="lyh"><b>🗂 الطبقات — ${esc(S.sym)}</b><button id="lyadd">＋ طبقة</button><button id="lyx">✕</button></div>`
@@ -32,7 +40,7 @@ function render(){const p=document.getElementById('lypanel');if(!p)return;
   <button data-a="del" title="حذف الطبقة" ${l.id==='L0'?'disabled':''}>🗑</button></div>`+(OPEN.has(l.id)?(objs(l.id).map((d,k,A)=>`<div class="lyo${d.hid?' off':''}${D.sel===d.id?' sel':''}" data-o="${d.id}"><input type="checkbox" data-o="pk" ${PICK.has(d.id)?'checked':''}><span class="lyn2" data-o="go" title="تحديد على الشارت">${esc(nmOf(d))}</span><button data-o="fw" title="قدّام" ${k===0?'disabled':''}>▲</button><button data-o="bk" title="ورا" ${k===A.length-1?'disabled':''}>▼</button><button data-o="ren" title="اسم">✏️</button><button data-o="eye" class="${d.hid?'on':''}">${d.hid?'🙈':'👁'}</button><button data-o="lk" class="${d.lock?'on':''}">${d.lock?'🔒':'🔓'}</button><button data-o="rm">🗑</button></div>`).join('')||'<div class="lyo"><span class="lyn2" style="opacity:.5">مفيش رسومات</span></div>'):'')).join('')
  +`<small>الطبقة النشطة (●) بتستقبل الرسومات الجديدة. لنقل رسمة لطبقة تانية: حددها واختار الطبقة من الشريط اللي فوق. الطبقة المخفية أو المقفولة مش بتتحدد. بتتحفظ لكل سهم.</small>`;
  p.querySelector('#lyx').onclick=()=>p.remove();
- p.querySelector('#lyadd').onclick=()=>{const nm=(prompt('اسم الطبقة الجديدة','تحليل '+(L.length+1))||'').trim().slice(0,30);if(!nm)return;const id=uidL();L.push({id,name:nm,hide:0,lock:0});LY.act=id;after()};
+ p.querySelector('#lyadd').onclick=()=>ask('اسم الطبقة الجديدة','تحليل '+(L.length+1),nm=>{const id=uidL();L.push({id,name:nm,hide:0,lock:0});LY.act=id;after()});
  const pk=()=>D.list.filter(d=>PICK.has(d.id));
  p.querySelector('#lyhall').onclick=()=>{const v=L.every(l=>l.hide)?0:1;L.forEach(l=>l.hide=v);after()};
  p.querySelector('#lylall').onclick=()=>{const v=L.every(l=>l.lock)?0:1;L.forEach(l=>l.lock=v);after()};
@@ -47,7 +55,7 @@ function render(){const p=document.getElementById('lypanel');if(!p)return;
    if(a==='pk'){b.checked?PICK.add(d.id):PICK.delete(d.id);render();return}
    if(a==='go'){if(!lyOff(d)&&!lyLk(d)){D.sel=d.id;selUI();dirty=true}render();return}
    if(a==='fw')zmove(d,1);else if(a==='bk')zmove(d,-1);
-   else if(a==='ren'){const nm=(prompt('اسم الرسمة',nmOf(d))||'').trim().slice(0,30);if(nm)d.nm=nm}
+   else if(a==='ren'){ask('اسم الرسمة',nmOf(d),nm=>{d.nm=nm;after()});return}
    else if(a==='eye'){d.hid=d.hid?0:1}
    else if(a==='lk'){d.lock=d.lock?0:1}
    else if(a==='rm'){D.list=D.list.filter(x=>x!==d);PICK.delete(d.id);if(D.sel===d.id)D.sel=null}
@@ -58,7 +66,7 @@ function render(){const p=document.getElementById('lypanel');if(!p)return;
    if(a==='act'){LY.act=id;if(l.hide||l.lock){l.hide=0;l.lock=0}}
    else if(a==='up'&&i>0){[L[i-1],L[i]]=[L[i],L[i-1]]}
    else if(a==='dn'&&i<L.length-1){[L[i+1],L[i]]=[L[i],L[i+1]]}
-   else if(a==='ren'){const nm=(prompt('اسم الطبقة',l.name)||'').trim().slice(0,30);if(nm)l.name=nm}
+   else if(a==='ren'){ask('اسم الطبقة',l.name,nm=>{l.name=nm;after()});return}
    else if(a==='eye'){l.hide=l.hide?0:1}
    else if(a==='lock'){l.lock=l.lock?0:1}
    else if(a==='del'&&id!=='L0'){const n=cnt(id);if(n&&!confirm(`الطبقة فيها ${n} رسمة. حذف الطبقة وكل رسوماتها؟ (ينفع تراجع بـ Ctrl+Z)`))return;
