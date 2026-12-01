@@ -1502,7 +1502,11 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     admin=1 is the dry run: admin-only, marked as a test, and it does not advance the baseline."""
     import secrets as _sec
     secret = os.environ.get("DAILY_SCAN_SECRET", "")
-    if not secret or not key or not _sec.compare_digest(key, secret):
+    import hashlib as _hl
+    scan_tok = _hl.sha256(("daily-scan-only:" + secret).encode()).hexdigest()[:32] if secret else ""
+    # a scan-only token (derived, cannot be turned back into the admin secret) is accepted so an
+    # external scheduler URL never has to carry the admin key
+    if not secret or not key or not (_sec.compare_digest(key, secret) or _sec.compare_digest(key, scan_tok)):
         raise HTTPException(404)
     if not _egx_traded_today():
         return {"started": False, "reason": "no EGX bar today (holiday or data unavailable)"}
