@@ -1425,6 +1425,8 @@ def _scan_trade(df, sym, want):  # entry/target/stop for scan picks, on the scan
             "t_pct": round(abs(target - entry) / entry * 100, 1), "rr": round(abs(target - entry) / risk, 2)}
 
 
+_BULL_MIN_SCORE = 12   # positive-pick cutoff (backtest 2023-26: 12 beat 10; set by the user 2026-12-01)
+
 _MKT_GATE = {"t": 0.0, "ok": True}
 
 def _market_gate_ok():
@@ -1495,7 +1497,7 @@ def _pump_scan_job(tf="1D", owner=None):
             e["atr_pct"] = _ap
             e["priority"] = bool(_is_wyk_event(st.get("wyckoff")) and _ap is not None and _ap <= _prio_cap(tf))
             e["strong"] = _strong_buy(e, df)
-            if st["score"] >= 10:  # market gate no longer suppresses picks; it only drives the warning
+            if st["score"] >= _BULL_MIN_SCORE:  # market gate no longer suppresses picks; it only drives the warning
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e)
                 if shared and not loop_mode and not dry:  # auto-scan loops notify once per run via _tg_auto_batch
