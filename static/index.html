@@ -576,7 +576,10 @@ function drawOne0(c,d,sel){const q=px(d);if(q.some(p=>p.x==null||p.y==null))retu
  case'triangle':{c.beginPath();q.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));if(q.length>2)c.closePath();c.stroke();if(q.length>2){c.globalAlpha=.15;c.fill();c.globalAlpha=1}break}
  case'ellipse':{const cx=(q[0].x+q[1].x)/2,cy=(q[0].y+q[1].y)/2;c.beginPath();c.ellipse(cx,cy,Math.abs(q[0].x-q[1].x)/2,Math.abs(q[0].y-q[1].y)/2,0,0,7);c.globalAlpha=.15;c.fill();c.globalAlpha=1;c.stroke();break}
  case'zoom':c.strokeStyle='#fff';c.setLineDash([5,4]);c.lineWidth=1;c.strokeRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);c.fillStyle='rgba(41,98,255,.12)';c.fillRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);break;
- case'vline':c.beginPath();c.moveTo(q[0].x,0);c.lineTo(q[0].x,paneH());c.stroke();break;
+ case'vline':{c.beginPath();c.moveTo(q[0].x,0);c.lineTo(q[0].x,paneH());c.stroke();
+  let tt=d.pts[0].t;try{const T=S.T;if(T&&T.length&&tt>=T[0]&&tt<=T[T.length-1]){let lo=0,hi=T.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=tt)lo=m;else hi=m}tt=(tt-T[lo]<=T[hi]-tt)?T[lo]:T[hi]}}catch(e){}
+  const tx=INTRA(S.tf)?fmtT(tt,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}):fmtT(tt,{day:'numeric',month:'short',year:'numeric'});
+  c.font='12px system-ui';const w=c.measureText(tx).width+12,bx=Math.max(2,Math.min(W-w-2,q[0].x-w/2)),by=paneH()-22;c.fillStyle=col;c.fillRect(bx,by,w,18);c.fillStyle='#fff';c.textAlign='left';c.textBaseline='alphabetic';c.fillText(tx,bx+6,by+13);break}
  case'trend':c.beginPath();c.moveTo(q[0].x,q[0].y);c.lineTo(q[1].x,q[1].y);c.stroke();break;
  case'rect':{c.globalAlpha=.18;c.fillRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);c.globalAlpha=1;c.strokeRect(q[0].x,q[0].y,q[1].x-q[0].x,q[1].y-q[0].y);break}
  case'fib':{const L=fibLevels(d),x1=Math.min(q[0].x,q[1].x),x2=Math.max(q[0].x,q[1].x);
