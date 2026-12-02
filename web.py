@@ -1327,6 +1327,47 @@ def _ms_run(body):
     raise HTTPException(400, "mode")
 
 
+_DEAL_HITS = []  # timestamps of site->admin deal sends (global rate limit)
+
+
+def _deal_admin_run(body):
+    import base64 as _b64, re as _re
+    now = time.time()
+    _DEAL_HITS[:] = [t for t in _DEAL_HITS if now - t < 3600]
+    if _DEAL_HITS and now - _DEAL_HITS[-1] < 8:
+        raise HTTPException(429, "استنى كام ثانية وجرب تاني")
+    if len(_DEAL_HITS) >= 40:
+        raise HTTPException(429, "عدد كبير في الساعة دي، جرب بعد شوية")
+    txt, f = _ms_build({k: body.get(k) for k in ("symbol", "entry", "target", "target2", "target3", "stop")} | {"note": str(body.get("note") or "")[:300]} | {"server_chart": bool(body.get("server_chart"))})
+    if not _TG_TOKEN or not _TG_ADMIN:
+        raise HTTPException(503, "البوت مش متوصل")
+    img = None
+    d = body.get("image")
+    if d:
+        m = _re.match(r"data:image/(png|jpeg|jpg);base64,(.+)$", str(d), _re.S)
+        if not m or len(str(d)) > 4_000_000:
+            raise HTTPException(400, "صورة غير صالحة أو كبيرة")
+        img = _b64.b64decode(m.group(2))
+    elif f.get("server_chart"):
+        img = _ms_server_chart(f)
+    _DEAL_HITS.append(now)
+    ok = _check_send(_TG_ADMIN, txt, img)  # admin chat only, no subscriber path
+    print(f"tg: deal {f['symbol']} to admin only ok={bool(ok)} chart={bool(img)}", flush=True)
+    return {"text": txt, "sent": bool(ok), "has_image": bool(img), "chart_failed": bool(f.get("server_chart") and not d and not img)}
+
+
+@app.post("/api/deal-to-admin")
+async def deal_to_admin(req: Request):
+    """Public site button: formats the manual deal and sends it to the ADMIN Telegram chat only. No key, no subscriber send; validated numbers and a global rate limit."""
+    try:
+        body = await req.json()
+    except Exception:
+        raise HTTPException(400, "bad json")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "bad json")
+    return await asyncio.to_thread(_deal_admin_run, body)
+
+
 @app.post("/api/manual-signal")
 async def manual_signal(req: Request):
     """Admin-only manual signal to the bot's subscribers. mode=dry (nothing sent), preview (admin copy only, returns a confirm
