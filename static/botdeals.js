@@ -32,7 +32,7 @@ function reset(){tok=null;$('bdout').innerHTML=''}
 $('bdimg').onchange=reset;
 $('bdx').onclick=()=>{box.style.display='none'};
 $('bdfill').onclick=async()=>{const s=$('bdsym').value.trim().toUpperCase();if(!s)return;$('bdout').textContent='جاري الجلب...';
- try{const j=await (await fetch('/api/pump/'+encodeURIComponent(s))).json();const t=j.trade;if(!t||!t.entry)throw new Error('مفيش أرقام');$('bden').value=t.entry;$('bdtg').value=t.target1;$('bdsl').value=t.stop_loss;reset();$('bdout').textContent='اتملت من التحليل، عدّلها زي ما تحب.'}catch(e){$('bdout').textContent='⚠️ '+e.message}};
+ try{const j=await (await fetch('/api/pump/'+encodeURIComponent(s))).json();const t=j.trade;if(!t||!t.entry)throw new Error('مفيش أرقام');const r2=x=>(+x).toFixed(2);$('bden').value=r2(t.entry);$('bdtg').value=r2(t.target1);$('bdsl').value=r2(t.stop_loss);reset();$('bdout').textContent='اتملت من التحليل، عدّلها زي ما تحب.'}catch(e){$('bdout').textContent='⚠️ '+e.message}};
 $('bdprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
  try{if(!key()){throw new Error('مفيش مفتاح الأدمن على الجهاز ده')}
   if($('bdimg').checked){if(S.sym!==$('bdsym').value.trim().toUpperCase().replace('.CA','')){throw new Error('افتح السهم ده على الشارت الأول علشان الصورة تطلع صح (الشارت الحالي: '+S.sym+')')}img=capture()}
