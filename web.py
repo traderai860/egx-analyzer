@@ -1682,6 +1682,131 @@ def _tg_mystop(cid, txt):
     threading.Thread(target=run, daemon=True).start()
 
 
+def _norm_ar(t):
+    t = str(t or "").strip().lower()
+    for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه"), ("ـ", "")):
+        t = t.replace(a, b)
+    return " ".join(t.split())
+
+
+def _check_lookup(q):
+    """Ticker (COMI) or part of the Arabic name. Returns (list of (sym, name)); one item = resolved."""
+    q = str(q or "").strip()
+    qs = q.upper().replace(".CA", "")
+    if qs + ".CA" in bot.EGYPTIAN_STOCKS:
+        return [(qs, bot.EGYPTIAN_STOCKS[qs + ".CA"])]
+    nq = _norm_ar(q)
+    if len(nq) < 2:
+        return []
+    hits = [(k.replace(".CA", ""), v) for k, v in bot.EGYPTIAN_STOCKS.items() if nq in _norm_ar(v)]
+    exact = [h for h in hits if _norm_ar(h[1]) == nq]
+    return exact if len(exact) == 1 else hits
+
+
+def _check_build(sym, name):
+    """Same analysis and message as a daily-scan pick for ONE stock, with an honest note when it is below the cutoff.
+    Returns (text, jpeg_or_None) or raises ValueError(message for the user)."""
+    df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=250, interval="1D"))
+    if df is None or len(df) < 30:
+        raise ValueError(f"مفيش بيانات كفاية لـ {sym} دلوقتي")
+    try:
+        idx_df = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=60, interval="1D"))
+    except Exception:
+        idx_df = None
+    st = bot.detect_strong_setup(df, sym + ".CA", idx_df=idx_df)
+    if not st or st["signal"] == "ERROR":
+        raise ValueError(f"مقدرتش أحسب تحليل {sym} دلوقتي")
+    e = _clean({"symbol": sym, "name": name, "price": st["price"], "change": st.get("price_change", 0),
+                "signal": st["signal"], "score": st["score"], "rvol": st["rvol"], "rsi": st["rsi"],
+                "wyckoff_phase": st.get("wyckoff_phase"), "volbrk": st.get("vol_breakout"), "rs": st.get("rs_pct")})
+    try:
+        for pt in _patterns.scan_df(df):
+            if pt["dir"] == "long":
+                e["pattern"] = {"kind": pt["kind"], "neck": round(pt["neck"], 2), "target": round(pt["target"], 2), "stop": round(pt["stop"], 2)}
+    except Exception:
+        pass
+    try:
+        e["brk"] = [x["text"] for x in _patterns.recent_breakouts(df)]
+    except Exception:
+        e["brk"] = []
+    e.update(_scan_trade(df, sym + ".CA", "long"))
+    ok = st["score"] >= _BULL_MIN_SCORE
+    body = _pick_text("1D", e, True)
+    if ok:
+        head = f"🔎 فحص سهم واحد (نفس تحليل السكان اليومي) ✅ بيعدي الحد ({st['score']} من {_BULL_MIN_SCORE}): بيتحسب إشارة شراء\n"
+    else:
+        head = (f"🔎 فحص سهم واحد (نفس تحليل السكان اليومي)\n⚠️ تحت حد الإشارة: نقاطه {st['score']} والحد {_BULL_MIN_SCORE}. "
+                f"ده مش إشارة شراء ومش هيتبعت للمشتركين، معلومات للاطلاع بس.\n")
+    tail = "\nالشمعة النهاردة لو لسه مقفلتش (قبل 14:30) النقاط ممكن تتغير." if not _egx_closed_now() else ""
+    txt = head + body.replace("🟢 شراء", "🟢 شراء" if ok else "⚪ تحليل", 1) + tail + "\nللمعلومة فقط مش نصيحة مالية."
+    jpg = _pick_jpeg(e) if (e.get("entry") and e.get("stop")) else None
+    return txt, jpg
+
+
+def _egx_closed_now():
+    try:
+        import datetime as _dt, zoneinfo as _zi
+        n = _dt.datetime.now(_zi.ZoneInfo("Africa/Cairo"))
+        return n.weekday() in (4, 5) or n.hour * 60 + n.minute >= 14 * 60 + 35 or n.hour < 10
+    except Exception:
+        return False
+
+
+def _check_send(cid, txt, jpg):
+    """Reply to ONE chat only (never a broadcast): photo with caption when it fits, else photo then text; text alone if the photo fails."""
+    if jpg:
+        if len(txt) <= 1000:
+            if _tg_send_photo(cid, jpg, txt)[0]:
+                return True
+        else:
+            if _tg_send_photo(cid, jpg, txt.split("\n")[0])[0]:
+                return bool(_tg_send_retry(cid, txt))
+    return bool(_tg_send_retry(cid, txt))
+
+
+def _tg_check(cid, txt):
+    parts = txt.split(None, 1)
+    q = parts[1].strip() if len(parts) > 1 else ""
+    if not q:
+        _tg_send(cid, "الاستخدام: /check رمز_السهم أو اسمه\nمثال: /check TMGH أو /check طلعت مصطفى\nبيرجعلك نفس تحليل السكان اليومي لسهم واحد (مع شارت)، ليك انت بس.")
+        return
+    hits = _check_lookup(q)
+    if not hits:
+        _tg_send(cid, f"مش لاقي سهم باسم «{q[:30]}». جرب الرمز (مثلا COMI) أو جزء من الاسم بالعربي.")
+        return
+    if len(hits) > 1:
+        _tg_send(cid, "لقيت أكتر من سهم، ابعت الرمز:\n" + "\n".join(f"{a} — {b}" for a, b in hits[:8]))
+        return
+    sym, name = hits[0]
+    _tg_send(cid, f"⏳ بحلل {sym} {name}...")
+
+    def run():
+        try:
+            t, j = _check_build(sym, name)
+            _check_send(cid, t, j)
+        except ValueError as ex:
+            _tg_send(cid, f"⚠️ {ex}")
+        except Exception as ex:
+            print(f"tg: /check {sym} failed: {type(ex).__name__}: {ex}", flush=True)
+            _tg_send(cid, "حصلت مشكلة في التحليل، جرب تاني بعد شوية.")
+    threading.Thread(target=run, daemon=True).start()
+
+
+@app.get("/api/check-admin")
+async def check_admin_api(sym: str = "", key: str = ""):
+    """Admin key only: run the single-stock check and deliver it to the ADMIN chat only. Never touches subscribers."""
+    if not _is_admin_key(key):
+        raise HTTPException(404)
+    hits = _check_lookup(sym)
+    if len(hits) != 1:
+        raise HTTPException(400, "رمز غير واضح")
+    if not _TG_TOKEN or not _TG_ADMIN:
+        raise HTTPException(503, "البوت مش متوصل")
+    t, j = await asyncio.to_thread(_check_build, *hits[0])
+    ok = await asyncio.to_thread(_check_send, _TG_ADMIN, t, j)
+    return {"sent_to_admin": bool(ok), "symbol": hits[0][0], "has_image": bool(j), "chars": len(t)}
+
+
 def _tg_handle(msg):
     chat = msg.get("chat", {})
     cid = str(chat.get("id", ""))
@@ -1692,6 +1817,12 @@ def _tg_handle(msg):
     if txt.startswith("/mystop"):
         if cid == _TG_ADMIN or _sub_active(cid):
             _tg_mystop(cid, txt)
+        else:
+            _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
+        return
+    if txt.startswith("/check"):
+        if cid == _TG_ADMIN or _sub_active(cid):
+            _tg_check(cid, txt)
         else:
             _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
         return
@@ -1749,7 +1880,7 @@ def _tg_handle(msg):
         _tg_send(cid, "اتوقف اشتراكك ⛔ ابعت /start في أي وقت عشان ترجع.")
         return
     if txt:
-        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /scan للمسح • /alert سهم سعر لتنبيه السعر • /alerts لعرض تنبيهاتك • /stop للإيقاف")
+        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /scan للمسح • /check سهم لتحليل سهم واحد • /alert سهم سعر لتنبيه السعر • /alerts لعرض تنبيهاتك • /stop للإيقاف")
 
 
 def _tg_alert_cmd(cid, txt):
@@ -1994,6 +2125,7 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
 _TG_CMDS_USER = [
     ("start", "الاشتراك وبدء البوت"),
     ("scan", "مسح الأسهم (شراء فقط) على الفريم اللي تختاره"),
+    ("check", "تحليل سهم واحد مع شارت، مثال: /check TMGH"),
     ("alert", "تنبيه سعر، مثال: /alert COMI 25.5"),
     ("alerts", "عرض تنبيهاتك"),
     ("delalert", "مسح تنبيه، مثال: /delalert 1 أو /delalert الكل"),
