@@ -1368,6 +1368,24 @@ async def deal_to_admin(req: Request):
     return await asyncio.to_thread(_deal_admin_run, body)
 
 
+_DEAL_PW_FAILS = []  # timestamps of wrong-password attempts (global lockout)
+
+
+def _deal_pw_check(pw):
+    """Subscriber send from the site needs the password the owner chose (env DEAL_SEND_PASSWORD, set on the host; never in the repo). Missing env = feature off. 5 wrong tries in 15 min lock it for 15 min."""
+    import secrets as _sec
+    secret = os.environ.get("DEAL_SEND_PASSWORD", "")
+    if not secret:
+        raise HTTPException(403, "الإرسال للمشتركين من الموقع مش مفعّل")
+    now = time.time()
+    _DEAL_PW_FAILS[:] = [t for t in _DEAL_PW_FAILS if now - t < 900]
+    if len(_DEAL_PW_FAILS) >= 5:
+        raise HTTPException(429, "محاولات غلط كتير، جرب بعد 15 دقيقة")
+    if not pw or not _sec.compare_digest(str(pw).encode(), secret.encode()):
+        _DEAL_PW_FAILS.append(now)
+        raise HTTPException(403, "الباسورد غلط")
+
+
 @app.post("/api/manual-signal")
 async def manual_signal(req: Request):
     """Admin-only manual signal to the bot's subscribers. mode=dry (nothing sent), preview (admin copy only, returns a confirm
@@ -1376,8 +1394,10 @@ async def manual_signal(req: Request):
         body = await req.json()
     except Exception:
         raise HTTPException(400, "bad json")
-    if not isinstance(body, dict) or not _is_admin_key(body.get("key")):
-        raise HTTPException(404)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "bad json")
+    if not _is_admin_key(body.get("key")):
+        _deal_pw_check(body.get("password"))
     return await asyncio.to_thread(_ms_run, body)
 
 
