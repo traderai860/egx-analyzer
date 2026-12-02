@@ -1085,13 +1085,17 @@ def _mtf_targets(sym, entry, df_d=None):
     out, floor = [], entry * 1.005
     for key, iv, nb, k in (("near", "60", 2500, 4), ("mid", "1D", 400, 4), ("far", "1W", 800, 3)):
         df = None
-        try:
-            if key == "mid" and df_d is not None and len(df_d) >= 60:
-                df = df_d
-            else:
-                df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=nb, interval=iv))
-        except Exception:
-            df = None
+        if key == "mid" and df_d is not None and len(df_d) >= 60:
+            df = df_d
+        else:
+            for _try in range(3):  # TradingView sometimes refuses under load: retry before calling the data unavailable
+                try:
+                    df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=nb, interval=iv))
+                except Exception:
+                    df = None
+                if df is not None and len(df) > 2 * k + 5:
+                    break
+                time.sleep(0.8 * (_try + 1))
         v = _lowest_above(_swing_highs(df, k), floor) if df is not None and len(df) > 2 * k + 5 else None
         out.append({"k": key, "v": v, "pct": round((v - entry) / entry * 100, 1) if v else None, "ok": df is not None})
         if v:
