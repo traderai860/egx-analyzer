@@ -1,0 +1,55 @@
+/* صفقات البوت: admin-only manual signal to the bot's subscribers. Preview to the admin first, explicit confirm, honest result. The admin key is the one already saved on this device (egx_skey); nothing is embedded here. */
+(function(){
+const esc=s=>String(s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+const css=document.createElement('style');css.textContent=`#bdpanel{position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:60;width:420px;max-width:94vw;max-height:84vh;overflow:auto;background:#1e222d;border:1px solid #363a45;border-radius:10px;padding:12px;display:none;direction:rtl;font-size:13px;color:#d1d4dc;box-shadow:0 8px 30px #000a}
+#bdpanel input[type=text],#bdpanel input[type=number],#bdpanel textarea{width:100%;box-sizing:border-box;background:#131722;color:#d1d4dc;border:1px solid #363a45;border-radius:6px;padding:6px;font:inherit;margin:2px 0 6px}
+#bdpanel .r3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}#bdpanel button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:6px;padding:7px 10px;cursor:pointer;font:inherit;margin:2px 2px 2px 0}
+#bdpanel button.pri{background:#2962ff;color:#fff}#bdpanel button.red{background:#c62828;color:#fff}#bdpanel button:disabled{opacity:.4;cursor:default}
+#bdpanel pre{white-space:pre-wrap;background:#131722;border:1px solid #363a45;border-radius:6px;padding:8px;margin:6px 0;font:inherit}#bdpanel img{max-width:100%;border-radius:6px;border:1px solid #363a45}`;document.head.appendChild(css);
+const box=document.createElement('div');box.id='bdpanel';
+box.innerHTML=`<div style="display:flex;align-items:center"><b style="flex:1">📨 صفقات البوت (للأدمن بس)</b><button id="bdx">✕</button></div>
+<div class="disc" id="bdkeynote"></div>
+<label>السهم</label><input type="text" id="bdsym" list="bdlist" autocomplete="off"><datalist id="bdlist"></datalist>
+<div class="r3"><div><label>📥 دخول</label><input type="number" step="any" id="bden"></div><div><label>🎯 هدف</label><input type="number" step="any" id="bdtg"></div><div><label>🛑 وقف خسارة (بالإغلاق)</label><input type="number" step="any" id="bdsl"></div></div>
+<button id="bdfill">هات الأرقام من التحليل</button>
+<label>ملاحظة (اختياري)</label><textarea id="bdnote" rows="2" maxlength="300"></textarea>
+<label><input type="checkbox" id="bdimg"> أرفق صورة الشارت الحالي (السهم لازم يكون مفتوح على الشارت)</label>
+<div><button class="pri" id="bdprev">1) معاينة ليّا أنا بس</button></div>
+<div id="bdout"></div>`;
+document.body.appendChild(box);
+const $=id=>document.getElementById(id);
+let img=null,tok=null,subs=0,busy=false;
+const key=()=>localStorage.getItem('egx_skey')||'';
+function syncList(){try{$('bdlist').innerHTML=S.stocks.map(s=>`<option value="${esc(s.symbol)}">${esc(s.name||'')}</option>`).join('')}catch(e){}}
+function capture(){const c=chart.takeScreenshot();const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const x=o.getContext('2d');x.drawImage(c,0,0);
+ try{x.drawImage(ov,0,0,c.width,c.height)}catch(e){}
+ x.fillStyle='#fff';x.font=Math.round(14*(c.width/900)+8)+'px system-ui';x.fillText(S.sym+' · '+(S.tf||''),12,Math.round(22*(c.width/900)+8));return o.toDataURL('image/jpeg',0.85)}
+function payload(mode){return {key:key(),mode,symbol:$('bdsym').value.trim(),entry:$('bden').value,target:$('bdtg').value,stop:$('bdsl').value,note:$('bdnote').value,image:img,token:tok,confirm_subs:subs}}
+async function call(mode){const r=await fetch('/api/manual-signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload(mode))});let j={};try{j=await r.json()}catch(e){}
+ if(!r.ok)throw new Error(j.detail||('خطأ '+r.status));return j}
+function reset(){tok=null;$('bdout').innerHTML=''}
+['bdsym','bden','bdtg','bdsl','bdnote'].forEach(i=>$(i).addEventListener('input',reset));
+$('bdimg').onchange=reset;
+$('bdx').onclick=()=>{box.style.display='none'};
+$('bdfill').onclick=async()=>{const s=$('bdsym').value.trim().toUpperCase();if(!s)return;$('bdout').textContent='جاري الجلب...';
+ try{const j=await (await fetch('/api/pump/'+encodeURIComponent(s))).json();const t=j.trade;if(!t||!t.entry)throw new Error('مفيش أرقام');$('bden').value=t.entry;$('bdtg').value=t.target1;$('bdsl').value=t.stop_loss;reset();$('bdout').textContent='اتملت من التحليل، عدّلها زي ما تحب.'}catch(e){$('bdout').textContent='⚠️ '+e.message}};
+$('bdprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
+ try{if(!key()){throw new Error('مفيش مفتاح الأدمن على الجهاز ده')}
+  if($('bdimg').checked){if(S.sym!==$('bdsym').value.trim().toUpperCase().replace('.CA','')){throw new Error('افتح السهم ده على الشارت الأول علشان الصورة تطلع صح (الشارت الحالي: '+S.sym+')')}img=capture()}
+  $('bdout').textContent='جاري إرسال المعاينة ليك...';const j=await call('preview');subs=j.subs;
+  if(!j.admin_preview_ok){throw new Error('المعاينة ماوصلتش ليك على تليجرام، مفيش إرسال')}
+  tok=j.token;
+  $('bdout').innerHTML=`<div class="disc">✅ المعاينة وصلتك على تليجرام. ده نص الرسالة بالظبط:</div><pre>${esc(j.text)}</pre>${img?`<img src="${img}">`:''}
+  <div style="margin:6px 0"><b>هتتبعت لـ ${j.subs} مشترك مفعّل + نسخة ليك.</b></div>
+  <label><input type="checkbox" id="bdok"> أنا راجعت الرسالة وعايز أبعتها للمشتركين فعلاً</label>
+  <div><button class="red" id="bdsend" disabled>2) إرسال لـ ${j.subs} مشترك</button></div>`;
+  $('bdok').onchange=e=>{$('bdsend').disabled=!e.target.checked};
+  $('bdsend').onclick=async()=>{if(busy||!$('bdok').checked)return;busy=true;$('bdsend').disabled=true;$('bdsend').textContent='جاري الإرسال...';
+   try{const k=await call('send');const r=k.result;tok=null;
+    $('bdout').innerHTML=`<pre>${esc(k.text)}</pre><div><b>${r.fail===0&&r.admin?'✅':'⚠️'} نتيجة التسليم الفعلية:</b> وصلت لـ ${r.ok} من ${k.subs} مشترك${r.fail?`، فشلت مع ${r.fail} (آخر أرقام الشات: ${esc(r.failed_chats.join(', '))})`:''}. نسخة الأدمن: ${r.admin?'وصلت':'فشلت'}.</div>`}
+   catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}}}
+ catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}};
+const b=document.createElement('button');b.className='tbtn';b.id='bdbtn';b.textContent='📨 صفقات البوت';
+b.onclick=()=>{syncList();if(!$('bdsym').value)$('bdsym').value=S.sym;$('bdkeynote').textContent=key()?'':'⚠️ مفتاح الأدمن مش محفوظ على الجهاز ده، الإرسال مش هيشتغل.';box.style.display=box.style.display==='block'?'none':'block'};
+const ib=document.getElementById('indbtn');if(ib&&ib.parentNode)ib.parentNode.insertBefore(b,ib);
+})();
