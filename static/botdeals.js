@@ -16,6 +16,9 @@ box.innerHTML=`<div style="display:flex;align-items:center"><b style="flex:1">�
 <label><input type="checkbox" id="bdsrv" checked> صورة شارت بالمستويات (بترسمها السيرفر، شارت بس من غير القايمة)</label>
 <label><input type="checkbox" id="bdimg"> أو بدلها: أرفق صورة الشارت الحالي (السهم لازم يكون مفتوح على الشارت)</label>
 <div><button class="pri" id="bdprev">📨 ابعتها لي على البوت</button></div>
+<div style="border-top:1px solid #363a45;margin-top:8px;padding-top:6px"><b>إرسال للمشتركين (محمي بباسورد)</b><div class="disc">الباسورد بتكتبه وقت الإرسال بس ومبيتحفظش على الجهاز. هتشوف معاينة على تليجرام الأول وعدد المشتركين، وبعدين تأكد.</div>
+<input type="password" id="bdpw" placeholder="باسورد الإرسال" autocomplete="new-password" style="width:100%;box-sizing:border-box;background:#131722;color:#d1d4dc;border:1px solid #363a45;border-radius:6px;padding:6px;font:inherit;margin:2px 0 6px">
+<button id="bdsubprev">🔒 جهّز الإرسال للمشتركين (معاينة)</button></div>
 <div id="bdout"></div>`;
 document.body.appendChild(box);
 const $=id=>document.getElementById(id);
@@ -24,8 +27,8 @@ function syncList(){try{$('bdlist').innerHTML=S.stocks.map(s=>`<option value="${
 function capture(){const c=chart.takeScreenshot();const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const x=o.getContext('2d');x.drawImage(c,0,0);
  try{x.drawImage(ov,0,0,c.width,c.height)}catch(e){}
  x.fillStyle='#fff';x.font=Math.round(14*(c.width/900)+8)+'px system-ui';x.fillText(S.sym+' · '+(S.tf||''),12,Math.round(22*(c.width/900)+8));return o.toDataURL('image/jpeg',0.85)}
-function payload(mode){return {symbol:$('bdsym').value.trim(),entry:$('bden').value,target:$('bdtg').value,target2:$('bdtg2').value,target3:$('bdtg3').value,stop:$('bdsl').value,note:$('bdnote').value,image:img,server_chart:$('bdsrv').checked&&!img,token:tok,confirm_subs:subs}}
-async function call(mode){const r=await fetch('/api/deal-to-admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload(mode))});let j={};try{j=await r.json()}catch(e){}
+function payload(mode){return {password:$('bdpw').value,mode,symbol:$('bdsym').value.trim(),entry:$('bden').value,target:$('bdtg').value,target2:$('bdtg2').value,target3:$('bdtg3').value,stop:$('bdsl').value,note:$('bdnote').value,image:img,server_chart:$('bdsrv').checked&&!img,token:tok,confirm_subs:subs}}
+async function call(mode,url){const r=await fetch(url||'/api/deal-to-admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload(mode))});let j={};try{j=await r.json()}catch(e){}
  if(!r.ok)throw new Error(j.detail||('خطأ '+r.status));return j}
 function reset(){tok=null;$('bdout').innerHTML=''}
 ['bdsym','bden','bdtg','bdtg2','bdtg3','bdsl','bdnote'].forEach(i=>$(i).addEventListener('input',reset));
@@ -38,6 +41,22 @@ $('bdprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
   $('bdout').textContent='جاري الإرسال على البوت...';const j=await call('send');
   if(!j.sent){throw new Error('الرسالة ماوصلتش على تليجرام، جرب تاني')}
   $('bdout').innerHTML=`<div class="disc">✅ وصلتك على البوت (انت بس، مفيش حد تاني اتبعتله). ابعتها بنفسك. ده النص:</div><pre>${esc(j.text)}</pre>${j.chart_failed?'<div class="disc">⚠️ الشارت معملش، الرسالة نصية بس.</div>':''}`}
+ catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}};
+$('bdsubprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
+ try{if(!$('bdpw').value){throw new Error('اكتب الباسورد الأول')}
+  if($('bdimg').checked){if(S.sym!==$('bdsym').value.trim().toUpperCase().replace('.CA','')){throw new Error('افتح السهم ده على الشارت الأول علشان الصورة تطلع صح (الشارت الحالي: '+S.sym+')')}img=capture()}
+  $('bdout').textContent='جاري إرسال المعاينة ليك...';const j=await call('preview','/api/manual-signal');subs=j.subs;
+  if(!j.admin_preview_ok){throw new Error('المعاينة ماوصلتش ليك على تليجرام، مفيش إرسال')}
+  tok=j.token;
+  $('bdout').innerHTML=`<div class="disc">✅ المعاينة وصلتك على تليجرام. ده نص الرسالة بالظبط:</div><pre>${esc(j.text)}</pre>${img?`<img src="${img}">`:(j.image?`<img src="${j.image}">`:'')}
+  <div style="margin:6px 0"><b>هتتبعت لـ ${j.subs} مشترك مفعّل + نسخة ليك.</b></div>
+  <label><input type="checkbox" id="bdok"> أنا راجعت الرسالة وعايز أبعتها للمشتركين فعلاً</label>
+  <div><button class="red" id="bdsend" disabled>2) إرسال لـ ${j.subs} مشترك</button></div>`;
+  $('bdok').onchange=e=>{$('bdsend').disabled=!e.target.checked};
+  $('bdsend').onclick=async()=>{if(busy||!$('bdok').checked)return;busy=true;$('bdsend').disabled=true;$('bdsend').textContent='جاري الإرسال...';
+   try{const k=await call('send','/api/manual-signal');const r=k.result;tok=null;
+    $('bdout').innerHTML=`<pre>${esc(k.text)}</pre><div><b>${r.fail===0&&r.admin?'✅':'⚠️'} نتيجة التسليم الفعلية:</b> وصلت لـ ${r.ok} من ${k.subs} مشترك${r.fail?`، فشلت مع ${r.fail} (آخر أرقام الشات: ${esc(r.failed_chats.join(', '))})`:''}. نسخة الأدمن: ${r.admin?'وصلت':'فشلت'}.</div>`}
+   catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false;$('bdpw').value=''}}}
  catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}};
 const b=document.createElement('button');b.className='tbtn';b.id='bdbtn';b.textContent='📨 صفقات البوت';
 b.onclick=()=>{syncList();if(!$('bdsym').value)$('bdsym').value=S.sym;box.style.display=box.style.display==='block'?'none':'block'};
