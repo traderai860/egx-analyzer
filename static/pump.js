@@ -160,9 +160,18 @@ async function run(){const sym=S.sym;lastSym=sym;const rep=document.getElementBy
   <span class="badge ${bull?'bu':bear?'be':'ne'}">${esc(s.signal)}</span> <span class="badge ${s.core_pump?'bu':'ne'}">${badge}</span><br>
   السعر <b>${f2(s.price)}</b> <span class="${s.price_change>=0?'up':'dn'}">${s.price_change>=0?'+':''}${f2(s.price_change)}%</span> | نقاط <b>${s.score}</b> | RSI <b>${s.rsi}</b> | RVOL <b>${s.rvol}×</b><br>`;
   if(s.wyckoff_phase)h+=`🧭 Wyckoff: ${esc(s.wyckoff_phase)}<br>`;
-  if(t&&t.direction==='long')h+=`📥 دخول شراء <b>${f2(t.entry)}</b> | 🎯 هدف <b>${f2(t.target1)}</b> (+${f2(t.t1_pct)}%) | 🛑 وقف <b>${f2(t.stop_loss)}</b> | RR 1:${f2(t.rr1)}<br>`;
+  if(t&&t.direction==='long')h+=`📥 دخول شراء <b>${f2(t.entry)}</b> | 🎯 هدف <b>${f2(t.target1)}</b> (+${f2(t.t1_pct)}%) | 🛑 وقف بالإغلاق (قفلة الشمعة اليومية تحت) <b>${f2(t.stop_loss)}</b> | RR 1:${f2(t.rr1)}<br>`;
+  if(j.breakouts&&j.breakouts.length)h+=`<div style="margin:4px 0"><b>🔔 اختراقات حديثة:</b><br>${j.breakouts.map(x=>esc(x.text)).join('<br>')}</div>`;
+  if(t&&t.direction==='long')h+=`<div id="pmstop" style="margin:6px 0;padding:6px;border:1px solid var(--line);border-radius:6px">✏️ عدّل وقف الخسارة (بالإغلاق: لو الشمعة اليومية قفلت تحته): <input type="number" step="any" id="pmstopv" style="width:90px" value="${f2(t.stop_loss)}"> <button id="pmstopr" class="gb">الافتراضي</button><div id="pmstopo" class="disc" style="margin-top:4px"></div></div>`;
   h+=`<b>الأسباب:</b><ul>${(s.reasons||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><div class="disc">كشف تقريبي بالسعر والحجم. للمعلومات فقط وليس نصيحة مالية. بيانات متأخرة ~15 دقيقة.</div><div id="pmaibox"></div>`;
-  rep.innerHTML=h;enableInds()}
+  rep.innerHTML=h;enableInds();
+  if(t&&t.direction==='long'){const inp=document.getElementById('pmstopv'),out=document.getElementById('pmstopo'),key='egx_stp_'+j.symbol;
+   const calc=()=>{const sv=+inp.value,en=+t.entry;if(!(sv>0)||sv>=en){out.textContent='⚠️ الوقف لازم يكون أقل من سعر الدخول '+f2(en);return}
+    const risk=en-sv,rp=risk/en*100,rr=(t.target1-en)/risk,t2=en+2*risk;
+    out.innerHTML=`دخول ${f2(en)} | 🛑 وقف بالإغلاق تحت <b>${f2(sv)}</b> (-${rp.toFixed(1)}%) | 🎯 هدف ${f2(t.target1)} (+${f2(t.t1_pct)}%) | RR <b>1:${rr.toFixed(2)}</b><br>لو عايز RR 1:2 من وقفك: هدف ${f2(t2)} (+${(risk*2/en*100).toFixed(1)}%)`};
+    const sv0=localStorage.getItem(key);if(sv0)inp.value=sv0;
+    inp.oninput=()=>{localStorage.setItem(key,inp.value);calc()};
+    document.getElementById('pmstopr').onclick=()=>{localStorage.removeItem(key);inp.value=f2(t.stop_loss);calc()};calc()}}
  catch(e){rep.textContent='⚠️ '+e.message}}
 document.getElementById('pmgo').onclick=run;document.getElementById('pmind').onclick=()=>{enableInds()};
 document.getElementById('pmai').onclick=async()=>{const sym=S.sym;let box=document.getElementById('pmaibox');if(!box){await run();box=document.getElementById('pmaibox')}
