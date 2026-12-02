@@ -57,7 +57,7 @@ $('bdsubprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
    try{const k=await call('send','/api/manual-signal');const r=k.result;tok=null;
     $('bdout').innerHTML=`<pre>${esc(k.text)}</pre><div><b>${r.fail===0&&r.admin?'✅':'⚠️'} نتيجة التسليم الفعلية:</b> وصلت لـ ${r.ok} من ${k.subs} مشترك${r.fail?`، فشلت مع ${r.fail} (آخر أرقام الشات: ${esc(r.failed_chats.join(', '))})`:''}. نسخة الأدمن: ${r.admin?'وصلت':'فشلت'}.</div>`}
    catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false;$('bdpw').value=''}}}
- catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}};
+ catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false;$('bdpw').value=''}};
 const b=document.createElement('button');b.className='tbtn';b.id='bdbtn';b.textContent='📨 صفقات البوت';
 b.onclick=()=>{syncList();if(!$('bdsym').value)$('bdsym').value=S.sym;box.style.display=box.style.display==='block'?'none':'block'};
 const ib=document.getElementById('indbtn');if(ib&&ib.parentNode)ib.parentNode.insertBefore(b,ib);
