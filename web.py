@@ -1259,6 +1259,10 @@ async def mtf(symbol: str):
     return {"symbol": sym, "price": round(px, 2), "mt": await asyncio.to_thread(_mtf_targets, sym, px, df)}
 
 
+def _img_ok(b):
+    return b[:3] == b"\xff\xd8\xff" or b[:8] == b"\x89PNG\r\n\x1a\n"
+
+
 def _ms_run(body):
     import hashlib as _hl, secrets as _sec, base64 as _b64, re as _re
     txt, f = _ms_build(body)
@@ -1270,6 +1274,8 @@ def _ms_run(body):
         if not m:
             raise HTTPException(400, "صورة غير صالحة")
         img = _b64.b64decode(m.group(2))
+        if not _img_ok(img):
+            raise HTTPException(400, "الصورة لازم تكون JPEG أو PNG")
         if len(img) > 5_000_000:
             raise HTTPException(400, "الصورة كبيرة (أكتر من 5MB)")
     use_srv = bool(f.get("server_chart")) and not img
@@ -1348,6 +1354,8 @@ def _deal_admin_run(body):
         if not m or len(str(d)) > 4_000_000:
             raise HTTPException(400, "صورة غير صالحة أو كبيرة")
         img = _b64.b64decode(m.group(2))
+        if not _img_ok(img) or len(img) > 3_000_000:
+            raise HTTPException(400, "الصورة لازم تكون JPEG أو PNG وأقل من 3MB")
     elif f.get("server_chart"):
         img = _ms_server_chart(f)
     _DEAL_HITS.append(now)
