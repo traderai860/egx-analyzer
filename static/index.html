@@ -279,6 +279,7 @@ const toP=y=>cs.coordinateToPrice(y);
 /* ---------- الرسم ---------- */
 const ov=$('ov'),ctx=ov.getContext('2d');let dirty=true,OW=0,OH=0,DPR=1;
 function sizeOv(){const w=$('chartwrap');DPR=window.devicePixelRatio||1;OW=w.clientWidth;OH=w.clientHeight;ov.width=OW*DPR;ov.height=OH*DPR;ov.style.width=OW+'px';ov.style.height=OH+'px'}
+const MS=new Set();
 const D={emoji:'⭐',list:[],tool:'cursor',sel:null,creating:null,drag:null,magnet:LS('egx_magnet',false),locked:false,hidden:false,color:LS('egx_color','#2962ff'),lw:LS('egx_lw',2)};
 let ctrlDown=false,shiftDown=false;
 let TPL=LS('egx_tpl',[]);
@@ -294,10 +295,10 @@ const lyGet=d=>{const id=(d&&d.ly)||'L0';return LY.list.find(l=>l.id===id)||LY.l
 const lyOff=d=>!!(d&&!d.temp&&d!==D.creating&&(d.hid||lyGet(d).hide));
 const lyLk=d=>!!(d&&lyGet(d).lock);
 let UNDO=[],REDO=[],lastSer=null;
-function loadDr(){loadLy();D.list=LS(dkey(),[]);D.sel=null;D.creating=null;UNDO=[];REDO=[];try{D.fit=drawRange()}catch(e){D.fit={lo:null,hi:null}};lastSer=JSON.stringify(D.list.filter(d=>!d.temp));selUI()}
+function loadDr(){loadLy();D.list=LS(dkey(),[]);D.sel=null;MS.clear();D.creating=null;UNDO=[];REDO=[];try{D.fit=drawRange()}catch(e){D.fit={lo:null,hi:null}};lastSer=JSON.stringify(D.list.filter(d=>!d.temp));selUI()}
 function saveDr(){const v=D.list.filter(d=>!d.temp);const ser=JSON.stringify(v);if(ser!==lastSer){if(lastSer!==null){UNDO.push(lastSer);if(UNDO.length>60)UNDO.shift()}lastSer=ser;REDO=[]}if(typeof AL==='object')AL={};SV(dkey(),v)}
-function undoDr(){if(!UNDO.length)return;REDO.push(lastSer);lastSer=UNDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
-function redoDr(){if(!REDO.length)return;UNDO.push(lastSer);lastSer=REDO.pop();D.list=JSON.parse(lastSer);D.sel=null;D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
+function undoDr(){if(!UNDO.length)return;REDO.push(lastSer);lastSer=UNDO.pop();D.list=JSON.parse(lastSer);D.sel=null;MS.clear();D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
+function redoDr(){if(!REDO.length)return;UNDO.push(lastSer);lastSer=REDO.pop();D.list=JSON.parse(lastSer);D.sel=null;MS.clear();D.creating=null;SV(dkey(),D.list);selUI();toolUI();dirty=true}
 
 /* ---- per-tool default styles: every tool remembers its last used color/width ---- */
 let TCFG=LS('egx_toolcfg',{});
@@ -528,7 +529,7 @@ function tplMenu(d){let m=$('tplmenu');if(m){m.remove();return}
  m.querySelectorAll('button[data-del]').forEach(b=>b.onclick=()=>{TPL.splice(+b.dataset.del,1);SV('egx_tpl',TPL);dirty=true;m.remove();tplMenu(d)});
  setTimeout(()=>{const h=e=>{if(!m.contains(e.target)){m.remove();window.removeEventListener('pointerdown',h,true)}};window.addEventListener('pointerdown',h,true)},0)}
 $('drfile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)importDr(f);e.target.value=''};
-function delSel(){if(!D.sel)return;{const _d=D.list.find(x=>x.id===D.sel);if(_d&&_d.lock){toast&&toast('🔒 الرسمة مقفولة');return}}D.list=D.list.filter(x=>x.id!==D.sel);D.sel=null;saveDr();selUI();dirty=true}
+function delSel(){if(!D.sel)return;if(MS.size){const ids=new Set([D.sel,...MS]);D.list=D.list.filter(x=>!ids.has(x.id)||x.lock);D.sel=null;MS.clear();saveDr();selUI();dirty=true;return}{const _d=D.list.find(x=>x.id===D.sel);if(_d&&_d.lock){toast&&toast('🔒 الرسمة مقفولة');return}}D.list=D.list.filter(x=>x.id!==D.sel);D.sel=null;saveDr();selUI();dirty=true}
 
 const NEED={trend:2,ray:2,extended:2,arrow:2,fib:2,rect:2,ellipse:2,measure:2,zoom:2,channel:3,triangle:3};
 /* multi-point tools: path/polyline are open-ended; Elliott tools auto-finish at a fixed anchor count and label each anchor */
@@ -706,7 +707,7 @@ function render(){const c=ctx;c.setTransform(DPR,0,0,DPR,0,0);c.direction='ltr';
  if(D.hidden)return;
  c.save();c.beginPath();c.rect(0,0,paneW(),paneH());c.clip();
  {let arr=D.list.filter(d=>!lyOff(d));if(LY.list.length>1){const ix={};LY.list.forEach((l,i)=>ix[l.id]=i);arr=arr.map((d,i)=>[d,i]).sort((a,b)=>((ix[a[0].ly||'L0']||0)-(ix[b[0].ly||'L0']||0))||a[1]-b[1]).map(a=>a[0])}
-  arr.forEach(d=>drawOne(c,d,d.id===D.sel))}
+  arr.forEach(d=>drawOne(c,d,d.id===D.sel||MS.has(d.id)))}
  if(D.creating)drawOne(c,D.creating,true);
  c.restore()}
 let lastSig='',lastD='',_drLock=false;
@@ -745,7 +746,7 @@ const UIQ='#selbar,#tplmenu,#ind,#emo,#left,#flyout,#favbar,#panel,#wl,#stocks,#
 const inUI=e=>!!(e.target&&e.target.closest&&e.target.closest(UIQ));
 function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))return;const{x,y}=rel(e);if(e.button>0)return;
  if(shiftDown&&D.tool==='cursor'&&!D.locked&&!D.creating&&inPane(x,y)&&!hitAll(x,y)){const s=snap(x,y);if(s){D.list=D.list.filter(d=>!d.temp);const d={id:uid(),type:'measure',pts:[s,s],color:D.color,lw:2};d.downX=x;d.downY=y;D.creating=d;e.preventDefault();e.stopPropagation();dirty=true;return}}
- if(!shouldCapture(x,y)){ if(inPane(x,y)&&D.sel){D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
+ if(!shouldCapture(x,y)){ if(inPane(x,y)&&(D.sel||MS.size)){D.sel=null;MS.clear();D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
  e.preventDefault();e.stopPropagation();
  if(D.creating){const s=snap(x,y);if(s){const c=D.creating;c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(isPath(c.type)){c.pts.push(s);const nd=(ELL[c.type]||[]).length;if(nd&&c.pts.length>nd){c.pts.pop();finish(c)}dirty=true;return}if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
  if(D.tool!=='cursor'){const s=snap(x,y);if(!s)return;D.list=D.list.filter(d=>!d.temp);
@@ -755,13 +756,14 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))ret
    if(d.type==='text'||(window.XD&&XD.textTypes&&XD.textTypes.includes(d.type))){askText(x,y,t=>{d.text=t;finish(d)});return}
    finish(d);return}
   d.pts=[s,s];d.downX=x;d.downY=y;D.creating=d;dirty=true;return}
- const h=hitAll(x,y);if(h){D.list=D.list.filter(d=>!d.temp||d===h.d);D.sel=h.d.id;selUI();if(h.d.lock){dirty=true;return}
-  let dup=null;if(e.ctrlKey||e.metaKey||e.altKey){dup=JSON.parse(JSON.stringify(h.d));dup.id=uid();D.list.push(dup);D.sel=dup.id;selUI();h.d=dup}
-  D.drag={dup,d:h.d,h:h.h.h,start:{x,y},orig:JSON.parse(JSON.stringify(h.d.pts)),origStop:h.d.stop,l0:ts().coordinateToLogical(x),p0:toP(y)};dirty=true}}
+ const h=hitAll(x,y);if(h){const ctrl=e.ctrlKey||e.metaKey,prev=[D.sel,...MS].filter(Boolean),src=h.d,inGrp=prev.length>1&&prev.includes(src.id);if(!ctrl&&!inGrp)MS.clear();D.list=D.list.filter(d=>!d.temp||d===h.d);if(!(!ctrl&&inGrp))D.sel=h.d.id;selUI();if(h.d.lock){dirty=true;return}
+  let dup=null;if(e.ctrlKey||e.metaKey||e.altKey){dup=JSON.parse(JSON.stringify(h.d));dup.id=uid();D.list.push(dup);D.sel=dup.id;selUI();h.d=dup;MS.clear()}
+  D.drag={prev,src,grp:(!ctrl&&inGrp&&(h.h.h==null))?prev.map(id=>D.list.find(x=>x.id===id)).filter(d=>d&&!d.lock&&d.pts).map(d=>({d,orig:JSON.parse(JSON.stringify(d.pts))})):null,dup,d:h.d,h:h.h.h,start:{x,y},orig:JSON.parse(JSON.stringify(h.d.pts)),origStop:h.d.stop,l0:ts().coordinateToLogical(x),p0:toP(y)};dirty=true}}
 function onMove(e){const{x,y}=rel(e);
  if(D.creating){let s=snap(x,y);if(!s)return;if(D.creating.type!=='brush'&&D.creating.type!=='measure')s=straightFrom(D.creating,x,y,s);if(D.creating.type==='brush'){const l=D.creating.pts;l.push(s)}else D.creating.pts[D.creating.pts.length-1]=s;dirty=true;if(e.cancelable&&e.touches)e.preventDefault();return}
  if(D.drag){const g=D.drag;const l=ts().coordinateToLogical(x),p=toP(y);if(l==null||p==null)return;
   if(g.h!=null&&g.h!==undefined){let s=snap(x,y);if(s){if(g.h==='stop'){g.d.stop=s.p}else{s=straightFrom(g.d,x,y,s);g.d.pts[g.h]=s}}}
+  else if(g.grp){const dl=l-g.l0,dp=p-g.p0;g.grp.forEach(o=>{o.d.pts=o.orig.map(q=>({t:l2t(t2l(q.t)+dl),p:q.p+dp}))})}
   else{const dl=l-g.l0,dp=p-g.p0;g.d.pts=g.orig.map(o=>({t:l2t(t2l(o.t)+dl),p:o.p+dp}));if(g.origStop!=null)g.d.stop=g.origStop+dp}
   dirty=true;if(e.cancelable)e.preventDefault();return}
  // مؤشر الماوس فوق الرسم
@@ -769,7 +771,7 @@ function onMove(e){const{x,y}=rel(e);
 function onUp(e){const{x,y}=rel(e);
  if(D.creating){const d=D.creating;if(d.type==='brush'){if(d.pts.length>2)finish(d);else D.creating=null;return}
   if(!isPath(d.type)&&d.pts.length===2&&Math.hypot(x-d.downX,y-d.downY)>8){let s=snap(x,y);if(s){if(d.type!=='measure')s=straightFrom(d,x,y,s);d.pts[1]=s}if((NEED[d.type]||2)>2)d.pts.push(s);else finish(d)}} // سحب = رسم مباشر، وإلا النقرة التالية تنهي
- if(D.drag){const g=D.drag;D.drag=null;if(g.dup&&JSON.stringify(g.dup.pts)===JSON.stringify(g.orig)){D.list=D.list.filter(x=>x!==g.dup);D.sel=null;selUI();dirty=true}else saveDr()}}
+ if(D.drag){const g=D.drag;D.drag=null;if(g.dup&&JSON.stringify(g.dup.pts)===JSON.stringify(g.orig)){D.list=D.list.filter(x=>x!==g.dup);const st=new Set(g.prev);if(st.has(g.src.id))st.delete(g.src.id);else st.add(g.src.id);const ar=[...st];D.sel=ar[0]||null;MS.clear();ar.slice(1).forEach(i=>MS.add(i));selUI();dirty=true}else saveDr()}}
 let LD=null;
 wrap.addEventListener('pointerdown',e=>{if(e.button>0||D.creating||D.tool!=='cursor'||inUI(e)||(e.target&&e.target.tagName==='INPUT'))return;const{x,y}=rel(e);if(!inPane(x,y))return;
  for(let i=D.list.length-1;i>=0;i--){const d=D.list[i],b=LB[d.id];if(!lyOff(d)&&!lyLk(d)&&d.label&&!d.lock&&b&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h&&d.type!=='text'&&d.type!=='emoji'){LD={d,x0:x,y0:y,ox:d.tox||0,oy:d.toy||0,m:0};D.sel=d.id;selUI();e.stopImmediatePropagation();e.preventDefault();return}}},true);
@@ -796,7 +798,7 @@ function toggleKeys(){const o=$('keyshelp');if(o){o.remove();return}const d=docu
 (function(){const m=$('ind');if(!m)return;const b=document.createElement('div');b.style.cssText='padding:7px 10px;cursor:pointer;border-top:1px solid #2a2e39;margin-top:4px';b.textContent='⌨️ اختصارات الكيبورد (؟)';b.onclick=toggleKeys;m.appendChild(b)})();
 const modKeys=e=>{const c=!!e.ctrlKey,sh=!!e.shiftKey;const ch=(c!==ctrlDown)||(sh!==shiftDown);ctrlDown=c;shiftDown=sh;if(ch)toolUI()};
 window.addEventListener('keydown',e=>{modKeys(e);if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
- if(e.key==='Escape'){if($('keyshelp')){$('keyshelp').remove();return}if(endPath())return;D.creating=null;D.tool='cursor';D.sel=null;D.list=D.list.filter(d=>!d.temp);selUI();toolUI();dirty=true;return}
+ if(e.key==='Escape'){if($('keyshelp')){$('keyshelp').remove();return}if(endPath())return;D.creating=null;D.tool='cursor';D.sel=null;MS.clear();D.list=D.list.filter(d=>!d.temp);selUI();toolUI();dirty=true;return}
  const kl=e.key.toLowerCase();
  if((e.ctrlKey||e.metaKey)&&kl==='z'&&!e.shiftKey){undoDr();e.preventDefault();return}
  if((e.ctrlKey||e.metaKey)&&(kl==='y'||(e.shiftKey&&kl==='z'))){redoDr();e.preventDefault();return}
