@@ -781,10 +781,12 @@ def _daily_prev_load_sent():
         return set()
 
 
-def _daily_prev_save(cur, admin_only=False, sent=None):
+def _daily_prev_save(cur, admin_only=False, sent=None, pending=None):
+    """pending = symbols of today's batch not yet delivered to the admin. While it is non-empty the
+    cron endpoint does not treat today as done, so a retry can finish the job."""
     global _DAILY_PREV
     rec = {"batch_date": _tg_today(), "admin_only": admin_only, "symbols": sorted(cur),
-           "sent": sorted(cur if sent is None else sent)}
+           "sent": sorted(cur if sent is None else sent), "pending": sorted(pending or [])}
     try:
         _TG_DAILY_FILE.parent.mkdir(exist_ok=True)
         _TG_DAILY_FILE.write_text(_json.dumps(rec, ensure_ascii=False))
@@ -873,25 +875,53 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     lines.append("بيانات متأخرة ~15 دقيقة. للمعلومة فقط مش نصيحة مالية.")
     body = "\n".join(lines)
     subs = [] if admin_only else [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
-    footer = "\n📨 تجريبي: للأدمن بس (مش للمشتركين)" if admin_only else f"\n📨 اتبعت لـ {len(subs)} مشترك مفعّل"
+    footer = "\n📨 تجريبي: للأدمن بس (مش للمشتركين)" if admin_only else f"\n📨 جاري الإرسال لـ {len(subs)} مشترك مفعّل، وهتوصلك رسالة بنتيجة التسليم الفعلية بعد ما يخلص"
     ok = _tg_send_retry(_TG_ADMIN, body + footer, kb=_sig_kb())
+    strong_syms = {x["symbol"] for x in strong}
+    new_syms = [x["symbol"] for x in new]
+    st = {"prev": set(prev) & strong_syms, "sent": set(), "lock": threading.Lock()}
+
+    def _commit(sym):
+        # called once a pick is really delivered to the admin chat: advance the baselines for that
+        # symbol only, so a crash or redeploy mid-queue leaves the rest unmarked and retryable
+        if admin_only:
+            return
+        with st["lock"]:
+            if sym in strong_syms:
+                st["prev"].add(sym)
+            st["sent"].add(sym)
+            _PSCAN_PREV[tf] = set(st["prev"])
+            _PSCAN_PREV_SENT[tf] = set(st["sent"])
+            if str(tf) == "1D":
+                _daily_prev_save(st["prev"], sent=st["sent"], pending=[x for x in new_syms if x not in st["sent"]])
+
     if ok:
         def _rest():
             # header to the subscribers, then every pick as its own message to admin + subscribers
             chats = [_TG_ADMIN] + subs
+            hdr_ok = 0
             for cid in subs:
-                _tg_send_retry(cid, body)
+                if _tg_send_retry(cid, body):
+                    hdr_ok += 1
             time.sleep(_PICK_GAP)
-            r = _tg_send_picks(chats, tf, new, gate)
-            print(f"tg: batch picks sent {r}", flush=True)
+            r = _tg_send_picks(chats, tf, new, gate, on_admin_ok=_commit)
+            print(f"tg: batch picks sent {r} header_subs_ok={hdr_ok}/{len(subs)}", flush=True)
+            pscan["batch"]["delivery"] = r
+            if not admin_only:
+                miss = [p for p in new_syms if p not in st["sent"]]
+                bad = {k: v for k, v in r["per_stock"].items() if v["subs_fail"] or not v["admin"]}
+                msg = (f"📬 نتيجة التسليم الفعلية: {len(new_syms) - len(miss)}/{len(new_syms)} سهم وصلوا للأدمن، "
+                       f"المشتركين: {r['subs_ok']} رسالة نجحت و {r['subs_fail']} فشلت (من {len(subs)} مشترك، وهيدر المشتركين وصل لـ {hdr_ok}).")
+                if miss:
+                    msg += "\n⚠️ لسه متعلّمة غير مرسلة (هتتبعت في المحاولة الجاية): " + ", ".join(miss)
+                if bad:
+                    msg += "\nفيها فشل: " + ", ".join(f"{k}(أدمن {'ok' if v['admin'] else 'فشل'}، مشتركين فشل {v['subs_fail']})" for k, v in list(bad.items())[:15])
+                _tg_send_retry(_TG_ADMIN, msg)
         threading.Thread(target=_rest, daemon=True).start()
-    pscan["batch"] = {"kind": "fallback" if fallback else "strong", "picks": [x["symbol"] for x in new],
+    pscan["batch"] = {"kind": "fallback" if fallback else "strong", "picks": new_syms,
                       "subs": len(subs), "admin_ok": ok, "t": time.time()}
-    if not admin_only and ok:  # advance the baselines only after the admin copy actually went out
-        _PSCAN_PREV[tf] = {x["symbol"] for x in strong}
-        _PSCAN_PREV_SENT[tf] = {x["symbol"] for x in new}
-        if str(tf) == "1D":
-            _daily_prev_save(_PSCAN_PREV[tf], sent=_PSCAN_PREV_SENT[tf])
+    if not ok and not admin_only and str(tf) == "1D":
+        print("tg: admin header failed, nothing marked, the cron retry can run again", flush=True)
 
 
 def _is_wyk_event(w):
@@ -978,7 +1008,7 @@ def _picks_sorted(picks):
     return sorted(picks, key=lambda x: (-(x.get("score") or 0), x.get("symbol", "")))
 
 
-def _tg_send_picks(chats, tf, picks, gate=True, header=None, cap=None):
+def _tg_send_picks(chats, tf, picks, gate=True, header=None, cap=None, on_admin_ok=None):
     """Header (optional) then every pick as its own message, best score first, to each chat in `chats`.
     Round-robin over chats with a gap per round so each chat gets about 1 message/second."""
     picks = _picks_sorted(picks)
@@ -992,12 +1022,29 @@ def _tg_send_picks(chats, tf, picks, gate=True, header=None, cap=None):
         for c in chats:
             (ok if _tg_send_retry(c, header) else fail)[c] += 1
         time.sleep(_PICK_GAP)
+    per = {}
     for i, e in enumerate(picks, 1):
         txt = _pick_text(tf, e, gate, i, n)
+        rec = {"admin": False, "subs_ok": 0, "subs_fail": 0}
         for c in chats:
-            (ok if _tg_send_retry(c, txt) else fail)[c] += 1
+            good = _tg_send_retry(c, txt)
+            (ok if good else fail)[c] += 1
+            if c == _TG_ADMIN:
+                rec["admin"] = good
+                if good and on_admin_ok:
+                    try:
+                        on_admin_ok(e["symbol"])
+                    except Exception as ex:
+                        print(f"tg: commit failed for {e['symbol']}: {type(ex).__name__}: {ex}", flush=True)
+            elif good:
+                rec["subs_ok"] += 1
+            else:
+                rec["subs_fail"] += 1
+        per[e["symbol"]] = rec
+        print(f"tg: pick {e['symbol']} {i}/{n} admin={'ok' if rec['admin'] else 'FAIL'} subs ok={rec['subs_ok']} fail={rec['subs_fail']}", flush=True)
         time.sleep(_PICK_GAP)
-    return {"picks": n, "ok": sum(ok.values()), "failed": sum(fail.values()), "secs": round(time.time() - t0, 1)}
+    return {"picks": n, "ok": sum(ok.values()), "failed": sum(fail.values()), "secs": round(time.time() - t0, 1),
+            "subs_ok": sum(v["subs_ok"] for v in per.values()), "subs_fail": sum(v["subs_fail"] for v in per.values()), "per_stock": per}
 
 
 def _scan_results_send(cid, tf, owner=None, cap=None):
@@ -1956,7 +2003,7 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     if not force:
         try:
             d = _json.loads(_TG_DAILY_FILE.read_text())
-            if d.get("batch_date") == _tg_today() and not d.get("admin_only"):
+            if d.get("batch_date") == _tg_today() and not d.get("admin_only") and not d.get("pending"):
                 return {"started": False, "reason": "already ran today"}
         except Exception:
             pass
