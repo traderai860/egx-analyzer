@@ -998,7 +998,7 @@ def _pick_text(tf, e, gate=True, idx=None, n=None):
             tp = round((e["target"] - en) / en * 100, 1)
         sp = round(abs(en - e["stop"]) / en * 100, 1)
         txt += (f"\n📥 دخول: {en} | 🎯 هدف: {e['target']} (+{tp}%)"
-                f"\n🛑 وقف خسارة: {e['stop']} (-{sp}%) | RR 1:{e.get('rr', 0)}")
+                f"\n🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if tf == '1D' else ''}قفلت تحت {e['stop']} (-{sp}%) | RR 1:{e.get('rr', 0)}")
     if not gate:
         txt += "\n⚠️ السوق سلبي (EGX30 تحت متوسط 50 يوم) — خد بالك من المخاطرة"
     return txt
@@ -1083,7 +1083,7 @@ def _scan_results_text(tf, owner=None, with_picks=True):
         ln = (f"{'⭐ ' if e.get('priority') else ''}🟢 {e['symbol']} {e.get('name', '')} | نقاط {e['score']} | RVOL {e['rvol']}× | RSI {e['rsi']}"
               f" | {e['price']} ({'+' if e.get('change', 0) >= 0 else ''}{e.get('change', 0)}%)")
         if e.get("entry") and e.get("target") and e.get("stop"):
-            ln += f"\n📥 دخول {e['entry']} | 🎯 هدف {e['target']} | 🛑 وقف {e['stop']} | RR 1:{e.get('rr', 0)}"
+            ln += f"\n📥 دخول {e['entry']} | 🎯 هدف {e['target']} | 🛑 وقف بالإغلاق {e['stop']} | RR 1:{e.get('rr', 0)}"
         wl = _wyk_line(e.get("wyckoff_phase"))
         if wl:
             ln += "\n" + wl
@@ -1551,7 +1551,7 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
         sign = "+" if kind == "pump" else "-"
         _sp = round(abs(e['entry'] - e['stop']) / e['entry'] * 100, 1) if e.get('entry') else 0
         txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
-                f"\n🛑 وقف خسارة: {e['stop']} (-{_sp}%) | RR 1:{e.get('rr', 0)}")
+                f"\n🛑 الوقف بالإغلاق: لو الشمعة قفلت تحت {e['stop']} (-{_sp}%) | RR 1:{e.get('rr', 0)}")
     if not gate:
         txt += "\n⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة"
     if owner:
@@ -1644,6 +1644,7 @@ def _scan_trade(df, sym, want):  # entry/target/stop for scan picks, on the scan
             _cl = df.iloc[:-1] if len(df) > 1 else df
             swing = float(_cl["Low"].iloc[-10:].min())
             stop = min(max(swing - 0.2 * atr, entry - 3 * atr), entry - 1.5 * atr)
+            stop = max(stop, entry * (1 - bot.STOP_CAP_PCT / 100))  # cap the stop distance; target stays 2x the (capped) risk
             risk = entry - stop
             if risk > 0:
                 target = entry + 2 * risk
