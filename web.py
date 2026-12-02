@@ -1006,7 +1006,7 @@ def _tg_send_photo(cid, photo, caption, tries=4):
         try:
             if isinstance(photo, (bytes, bytearray)):
                 r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendPhoto", data={"chat_id": cid, "caption": caption},
-                             files={"photo": ("chart.jpg", bytes(photo), "image/jpeg")}, timeout=30)
+                             files={"photo": ("chart.png" if bytes(photo[:4]) == b"\x89PNG" else "chart.jpg", bytes(photo), "image/png" if bytes(photo[:4]) == b"\x89PNG" else "image/jpeg")}, timeout=30)
             else:
                 r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendPhoto", json={"chat_id": cid, "photo": photo, "caption": caption}, timeout=15)
             if r.status_code == 200:
@@ -1059,6 +1059,141 @@ def _tgt_text(en, stop, tgts, tf_daily=True):
     return "\n".join(lines)
 
 
+_MT_NAMES = {"near": "قريب", "mid": "متوسط", "far": "بعيد"}
+_MT_TF_AR = {"near": "مقاومة فريم ساعة", "mid": "مقاومة يومي", "far": "مقاومة أسبوعي"}
+_PICK_DF = {}   # sym -> daily df kept from the scan so the chart image needs no second fetch (small, scan lifetime)
+
+
+def _swing_highs(df, k):
+    """Prices of swing highs (a bar whose high is the max of k bars on each side). The last k bars cannot confirm one."""
+    try:
+        h = df["High"].values.astype(float)
+        return [float(h[j]) for j in range(k, len(h) - k) if h[j] == max(h[j - k:j + k + 1])]
+    except Exception:
+        return []
+
+
+def _lowest_above(levels, floor):
+    c = sorted(v for v in levels if v > floor)
+    return round(c[0], 2) if c else None
+
+
+def _mtf_targets(sym, entry, df_d=None):
+    """near = nearest 1-hour swing-high resistance above entry, mid = nearest daily one above near, far = nearest weekly one above mid.
+    A timeframe with no swing high above gets v=None (never invented). Needs TradingView 1h/1D/1W bars (free)."""
+    sym = sym.replace(".CA", "")
+    out, floor = [], entry * 1.005
+    for key, iv, nb, k in (("near", "60", 2500, 4), ("mid", "1D", 400, 4), ("far", "1W", 800, 3)):
+        df = None
+        try:
+            if key == "mid" and df_d is not None and len(df_d) >= 60:
+                df = df_d
+            else:
+                df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=nb, interval=iv))
+        except Exception:
+            df = None
+        v = _lowest_above(_swing_highs(df, k), floor) if df is not None and len(df) > 2 * k + 5 else None
+        out.append({"k": key, "v": v, "pct": round((v - entry) / entry * 100, 1) if v else None, "ok": df is not None})
+        if v:
+            floor = v * 1.005
+    return out
+
+
+def _tgt_text2(en, stop, mt, daily=True):
+    lines = []
+    last = None
+    for m in mt:
+        nm = f"{_MT_NAMES[m['k']]} ({_MT_TF_AR[m['k']]})"
+        if m["v"]:
+            lines.append(f"🎯 {nm}: {m['v']:g} (+{m['pct']}%)")
+            last = m["v"]
+        else:
+            lines.append(f"🎯 {nm}: مفيش مقاومة فوق السعر على الفريم ده" if m.get("ok", True) else f"🎯 {nm}: البيانات مش متاحة دلوقتي")
+    sp = abs(en - stop) / en * 100
+    rr = f" | RR للهدف الأبعد 1:{(last - en) / (en - stop):.2f}" if last and en > stop else ""
+    lines.append(f"🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if daily else ''}قفلت تحت {stop:g} (-{sp:.1f}%)" + rr)
+    return "\n".join(lines)
+
+
+def _chart_jpeg(sym, df, entry, stop, levels, title=None):
+    """Daily candlestick chart (last ~100 bars) with SMA20/50, volume, entry/stop and target lines. Returns JPEG bytes or None. Latin labels only (no Arabic shaping in matplotlib)."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        import io
+        d = df.tail(100)
+        if len(d) < 20:
+            return None
+        o, h, l, c = (d[x].values.astype(float) for x in ("Open", "High", "Low", "Close"))
+        v = d["Volume"].values.astype(float) if "Volume" in d else None
+        ma20 = df["Close"].rolling(20).mean().tail(100).values
+        ma50 = df["Close"].rolling(50).mean().tail(100).values
+        fig, (ax, av) = plt.subplots(2, 1, figsize=(9, 5.6), gridspec_kw={"height_ratios": [4, 1]}, sharex=True, facecolor="#131722")
+        for a in (ax, av):
+            a.set_facecolor("#131722"); a.tick_params(colors="#b2b5be", labelsize=8)
+            for sp in a.spines.values():
+                sp.set_color("#363a45")
+            a.grid(color="#2a2e39", lw=0.5)
+        x = range(len(d))
+        up = c >= o
+        col = ["#26a69a" if u else "#ef5350" for u in up]
+        ax.vlines(x, l, h, colors=col, lw=0.8)
+        ax.bar(x, abs(c - o) + 1e-9, bottom=[min(a, b) for a, b in zip(o, c)], color=col, width=0.65)
+        ax.plot(x, ma20, color="#f5a623", lw=1.1, label="SMA20")
+        ax.plot(x, ma50, color="#42a5f5", lw=1.1, label="SMA50")
+        n = len(d)
+        marks = [("Entry", entry, "#ffffff", "--")]
+        if stop:
+            marks.append(("Stop (close)", stop, "#ef5350", "-"))
+        for lab, val, colr in levels:
+            if val:
+                marks.append((lab, val, colr, "-"))
+        for lab, val, colr, ls in marks:
+            ax.axhline(val, color=colr, lw=1, ls=ls, alpha=0.9)
+            ax.text(n + 0.5, val, f" {lab} {val:g}", color=colr, fontsize=8, va="center")
+        ax.set_xlim(-1, n + 24)
+        lo = min(l.min(), stop or l.min()); hi = max(h.max(), *(v2 for _, v2, _ in levels if v2), entry)
+        pad = (hi - lo) * 0.05
+        ax.set_ylim(lo - pad, hi + pad)
+        ax.legend(loc="upper left", fontsize=8, facecolor="#1e222d", edgecolor="#363a45", labelcolor="#d1d4dc")
+        ax.set_title(title or f"{sym}  Daily", color="#d1d4dc", fontsize=11, loc="left")
+        if v is not None:
+            av.bar(x, v, color=col, width=0.65)
+        step = max(1, n // 6)
+        av.set_xticks(list(range(0, n, step)))
+        av.set_xticklabels([str(d.index[i])[5:10] for i in range(0, n, step)])
+        fig.tight_layout()
+        buf = io.BytesIO()
+        fig.savefig(buf, format="jpeg", dpi=110, facecolor=fig.get_facecolor(), pil_kwargs={"quality": 85})
+        plt.close(fig)
+        return buf.getvalue()
+    except Exception as ex:
+        print(f"chart: render failed for {sym}: {type(ex).__name__}: {ex}", flush=True)
+        try:
+            plt.close("all")
+        except Exception:
+            pass
+        return None
+
+
+_MT_EN = {"near": "Near 1h", "mid": "Mid D", "far": "Far W"}
+_MT_COL = {"near": "#66bb6a", "mid": "#26c6da", "far": "#ab47bc"}
+
+
+def _pick_jpeg(e):
+    """Chart image for one scan pick (None when it cannot be drawn: the message then goes out as text only)."""
+    try:
+        df = _PICK_DF.get(e["symbol"])
+        if df is None:
+            df = bot._clean_ohlcv(tv_data.fetch_tv_history(e["symbol"], bars=250, interval="1D"))
+        lv = [(_MT_EN[m["k"]], m["v"], _MT_COL[m["k"]]) for m in (e.get("mt") or [])]
+        return _chart_jpeg(e["symbol"], df, float(e["entry"]), float(e["stop"]), lv)
+    except Exception as ex:
+        print(f"chart: pick {e.get('symbol')} failed: {type(ex).__name__}", flush=True)
+        return None
+
+
 def _ms_build(body):
     """Validate a manual signal and build its text. Returns (text, clean_fields) or raises HTTPException."""
     sym = str(body.get("symbol", "")).upper().replace(".CA", "").strip()
@@ -1069,30 +1204,55 @@ def _ms_build(body):
         en, tg, sl = (float(body.get(k)) for k in ("entry", "target", "stop"))
     except Exception:
         raise HTTPException(400, "املا الدخول والهدف والوقف بأرقام")
-    tgts = [tg]
-    for k in ("target2", "target3"):
+    named = [("near", tg)]
+    for k, nm in (("target2", "mid"), ("target3", "far")):
         v = body.get(k)
         if v in (None, ""):
             continue
         try:
-            tgts.append(float(v))
+            named.append((nm, float(v)))
         except Exception:
             raise HTTPException(400, "الأهداف لازم تكون أرقام")
+    tgts = [v for _, v in named]
     if not (0 < sl < en < tgts[0]) or any(b <= a for a, b in zip(tgts, tgts[1:])):
-        raise HTTPException(400, "لازم الوقف < الدخول < هدف 1 < هدف 2 < هدف 3")
+        raise HTTPException(400, "لازم الوقف < الدخول < هدف قريب < متوسط < بعيد")
     note = " ".join(str(body.get("note", "")).split())[:300]
-    if len(tgts) == 1:
+    if len(named) == 1:
         tp = (tg - en) / en * 100; sp = (en - sl) / en * 100; rr = (tg - en) / (en - sl)
         txt = (f"🟢 شراء (إشارة يدوية) | {sym} {name}\n"
                f"📥 دخول: {en:g} | 🎯 هدف: {tg:g} (+{tp:.1f}%)\n"
                f"🛑 الوقف بالإغلاق: لو الشمعة اليومية قفلت تحت {sl:g} (-{sp:.1f}%) | RR 1:{rr:.2f}")
     else:
-        txt = (f"🟢 شراء (إشارة يدوية) | {sym} {name}\n📥 دخول: {en:g}\n"
-               + _tgt_text(en, sl, tgts).split("\n(ده المتاح")[0])
+        sp = (en - sl) / en * 100
+        txt = f"🟢 شراء (إشارة يدوية) | {sym} {name}\n📥 دخول: {en:g}\n"
+        txt += "\n".join(f"🎯 هدف {_MT_NAMES[k]}: {v:g} (+{(v - en) / en * 100:.1f}%)" for k, v in named)
+        txt += f"\n🛑 الوقف بالإغلاق: لو الشمعة اليومية قفلت تحت {sl:g} (-{sp:.1f}%) | RR للهدف الأبعد 1:{(tgts[-1] - en) / (en - sl):.2f}"
     if note:
         txt += f"\n📝 {note}"
     txt += "\nللمعلومة فقط مش نصيحة مالية."
-    return txt, {"symbol": sym, "entry": en, "target": tg, "stop": sl, "note": note, "targets": tgts}
+    return txt, {"symbol": sym, "entry": en, "target": tg, "stop": sl, "note": note, "targets": tgts, "server_chart": bool(body.get("server_chart"))}
+
+
+def _ms_server_chart(f):
+    try:
+        df = bot._clean_ohlcv(tv_data.fetch_tv_history(f["symbol"], bars=250, interval="1D"))
+        tg = f.get("targets") or []
+        lv = [(_MT_EN[k], v, _MT_COL[k]) for k, v in zip(("near", "mid", "far"), tg)]
+        return _chart_jpeg(f["symbol"], df, f["entry"], f["stop"], lv)
+    except Exception as ex:
+        print(f"chart: manual {f.get('symbol')} failed: {type(ex).__name__}", flush=True)
+        return None
+
+
+@app.get("/api/mtf/{symbol}")
+async def mtf(symbol: str):
+    """Near (1h) / medium (daily) / far (weekly) swing-high resistances above the latest daily close, for the bot-deals fill button."""
+    sym = symbol.upper().replace(".CA", "")
+    df = await asyncio.to_thread(lambda: bot._clean_ohlcv(tv_data.fetch_tv_history(sym, bars=250, interval="1D")))
+    if df is None or len(df) < 30:
+        raise HTTPException(404, "لا توجد بيانات")
+    px = float(df["Close"].iloc[-1])
+    return {"symbol": sym, "price": round(px, 2), "mt": await asyncio.to_thread(_mtf_targets, sym, px, df)}
 
 
 def _ms_run(body):
@@ -1108,9 +1268,10 @@ def _ms_run(body):
         img = _b64.b64decode(m.group(2))
         if len(img) > 5_000_000:
             raise HTTPException(400, "الصورة كبيرة (أكتر من 5MB)")
+    use_srv = bool(f.get("server_chart")) and not img
     digest = _hl.sha256((_json.dumps(f, sort_keys=True) + "|" + (_hl.sha256(img).hexdigest() if img else "")).encode()).hexdigest()
     subs = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
-    out = {"text": txt, "subs": len(subs), "has_image": bool(img)}
+    out = {"text": txt, "subs": len(subs), "has_image": bool(img) or use_srv}
     for k in [k for k, v in _MS_TOKENS.items() if v[1] < time.time()]:
         _MS_TOKENS.pop(k, None)
     if mode == "dry":
@@ -1118,17 +1279,26 @@ def _ms_run(body):
     if not _TG_TOKEN or not _TG_ADMIN:
         raise HTTPException(503, "البوت مش متوصل")
     if mode == "preview":
+        if use_srv:
+            img = _ms_server_chart(f)
+            out["has_image"] = bool(img)
+            if not img:
+                raise HTTPException(503, "مقدرتش أرسم الشارت دلوقتي، جرب تاني أو اختار صورة الشارت من الموقع")
         cap = "🧪 معاينة للأدمن بس (لم تُرسل للمشتركين)\n" + txt
         ok = _tg_send_photo(_TG_ADMIN, img, cap)[0] if img else _tg_send_retry(_TG_ADMIN, cap)
         tok = _sec.token_urlsafe(16)
-        _MS_TOKENS[tok] = (digest, time.time() + 600)
+        _MS_TOKENS[tok] = (digest, time.time() + 600, img if use_srv else None)
         out.update(admin_preview_ok=bool(ok), token=tok if ok else None)
+        if use_srv and img:
+            out["image"] = "data:image/jpeg;base64," + _b64.b64encode(img).decode()
         return out
     if mode == "send":
         tok = body.get("token")
         rec = _MS_TOKENS.pop(tok, None) if tok else None
         if not rec or rec[0] != digest or rec[1] < time.time():
             raise HTTPException(409, "لازم تعمل معاينة بنفس البيانات الأول (والتأكيد صالح 10 دقايق)")
+        if use_srv:
+            img = rec[2]  # the exact image the admin saw in the preview
         if body.get("confirm_subs") != len(subs):
             raise HTTPException(409, f"عدد المشتركين اتغير ({len(subs)} دلوقتي)، اعمل معاينة تاني")
         res = {"admin": False, "ok": 0, "fail": 0, "failed_chats": []}
@@ -1192,8 +1362,8 @@ def _pick_text(tf, e, gate=True, idx=None, n=None):
         if tp is None:
             tp = round((e["target"] - en) / en * 100, 1)
         sp = round(abs(en - e["stop"]) / en * 100, 1)
-        if e.get("tgts") and e["stop"] < en < e["tgts"][0]:
-            txt += f"\n📥 دخول: {en}\n" + _tgt_text(en, e["stop"], e["tgts"], tf == "1D")
+        if e.get("mt") and e["stop"] < en:
+            txt += f"\n📥 دخول: {en}\n" + _tgt_text2(en, e["stop"], e["mt"], tf == "1D")
         else:
             txt += (f"\n📥 دخول: {en} | 🎯 هدف: {e['target']} (+{tp}%)"
                     f"\n🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if tf == '1D' else ''}قفلت تحت {e['stop']} (-{sp}%) | RR 1:{e.get('rr', 0)}")
@@ -1224,8 +1394,19 @@ def _tg_send_picks(chats, tf, picks, gate=True, header=None, cap=None, on_admin_
     for i, e in enumerate(picks, 1):
         txt = _pick_text(tf, e, gate, i, n)
         rec = {"admin": False, "subs_ok": 0, "subs_fail": 0}
+        jpg = _pick_jpeg(e) if (e.get("entry") and e.get("stop")) else None
+        fid = None
+        cap = txt if len(txt) <= 1000 else txt[:1000]
         for c in chats:
-            good = _tg_send_retry(c, txt)
+            good = False
+            if jpg:
+                good, nf = _tg_send_photo(c, fid or jpg, cap)
+                if good and nf and not fid:
+                    fid = nf
+                if good and len(txt) > 1000:
+                    _tg_send_retry(c, txt)
+            if not good:
+                good = _tg_send_retry(c, txt)
             (ok if good else fail)[c] += 1
             if c == _TG_ADMIN:
                 rec["admin"] = good
@@ -1783,8 +1964,8 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
     if e.get("entry") and e.get("target") and e.get("stop"):
         sign = "+" if kind == "pump" else "-"
         _sp = round(abs(e['entry'] - e['stop']) / e['entry'] * 100, 1) if e.get('entry') else 0
-        if kind == "pump" and e.get("tgts") and e["stop"] < e["entry"] < e["tgts"][0]:
-            txt += f"\n📥 دخول: {e['entry']}\n" + _tgt_text(e["entry"], e["stop"], e["tgts"], False)
+        if kind == "pump" and e.get("mt") and e["stop"] < e["entry"]:
+            txt += f"\n📥 دخول: {e['entry']}\n" + _tgt_text2(e["entry"], e["stop"], e["mt"], False)
         else:
             txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
                     f"\n🛑 الوقف بالإغلاق: لو الشمعة قفلت تحت {e['stop']} (-{_sp}%) | RR 1:{e.get('rr', 0)}")
@@ -1855,12 +2036,24 @@ else:
     print("tg: TELEGRAM_BOT_TOKEN missing - bot disabled", flush=True)
 
 
+def _scan_is_daily(df):
+    try:
+        return (df.index[-1] - df.index[-2]).days >= 1
+    except Exception:
+        return False
+
+
 def _scan_trade(df, sym, want):
     r = _scan_trade0(df, sym, want)
     if want == "long" and r and r.get("entry"):
-        t = _res_targets(df, float(r["entry"]))
-        if t:
-            r["tgts"] = t
+        try:
+            mt = _mtf_targets(sym, float(r["entry"]), df if len(df) >= 60 and _scan_is_daily(df) else None)
+            if any(m["v"] for m in mt):
+                r["mt"] = mt
+            if _scan_is_daily(df):
+                _PICK_DF[sym.replace(".CA", "")] = df
+        except Exception:
+            pass
     return r
 
 
