@@ -1538,7 +1538,7 @@ def format_recommendation_report(symbol: str, name: str, ind: dict, key_levels: 
         entry_label  = "📥 *دخول شراء:*"
         t1_label     = "🎯 *هدف 1:*"
         t2_label     = "🎯 *هدف 2:*"
-        sl_label     = "🛑 *وقف خسارة:*"
+        sl_label     = "🛑 *وقف بالإغلاق (لو الشمعة اليومية قفلت تحته):*"
         trade_note   = "🟢 _صفقة شراء عادية — الربح مع صعود السعر_"
     else:
         entry_label  = "📥 *مرجعي (بدون صفقة موصى بها):*"
@@ -1734,6 +1734,13 @@ async def recommend_stock(update: Update, context: ContextTypes.DEFAULT_TYPE):
         key_levels = find_key_levels(df)
         rec        = generate_recommendation(df, ind, key_levels, symbol=symbol)
         report     = format_recommendation_report(symbol, name, ind, key_levels, rec)
+        try:
+            import patterns as _pt
+            _bk = _pt.recent_breakouts(df)
+            if _bk:
+                report += "\n\n🔔 *اختراقات حديثة:*\n" + "\n".join(x["text"] for x in _bk)
+        except Exception:
+            pass
         ai_text   = await ai_analysis(name, ind, key_levels, rec, df)
         ai_label  = "🤖 *تحليل AI:*"
         report += f"\n\n{ai_label}\n_{ai_text}_"
