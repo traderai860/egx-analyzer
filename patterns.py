@@ -106,3 +106,44 @@ def scan_df(df):
         return []
     atr = _atr(h, l, c); piv = pivots(h, l, atr)
     return [r for r in detect_at(len(c) - 1, h, l, c, atr, piv) if r['dir'] == 'long']  # long-only
+
+
+PAT_AR = {"double_bottom": "قاع مزدوج (W)", "inverse_hs": "رأس وكتفين مقلوب", "double_top": "قمة مزدوجة (M)", "head_shoulders": "رأس وكتفين"}
+
+
+def recent_breakouts(df, n=5):
+    """Bullish breakouts in the last n bars, using only what the detectors find (no guessing):
+    - a long chart pattern whose close broke its neckline (detect_at on each recent bar);
+    - a prior confirmed swing-high (resistance) that price first closed above in the last n bars.
+    Each item: type, text (Arabic), level, date (breakout bar), bars_ago."""
+    try:
+        h = df["High"].values.astype(float); l = df["Low"].values.astype(float); c = df["Close"].values.astype(float)
+        N = len(c)
+        if N < 60:
+            return []
+        dts = [str(d)[:10] for d in df.index]
+        atr = _atr(h, l, c); piv = pivots(h, l, atr)
+        out, seen = [], set()
+        for i in range(max(60, N - n), N):
+            for r in detect_at(i, h, l, c, atr, piv):
+                if r['dir'] != 'long' or r['key'] in seen:
+                    continue
+                seen.add(r['key'])
+                out.append({"type": "pattern", "kind": r['kind'], "level": round(float(r['neck']), 2), "date": dts[i], "bars_ago": N - 1 - i,
+                            "text": f"📐 نموذج {PAT_AR.get(r['kind'], r['kind'])} اخترق خط العنق {r['neck']:.2f} بإغلاق يوم {dts[i]}"})
+        got = 0
+        for p in reversed([q for q in piv if q[2] == 'H' and q[3] < N]):
+            lvl = float(p[1]); j = None
+            for k in range(p[0] + 1, N):
+                if c[k] > lvl:
+                    j = k; break
+            if j is None or j < N - n or c[-1] <= lvl:
+                continue
+            out.append({"type": "resistance", "level": round(lvl, 2), "date": dts[j], "bars_ago": N - 1 - j,
+                        "text": f"🔓 كسر مقاومة {lvl:.2f} (قمة {dts[p[0]]}) بإغلاق فوقها يوم {dts[j]}، والسعر لسه فوقها"})
+            got += 1
+            if got >= 2:
+                break
+        return out
+    except Exception:
+        return []
