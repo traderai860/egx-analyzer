@@ -8,7 +8,7 @@ const css=document.createElement('style');css.textContent=`#bdpanel{position:fix
 #bdpanel pre{white-space:pre-wrap;background:#131722;border:1px solid #363a45;border-radius:6px;padding:8px;margin:6px 0;font:inherit}#bdpanel img{max-width:100%;border-radius:6px;border:1px solid #363a45}`;document.head.appendChild(css);
 const box=document.createElement('div');box.id='bdpanel';
 box.innerHTML=`<div style="display:flex;align-items:center"><b style="flex:1">📨 صفقات البوت (للأدمن بس)</b><button id="bdx">✕</button></div>
-<div class="disc" id="bdkeynote"></div>
+<div class="disc" id="bdkeynote"></div><div id="bdkeybox" style="display:none;margin:6px 0"><input type="password" id="bdkeyin" placeholder="الصق مفتاح الأدمن هنا" autocomplete="off" style="width:70%"> <button id="bdkeysave">حفظ على الجهاز</button></div>
 <label>السهم</label><input type="text" id="bdsym" list="bdlist" autocomplete="off"><datalist id="bdlist"></datalist>
 <div class="r3"><div><label>📥 دخول</label><input type="number" step="any" id="bden"></div><div><label>🎯 قريب (ساعة)</label><input type="number" step="any" id="bdtg"></div><div><label>🛑 وقف (بالإغلاق)</label><input type="number" step="any" id="bdsl"></div></div>
 <div class="r3"><div><label>🎯 متوسط (يومي)</label><input type="number" step="any" id="bdtg2"></div><div><label>🎯 بعيد (أسبوعي)</label><input type="number" step="any" id="bdtg3"></div><div></div></div>
@@ -52,6 +52,8 @@ $('bdprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
    catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}}}
  catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}};
 const b=document.createElement('button');b.className='tbtn';b.id='bdbtn';b.textContent='📨 صفقات البوت';
-b.onclick=()=>{syncList();if(!$('bdsym').value)$('bdsym').value=S.sym;$('bdkeynote').textContent=key()?'':'⚠️ مفتاح الأدمن مش محفوظ على الجهاز ده، الإرسال مش هيشتغل.';box.style.display=box.style.display==='block'?'none':'block'};
+b.onclick=()=>{syncList();if(!$('bdsym').value)$('bdsym').value=S.sym;$('bdkeynote').textContent=key()?'':'⚠️ مفتاح الأدمن مش محفوظ على الجهاز ده، الإرسال مش هيشتغل. الصقه في الخانة تحت مرة واحدة.';$('bdkeybox').style.display=key()?'none':'block';box.style.display=box.style.display==='block'?'none':'block'};
 const ib=document.getElementById('indbtn');if(ib&&ib.parentNode)ib.parentNode.insertBefore(b,ib);
 })();
+
+;(function(){const sv=document.getElementById('bdkeysave');if(!sv)return;sv.onclick=()=>{const v=document.getElementById('bdkeyin').value.trim();if(!v)return;localStorage.setItem('egx_skey',v);document.getElementById('bdkeyin').value='';document.getElementById('bdkeybox').style.display='none';document.getElementById('bdkeynote').textContent='✅ المفتاح اتحفظ على الجهاز ده. لو غلط الإرسال هيرفض.'}})();
