@@ -974,6 +974,134 @@ def _tg_send_retry(cid, txt, kb=None, tries=4):
     return False
 
 
+_MS_TOKENS = {}  # confirm token -> (payload digest, expiry); one use, 10 minutes, memory only
+
+
+def _tg_send_photo(cid, photo, caption, tries=4):
+    """sendPhoto with a JPEG/PNG (bytes) or a Telegram file_id (str). Returns (ok, file_id)."""
+    for _ in range(tries):
+        try:
+            if isinstance(photo, (bytes, bytearray)):
+                r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendPhoto", data={"chat_id": cid, "caption": caption},
+                             files={"photo": ("chart.jpg", bytes(photo), "image/jpeg")}, timeout=30)
+            else:
+                r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendPhoto", json={"chat_id": cid, "photo": photo, "caption": caption}, timeout=15)
+            if r.status_code == 200:
+                try:
+                    return True, r.json()["result"]["photo"][-1]["file_id"]
+                except Exception:
+                    return True, None
+            if r.status_code == 429:
+                try:
+                    ra = int(r.json().get("parameters", {}).get("retry_after", 3))
+                except Exception:
+                    ra = 3
+                time.sleep(min(ra + 1, 40))
+                continue
+            print(f"tg: sendPhoto to {cid} HTTP {r.status_code}: {r.text[:120]}", flush=True)
+            if r.status_code in (400, 403):
+                return False, None
+            time.sleep(2)
+        except Exception as ex:
+            print(f"tg: sendPhoto to {cid} error {type(ex).__name__}", flush=True)
+            time.sleep(2)
+    return False, None
+
+
+def _ms_build(body):
+    """Validate a manual signal and build its text. Returns (text, clean_fields) or raises HTTPException."""
+    sym = str(body.get("symbol", "")).upper().replace(".CA", "").strip()
+    name = bot.EGYPTIAN_STOCKS.get(sym + ".CA")
+    if not sym or not name:
+        raise HTTPException(400, "رمز السهم غير معروف")
+    try:
+        en, tg, sl = (float(body.get(k)) for k in ("entry", "target", "stop"))
+    except Exception:
+        raise HTTPException(400, "املا الدخول والهدف والوقف بأرقام")
+    if not (0 < sl < en < tg):
+        raise HTTPException(400, "لازم الوقف < الدخول < الهدف")
+    tp = (tg - en) / en * 100; sp = (en - sl) / en * 100; rr = (tg - en) / (en - sl)
+    note = " ".join(str(body.get("note", "")).split())[:300]
+    txt = (f"🟢 شراء (إشارة يدوية) | {sym} {name}\n"
+           f"📥 دخول: {en:g} | 🎯 هدف: {tg:g} (+{tp:.1f}%)\n"
+           f"🛑 الوقف بالإغلاق: لو الشمعة اليومية قفلت تحت {sl:g} (-{sp:.1f}%) | RR 1:{rr:.2f}")
+    if note:
+        txt += f"\n📝 {note}"
+    txt += "\nللمعلومة فقط مش نصيحة مالية."
+    return txt, {"symbol": sym, "entry": en, "target": tg, "stop": sl, "note": note}
+
+
+def _ms_run(body):
+    import hashlib as _hl, secrets as _sec, base64 as _b64, re as _re
+    txt, f = _ms_build(body)
+    mode = body.get("mode", "dry")
+    img = None
+    d = body.get("image")
+    if d:
+        m = _re.match(r"data:image/(png|jpeg|jpg);base64,(.+)$", str(d), _re.S)
+        if not m:
+            raise HTTPException(400, "صورة غير صالحة")
+        img = _b64.b64decode(m.group(2))
+        if len(img) > 5_000_000:
+            raise HTTPException(400, "الصورة كبيرة (أكتر من 5MB)")
+    digest = _hl.sha256((_json.dumps(f, sort_keys=True) + "|" + (_hl.sha256(img).hexdigest() if img else "")).encode()).hexdigest()
+    subs = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+    out = {"text": txt, "subs": len(subs), "has_image": bool(img)}
+    for k in [k for k, v in _MS_TOKENS.items() if v[1] < time.time()]:
+        _MS_TOKENS.pop(k, None)
+    if mode == "dry":
+        return out
+    if not _TG_TOKEN or not _TG_ADMIN:
+        raise HTTPException(503, "البوت مش متوصل")
+    if mode == "preview":
+        cap = "🧪 معاينة للأدمن بس (لم تُرسل للمشتركين)\n" + txt
+        ok = _tg_send_photo(_TG_ADMIN, img, cap)[0] if img else _tg_send_retry(_TG_ADMIN, cap)
+        tok = _sec.token_urlsafe(16)
+        _MS_TOKENS[tok] = (digest, time.time() + 600)
+        out.update(admin_preview_ok=bool(ok), token=tok if ok else None)
+        return out
+    if mode == "send":
+        tok = body.get("token")
+        rec = _MS_TOKENS.pop(tok, None) if tok else None
+        if not rec or rec[0] != digest or rec[1] < time.time():
+            raise HTTPException(409, "لازم تعمل معاينة بنفس البيانات الأول (والتأكيد صالح 10 دقايق)")
+        if body.get("confirm_subs") != len(subs):
+            raise HTTPException(409, f"عدد المشتركين اتغير ({len(subs)} دلوقتي)، اعمل معاينة تاني")
+        res = {"admin": False, "ok": 0, "fail": 0, "failed_chats": []}
+        fid = None
+        for cid in [_TG_ADMIN] + subs:
+            if img:
+                good, nf = _tg_send_photo(cid, fid or img, txt)
+                if good and nf and not fid:
+                    fid = nf
+            else:
+                good = _tg_send_retry(cid, txt)
+            if cid == _TG_ADMIN:
+                res["admin"] = bool(good)
+            elif good:
+                res["ok"] += 1
+            else:
+                res["fail"] += 1
+                res["failed_chats"].append(str(cid)[-4:])
+        print(f"tg: manual signal {f['symbol']} admin={res['admin']} subs ok={res['ok']} fail={res['fail']}", flush=True)
+        out.update(result=res)
+        return out
+    raise HTTPException(400, "mode")
+
+
+@app.post("/api/manual-signal")
+async def manual_signal(req: Request):
+    """Admin-only manual signal to the bot's subscribers. mode=dry (nothing sent), preview (admin copy only, returns a confirm
+    token), send (needs that token + the subscriber count shown). Never touches the daily baselines."""
+    try:
+        body = await req.json()
+    except Exception:
+        raise HTTPException(400, "bad json")
+    if not isinstance(body, dict) or not _is_admin_key(body.get("key")):
+        raise HTTPException(404)
+    return await asyncio.to_thread(_ms_run, body)
+
+
 def _pick_text(tf, e, gate=True, idx=None, n=None):
     """One stock = one message: score, price, entry, target (+x%), stop (-x%), R/R, Wyckoff and pattern lines."""
     num = f" {idx}/{n}" if idx and n else ""
