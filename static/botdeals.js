@@ -10,11 +10,12 @@ const box=document.createElement('div');box.id='bdpanel';
 box.innerHTML=`<div style="display:flex;align-items:center"><b style="flex:1">📨 صفقات البوت (للأدمن بس)</b><button id="bdx">✕</button></div>
 <div class="disc" id="bdkeynote"></div>
 <label>السهم</label><input type="text" id="bdsym" list="bdlist" autocomplete="off"><datalist id="bdlist"></datalist>
-<div class="r3"><div><label>📥 دخول</label><input type="number" step="any" id="bden"></div><div><label>🎯 هدف 1</label><input type="number" step="any" id="bdtg"></div><div><label>🛑 وقف (بالإغلاق)</label><input type="number" step="any" id="bdsl"></div></div>
-<div class="r3"><div><label>🎯 هدف 2 (اختياري)</label><input type="number" step="any" id="bdtg2"></div><div><label>🎯 هدف 3 (اختياري)</label><input type="number" step="any" id="bdtg3"></div><div></div></div>
+<div class="r3"><div><label>📥 دخول</label><input type="number" step="any" id="bden"></div><div><label>🎯 قريب (ساعة)</label><input type="number" step="any" id="bdtg"></div><div><label>🛑 وقف (بالإغلاق)</label><input type="number" step="any" id="bdsl"></div></div>
+<div class="r3"><div><label>🎯 متوسط (يومي)</label><input type="number" step="any" id="bdtg2"></div><div><label>🎯 بعيد (أسبوعي)</label><input type="number" step="any" id="bdtg3"></div><div></div></div>
 <button id="bdfill">هات الأرقام من التحليل</button>
 <label>ملاحظة (اختياري)</label><textarea id="bdnote" rows="2" maxlength="300"></textarea>
-<label><input type="checkbox" id="bdimg"> أرفق صورة الشارت الحالي (السهم لازم يكون مفتوح على الشارت)</label>
+<label><input type="checkbox" id="bdsrv" checked> صورة شارت بالمستويات (بترسمها السيرفر، شارت بس من غير القايمة)</label>
+<label><input type="checkbox" id="bdimg"> أو بدلها: أرفق صورة الشارت الحالي (السهم لازم يكون مفتوح على الشارت)</label>
 <div><button class="pri" id="bdprev">1) معاينة ليّا أنا بس</button></div>
 <div id="bdout"></div>`;
 document.body.appendChild(box);
@@ -25,22 +26,22 @@ function syncList(){try{$('bdlist').innerHTML=S.stocks.map(s=>`<option value="${
 function capture(){const c=chart.takeScreenshot();const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const x=o.getContext('2d');x.drawImage(c,0,0);
  try{x.drawImage(ov,0,0,c.width,c.height)}catch(e){}
  x.fillStyle='#fff';x.font=Math.round(14*(c.width/900)+8)+'px system-ui';x.fillText(S.sym+' · '+(S.tf||''),12,Math.round(22*(c.width/900)+8));return o.toDataURL('image/jpeg',0.85)}
-function payload(mode){return {key:key(),mode,symbol:$('bdsym').value.trim(),entry:$('bden').value,target:$('bdtg').value,target2:$('bdtg2').value,target3:$('bdtg3').value,stop:$('bdsl').value,note:$('bdnote').value,image:img,token:tok,confirm_subs:subs}}
+function payload(mode){return {key:key(),mode,symbol:$('bdsym').value.trim(),entry:$('bden').value,target:$('bdtg').value,target2:$('bdtg2').value,target3:$('bdtg3').value,stop:$('bdsl').value,note:$('bdnote').value,image:img,server_chart:$('bdsrv').checked&&!img,token:tok,confirm_subs:subs}}
 async function call(mode){const r=await fetch('/api/manual-signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload(mode))});let j={};try{j=await r.json()}catch(e){}
  if(!r.ok)throw new Error(j.detail||('خطأ '+r.status));return j}
 function reset(){tok=null;$('bdout').innerHTML=''}
 ['bdsym','bden','bdtg','bdtg2','bdtg3','bdsl','bdnote'].forEach(i=>$(i).addEventListener('input',reset));
-$('bdimg').onchange=reset;
+$('bdimg').onchange=()=>{if($('bdimg').checked)$('bdsrv').checked=false;reset()};$('bdsrv').onchange=()=>{if($('bdsrv').checked)$('bdimg').checked=false;reset()};
 $('bdx').onclick=()=>{box.style.display='none'};
 $('bdfill').onclick=async()=>{const s=$('bdsym').value.trim().toUpperCase();if(!s)return;$('bdout').textContent='جاري الجلب...';
- try{const j=await (await fetch('/api/pump/'+encodeURIComponent(s))).json();const t=j.trade;if(!t||!t.entry)throw new Error('مفيش أرقام');const r2=x=>(+x).toFixed(2);$('bden').value=r2(t.entry);const rt=(j.rtargets||[]).filter(v=>v>t.entry);$('bdtg').value=r2(rt.length?rt[0]:t.target1);$('bdtg2').value=rt[1]?r2(rt[1]):'';$('bdtg3').value=rt[2]?r2(rt[2]):'';$('bdsl').value=r2(t.stop_loss);reset();$('bdout').textContent='اتملت من التحليل، عدّلها زي ما تحب.'}catch(e){$('bdout').textContent='⚠️ '+e.message}};
+ try{const j=await (await fetch('/api/pump/'+encodeURIComponent(s))).json();const t=j.trade;if(!t||!t.entry)throw new Error('مفيش أرقام');const r2=x=>(+x).toFixed(2);$('bden').value=r2(t.entry);$('bdsl').value=r2(t.stop_loss);const m=await (await fetch('/api/mtf/'+encodeURIComponent(s))).json();const g=k=>{const x=(m.mt||[]).find(y=>y.k===k);return x&&x.v&&x.v>t.entry?r2(x.v):''};$('bdtg').value=g('near');$('bdtg2').value=g('mid');$('bdtg3').value=g('far');const miss=['near','mid','far'].filter(k=>!g(k)).map(k=>({near:'قريب',mid:'متوسط',far:'بعيد'}[k]));reset();$('bdout').textContent='اتملت من التحليل (مقاومات حقيقية: قريب=ساعة، متوسط=يومي، بعيد=أسبوعي)'+(miss.length?'. مفيش مقاومة فوق السعر على: '+miss.join('، ')+(g('near')?'':' (املا الهدف القريب بنفسك لو عايز تبعت)'):'')+'. عدّلها زي ما تحب.'}catch(e){$('bdout').textContent='⚠️ '+e.message}};
 $('bdprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
  try{if(!key()){throw new Error('مفيش مفتاح الأدمن على الجهاز ده')}
   if($('bdimg').checked){if(S.sym!==$('bdsym').value.trim().toUpperCase().replace('.CA','')){throw new Error('افتح السهم ده على الشارت الأول علشان الصورة تطلع صح (الشارت الحالي: '+S.sym+')')}img=capture()}
   $('bdout').textContent='جاري إرسال المعاينة ليك...';const j=await call('preview');subs=j.subs;
   if(!j.admin_preview_ok){throw new Error('المعاينة ماوصلتش ليك على تليجرام، مفيش إرسال')}
   tok=j.token;
-  $('bdout').innerHTML=`<div class="disc">✅ المعاينة وصلتك على تليجرام. ده نص الرسالة بالظبط:</div><pre>${esc(j.text)}</pre>${img?`<img src="${img}">`:''}
+  $('bdout').innerHTML=`<div class="disc">✅ المعاينة وصلتك على تليجرام. ده نص الرسالة بالظبط:</div><pre>${esc(j.text)}</pre>${img?`<img src="${img}">`:(j.image?`<img src="${j.image}">`:'')}
   <div style="margin:6px 0"><b>هتتبعت لـ ${j.subs} مشترك مفعّل + نسخة ليك.</b></div>
   <label><input type="checkbox" id="bdok"> أنا راجعت الرسالة وعايز أبعتها للمشتركين فعلاً</label>
   <div><button class="red" id="bdsend" disabled>2) إرسال لـ ${j.subs} مشترك</button></div>`;
