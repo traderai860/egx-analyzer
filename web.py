@@ -54,6 +54,28 @@ def _warm_tiers():
     __import__("threading").Thread(target=_run, daemon=True).start()
 
 
+def _tiers_ready(wait=20):
+    """Single-stock endpoints must not rebuild the liquidity tiers (about 295 data fetches, minutes) inside the request.
+    Use the cache when there is one (stale is fine), refresh in the background, and wait only a bounded time on a cold start."""
+    c = bot._LIQUIDITY_TIER_CACHE
+    ts = c.get("computed_at")
+    stale = ts is None or (__import__("datetime").datetime.now() - ts).total_seconds() > bot._LIQUIDITY_TIER_TTL_HOURS * 3600
+    if stale and not _tier_running[0]:
+        _tier_running[0] = True
+
+        def _run():
+            try:
+                bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+            except Exception:
+                pass
+            finally:
+                _tier_running[0] = False
+        __import__("threading").Thread(target=_run, daemon=True).start()
+    t0 = time.time()
+    while not c.get("tiers") and _tier_running[0] and time.time() - t0 < wait:
+        time.sleep(0.5)
+
+
 def _analyze(sym: str):
     sym = sym.upper().replace(".CA", "") + ".CA"
     hit = _cache.get(sym)
@@ -404,7 +426,7 @@ def _pump_one(sym):
     df = bot.fetch_pump_data(sym)
     if df is None:
         raise HTTPException(404, f"لا توجد بيانات كافية لـ {sym}")
-    bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    _tiers_ready()
     idx_df = None
     try:
         idx_df = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=60, interval="1D"))
@@ -456,7 +478,7 @@ def _pump_ai(sym):
     df = bot.fetch_pump_data(sym)
     if df is None:
         raise HTTPException(404, "لا توجد بيانات")
-    bot.build_liquidity_tiers(bot.EGYPTIAN_STOCKS)
+    _tiers_ready()
     idx_df = None
     try:
         idx_df = bot._clean_ohlcv(tv_data.fetch_tv_history("EGX30", bars=60, interval="1D"))
@@ -2241,6 +2263,8 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: i
     return out
 
 
+
+_tiers_ready(wait=0)  # warm the liquidity tiers in the background at boot, so the first analysis after a deploy is not slow
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
