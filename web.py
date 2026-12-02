@@ -420,7 +420,8 @@ def _pump_one(sym):
     levels = {"wyckoff_range_high": float(ref["High"].max()), "wyckoff_range_low": float(ref["Low"].min()),
               "high20": float(df["High"].iloc[-lb:-1].max()), "low20": float(df["Low"].iloc[-lb:-1].min())}
     return _clean({"symbol": sym.replace(".CA", ""), "name": bot.EGYPTIAN_STOCKS.get(sym, sym),
-                   "setup": setup, "trade": trade, "levels": levels, "series": _pump_series(df)})
+                   "setup": setup, "trade": trade, "levels": levels, "series": _pump_series(df),
+                   "breakouts": _patterns.recent_breakouts(df)})
 
 
 @app.get("/api/pump/{symbol}")
@@ -991,6 +992,8 @@ def _pick_text(tf, e, gate=True, idx=None, n=None):
         txt += f"\n📐 نموذج: {_PAT_AR.get(_pk['kind'], _pk['kind'])} | خط العنق {_pk['neck']} | هدف النموذج {_pk['target']} | وقف تحت العنق {_pk['stop']}"
     if e.get("rs") is not None:
         txt += f"\n💪 القوة النسبية مقابل المؤشر: {'+' if e['rs'] >= 0 else ''}{e['rs']}%"
+    for _b in (e.get("brk") or [])[:3]:
+        txt += "\n" + _b
     if e.get("entry") and e.get("target") and e.get("stop"):
         en = e["entry"]
         tp = e.get("t_pct")
@@ -1270,6 +1273,35 @@ def _tg_admin(cmd):
     return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id> • /site"
 
 
+def _tg_mystop(cid, txt):
+    """/mystop SYMBOL STOP: recalculates risk %, RR and a 2R target from the user's own close-based stop."""
+    parts = txt.replace("،", " ").split()
+    try:
+        sym = parts[1].upper().replace(".CA", "")
+        sv = float(parts[2].replace(",", "."))
+    except Exception:
+        _tg_send(cid, "الاستخدام: /mystop رمز_السهم سعر_الوقف\nمثال: /mystop COMI 120.5")
+        return
+    def run():
+        try:
+            df = bot.fetch_pump_data(sym + ".CA")
+            if df is None:
+                _tg_send(cid, f"مفيش بيانات كفاية لـ {sym}")
+                return
+            rec = bot.generate_recommendation(df, bot.calculate_indicators(df), bot.find_key_levels(df), symbol=sym + ".CA")
+            en = float(rec["entry"]); tg = float(rec["target1"])
+            if not (0 < sv < en):
+                _tg_send(cid, f"الوقف لازم يكون أقل من سعر الدخول {en:.2f}")
+                return
+            risk = en - sv
+            _tg_send(cid, f"✏️ {sym} بوقفك أنت\n📥 دخول: {en:.2f}\n🛑 الوقف بالإغلاق: لو الشمعة اليومية قفلت تحت {sv:.2f} (-{risk / en * 100:.1f}%)\n"
+                          f"🎯 هدف: {tg:.2f} (+{(tg - en) / en * 100:.1f}%) | RR 1:{(tg - en) / risk:.2f}\n"
+                          f"لو عايز RR 1:2 من وقفك: هدف {en + 2 * risk:.2f} (+{risk * 2 / en * 100:.1f}%)")
+        except Exception as ex:
+            _tg_send(cid, f"حصلت مشكلة في الحساب: {type(ex).__name__}")
+    threading.Thread(target=run, daemon=True).start()
+
+
 def _tg_handle(msg):
     chat = msg.get("chat", {})
     cid = str(chat.get("id", ""))
@@ -1277,6 +1309,12 @@ def _tg_handle(msg):
         return
     txt = (msg.get("text") or "").strip()
     frm = msg.get("from", {})
+    if txt.startswith("/mystop"):
+        if cid == _TG_ADMIN or _sub_active(cid):
+            _tg_mystop(cid, txt)
+        else:
+            _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
+        return
     if txt.startswith("/scan"):
         if cid == _TG_ADMIN or _sub_active(cid):
             _tg_send(cid, "اختار فريم المسح 🔍 (شراء فقط — المسح بيبدأ بس لما تدوس زرار):", kb=_scan_btn_kb())
@@ -1762,6 +1800,10 @@ def _pump_scan_job(tf="1D", owner=None):
                         e["pattern"] = {"kind": pt["kind"], "neck": round(pt["neck"], 2), "target": round(pt["target"], 2), "stop": round(pt["stop"], 2)}
             except Exception:
                 pass
+            try:
+                e["brk"] = [x["text"] for x in _patterns.recent_breakouts(df)]
+            except Exception:
+                e["brk"] = []
             if st["score"] >= _BULL_MIN_SCORE:  # market gate no longer suppresses picks; it only drives the warning
                 e.update(_scan_trade(df, sym + ".CA", "long"))
                 _pscan["bull"].append(e)
