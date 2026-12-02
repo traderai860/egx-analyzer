@@ -14,6 +14,7 @@ box.innerHTML=`<div style="display:flex;align-items:center"><b style="flex:1">�
 <button id="bdfill">هات الأرقام من التحليل</button>
 <label>ملاحظة (اختياري)</label><textarea id="bdnote" rows="2" maxlength="300"></textarea>
 <label><input type="checkbox" id="bdsrv" checked> صورة شارت بالمستويات (بترسمها السيرفر، شارت بس من غير القايمة)</label>
+<label>🖼 أو ارفع صورتك من الجهاز (JPEG أو PNG): <input type="file" id="bdfile" accept="image/jpeg,image/png"></label><div id="bdfnote" class="disc"></div>
 <label><input type="checkbox" id="bdimg"> أو بدلها: أرفق صورة الشارت الحالي (السهم لازم يكون مفتوح على الشارت)</label>
 <div><button class="pri" id="bdprev">📨 ابعتها لي على البوت</button></div>
 <div style="border-top:1px solid #363a45;margin-top:8px;padding-top:6px"><b>إرسال للمشتركين (محمي بباسورد)</b><div class="disc">الباسورد بتكتبه وقت الإرسال بس ومبيتحفظش على الجهاز. هتشوف معاينة على تليجرام الأول وعدد المشتركين، وبعدين تأكد.</div>
@@ -22,7 +23,7 @@ box.innerHTML=`<div style="display:flex;align-items:center"><b style="flex:1">�
 <div id="bdout"></div>`;
 document.body.appendChild(box);
 const $=id=>document.getElementById(id);
-let img=null,tok=null,subs=0,busy=false;
+let img=null,upl=null,tok=null,subs=0,busy=false;
 function syncList(){try{$('bdlist').innerHTML=S.stocks.map(s=>`<option value="${esc(s.symbol)}">${esc(s.name||'')}</option>`).join('')}catch(e){}}
 function capture(){const c=chart.takeScreenshot();const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const x=o.getContext('2d');x.drawImage(c,0,0);
  try{x.drawImage(ov,0,0,c.width,c.height)}catch(e){}
@@ -32,17 +33,22 @@ async function call(mode,url){const r=await fetch(url||'/api/deal-to-admin',{met
  if(!r.ok)throw new Error(j.detail||('خطأ '+r.status));return j}
 function reset(){tok=null;$('bdout').innerHTML=''}
 ['bdsym','bden','bdtg','bdtg2','bdtg3','bdsl','bdnote'].forEach(i=>$(i).addEventListener('input',reset));
-$('bdimg').onchange=()=>{if($('bdimg').checked)$('bdsrv').checked=false;reset()};$('bdsrv').onchange=()=>{if($('bdsrv').checked)$('bdimg').checked=false;reset()};
+$('bdfile').onchange=()=>{const f=$('bdfile').files[0];upl=null;$('bdfnote').textContent='';reset();if(!f)return;
+ if(!/^image\/(jpeg|png)$/.test(f.type)){$('bdfnote').textContent='⚠️ الصورة لازم تكون JPEG أو PNG';$('bdfile').value='';return}
+ if(f.size>12e6){$('bdfnote').textContent='⚠️ الصورة كبيرة (أكتر من 12MB)';$('bdfile').value='';return}
+ const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);upl=c.toDataURL('image/jpeg',0.88);$('bdsrv').checked=false;$('bdimg').checked=false;$('bdfnote').innerHTML='✅ الصورة جاهزة وهتتبعت مع الرسالة ('+Math.round(upl.length*0.75/1024)+' KB) <img src="'+upl+'" style="max-height:80px;vertical-align:middle">'};
+ im.onerror=()=>{URL.revokeObjectURL(u);$('bdfnote').textContent='⚠️ مش قادر أقرا الصورة دي';$('bdfile').value=''};im.src=u};
+const clrUp=()=>{upl=null;$('bdfile').value='';$('bdfnote').textContent=''};$('bdimg').onchange=()=>{if($('bdimg').checked){$('bdsrv').checked=false;clrUp()}reset()};$('bdsrv').onchange=()=>{if($('bdsrv').checked){$('bdimg').checked=false;clrUp()}reset()};
 $('bdx').onclick=()=>{box.style.display='none'};
 $('bdfill').onclick=async()=>{const s=$('bdsym').value.trim().toUpperCase();if(!s)return;$('bdout').textContent='جاري الجلب...';
  try{const j=await (await fetch('/api/pump/'+encodeURIComponent(s))).json();const t=j.trade;if(!t||!t.entry)throw new Error('مفيش أرقام');const r2=x=>(+x).toFixed(2);$('bden').value=r2(t.entry);$('bdsl').value=r2(t.stop_loss);const m=await (await fetch('/api/mtf/'+encodeURIComponent(s))).json();const g=k=>{const x=(m.mt||[]).find(y=>y.k===k);return x&&x.v&&x.v>t.entry?r2(x.v):''};$('bdtg').value=g('near');$('bdtg2').value=g('mid');$('bdtg3').value=g('far');const miss=['near','mid','far'].filter(k=>!g(k)).map(k=>({near:'قريب',mid:'متوسط',far:'بعيد'}[k]));reset();$('bdout').textContent='اتملت من التحليل (مقاومات حقيقية: قريب=ساعة، متوسط=يومي، بعيد=أسبوعي)'+(miss.length?'. مفيش مقاومة فوق السعر على: '+miss.join('، ')+(g('near')?'':' (املا الهدف القريب بنفسك لو عايز تبعت)'):'')+'. عدّلها زي ما تحب.'}catch(e){$('bdout').textContent='⚠️ '+e.message}};
-$('bdprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
+$('bdprev').onclick=async()=>{if(busy)return;busy=true;reset();img=upl;
  try{if($('bdimg').checked){if(S.sym!==$('bdsym').value.trim().toUpperCase().replace('.CA','')){throw new Error('افتح السهم ده على الشارت الأول علشان الصورة تطلع صح (الشارت الحالي: '+S.sym+')')}img=capture()}
   $('bdout').textContent='جاري الإرسال على البوت...';const j=await call('send');
   if(!j.sent){throw new Error('الرسالة ماوصلتش على تليجرام، جرب تاني')}
   $('bdout').innerHTML=`<div class="disc">✅ وصلتك على البوت (انت بس، مفيش حد تاني اتبعتله). ابعتها بنفسك. ده النص:</div><pre>${esc(j.text)}</pre>${j.chart_failed?'<div class="disc">⚠️ الشارت معملش، الرسالة نصية بس.</div>':''}`}
  catch(e){$('bdout').innerHTML='⚠️ '+esc(e.message)}finally{busy=false}};
-$('bdsubprev').onclick=async()=>{if(busy)return;busy=true;reset();img=null;
+$('bdsubprev').onclick=async()=>{if(busy)return;busy=true;reset();img=upl;
  try{if(!$('bdpw').value){throw new Error('اكتب الباسورد الأول')}
   if($('bdimg').checked){if(S.sym!==$('bdsym').value.trim().toUpperCase().replace('.CA','')){throw new Error('افتح السهم ده على الشارت الأول علشان الصورة تطلع صح (الشارت الحالي: '+S.sym+')')}img=capture()}
   $('bdout').textContent='جاري إرسال المعاينة ليك...';const j=await call('preview','/api/manual-signal');subs=j.subs;
