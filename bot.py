@@ -19,6 +19,8 @@ import numpy as np
 
 from egypt_stock_fetcher import get_stock_data
 
+STOP_CAP_PCT = 10.0  # max long stop distance from entry, in percent. One place to change it (7.0 was tested: same R, lower average return; below 7 is worse).
+
 from telegram import (
     Update,
     InlineKeyboardButton,
@@ -960,7 +962,7 @@ def generate_recommendation(df: pd.DataFrame, ind: dict, key_levels: dict, symbo
             stop_loss = max(_struct) - 0.2 * atr
         else:
             stop_loss = stop_atr
-        stop_loss = max(stop_loss, entry * 0.90)
+        stop_loss = max(stop_loss, entry * (1 - STOP_CAP_PCT / 100))
         risk = entry - stop_loss
         if risk <= 0:
             risk = entry * 0.03
@@ -1912,7 +1914,7 @@ async def scan_all(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🏷️ `{r['symbol'].replace('.CA','')}` | {arrow}{r['change']:.1f}%\n"
                 f"📥 شراء:  `{r['entry']:.2f}`\n"
                 f"🎯 هدف:   `{r['target1']:.2f}` _(+{r['t1_pct']:.1f}%)_\n"
-                f"🛑 وقف:   `{r['stop_loss']:.2f}` _(-{r['sl_pct']:.1f}%)_\n"
+                f"🛑 وقف بالإغلاق: لو الشمعة اليومية قفلت تحت `{r['stop_loss']:.2f}` _(-{r['sl_pct']:.1f}%)_\n"
                 f"🔢 نقاط:  `{r['score']:+d}` | RR: `1:{r['rr1']:.1f}`"
             )
             await msg.reply_text(text, parse_mode="Markdown")
@@ -2671,7 +2673,7 @@ async def daily_report(context):
                         f"🏷️ `{r['symbol'].replace('.CA','')}` | {arrow}{r['change']:.1f}% | RSI:`{r['rsi']:.0f}`\n"
                         f"📥 شراء:  `{r['entry']:.2f}`\n"
                         f"🎯 هدف:   `{r['target1']:.2f}` _(+{r['t1_pct']:.1f}%)_\n"
-                        f"🛑 وقف:   `{r['stop_loss']:.2f}` _(-{r['sl_pct']:.1f}%)_\n"
+                        f"🛑 وقف بالإغلاق: لو الشمعة اليومية قفلت تحت `{r['stop_loss']:.2f}` _(-{r['sl_pct']:.1f}%)_\n"
                         f"🔢 نقاط:  `{r['score']:+d}` | RR: `1:{r['rr1']:.1f}`"
                     )
                     await context.bot.send_message(chat_id, text, parse_mode="Markdown")
