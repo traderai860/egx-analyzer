@@ -14,7 +14,7 @@ box.innerHTML=`<div style="display:flex;align-items:center"><b style="flex:1">�
 <button id="bdfill">هات الأرقام من التحليل</button>
 <label>ملاحظة (اختياري)</label><textarea id="bdnote" rows="2" maxlength="300"></textarea>
 <label><input type="checkbox" id="bdsrv" checked> صورة شارت بالمستويات (بترسمها السيرفر، شارت بس من غير القايمة)</label>
-<label>🖼 أو ارفع صورتك من الجهاز (JPEG أو PNG): <input type="file" id="bdfile" accept="image/jpeg,image/png"></label><div id="bdfnote" class="disc"></div>
+<label>🖼 أو ارفع صورتك من الجهاز (JPEG أو PNG) أو الصق صورة بـ Ctrl+V: <input type="file" id="bdfile" accept="image/jpeg,image/png"></label><div id="bdfnote" class="disc"></div>
 <label><input type="checkbox" id="bdimg"> أو بدلها: أرفق صورة الشارت الحالي (السهم لازم يكون مفتوح على الشارت)</label>
 <div><button class="pri" id="bdprev">📨 ابعتها لي على البوت</button></div>
 <div style="border-top:1px solid #363a45;margin-top:8px;padding-top:6px"><b>إرسال للمشتركين (محمي بباسورد)</b><div class="disc">الباسورد بتكتبه وقت الإرسال بس ومبيتحفظش على الجهاز. هتشوف معاينة على تليجرام الأول وعدد المشتركين، وبعدين تأكد.</div>
@@ -33,11 +33,13 @@ async function call(mode,url){const r=await fetch(url||'/api/deal-to-admin',{met
  if(!r.ok)throw new Error(j.detail||('خطأ '+r.status));return j}
 function reset(){tok=null;$('bdout').innerHTML=''}
 ['bdsym','bden','bdtg','bdtg2','bdtg3','bdsl','bdnote'].forEach(i=>$(i).addEventListener('input',reset));
-$('bdfile').onchange=()=>{const f=$('bdfile').files[0];upl=null;$('bdfnote').textContent='';reset();if(!f)return;
- if(!/^image\/(jpeg|png)$/.test(f.type)){$('bdfnote').textContent='⚠️ الصورة لازم تكون JPEG أو PNG';$('bdfile').value='';return}
- if(f.size>12e6){$('bdfnote').textContent='⚠️ الصورة كبيرة (أكتر من 12MB)';$('bdfile').value='';return}
+function takeImg(f,src){upl=null;$('bdfnote').textContent='';reset();if(!f)return;
+ if(!/^image\/(jpeg|png)$/.test(f.type)){$('bdfnote').textContent='⚠️ الصورة لازم تكون JPEG أو PNG';if(src==='file')$('bdfile').value='';return}
+ if(f.size>12e6){$('bdfnote').textContent='⚠️ الصورة كبيرة (أكتر من 12MB)';if(src==='file')$('bdfile').value='';return}
  const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);upl=c.toDataURL('image/jpeg',0.88);$('bdsrv').checked=false;$('bdimg').checked=false;$('bdfnote').innerHTML='✅ الصورة جاهزة وهتتبعت مع الرسالة ('+Math.round(upl.length*0.75/1024)+' KB) <img src="'+upl+'" style="max-height:80px;vertical-align:middle">'};
- im.onerror=()=>{URL.revokeObjectURL(u);$('bdfnote').textContent='⚠️ مش قادر أقرا الصورة دي';$('bdfile').value=''};im.src=u};
+ im.onerror=()=>{URL.revokeObjectURL(u);$('bdfnote').textContent='⚠️ مش قادر أقرا الصورة دي';$('bdfile').value=''};im.src=u}
+$('bdfile').onchange=()=>takeImg($('bdfile').files[0],'file');
+document.addEventListener('paste',e=>{if(box.style.display!=='block')return;const it=[...((e.clipboardData||{}).items||[])].find(x=>x.kind==='file'&&x.type.startsWith('image/'));if(!it)return;const f=it.getAsFile();if(!f)return;e.preventDefault();$('bdfile').value='';takeImg(f,'paste')});
 const clrUp=()=>{upl=null;$('bdfile').value='';$('bdfnote').textContent=''};$('bdimg').onchange=()=>{if($('bdimg').checked){$('bdsrv').checked=false;clrUp()}reset()};$('bdsrv').onchange=()=>{if($('bdsrv').checked){$('bdimg').checked=false;clrUp()}reset()};
 $('bdx').onclick=()=>{box.style.display='none'};
 $('bdfill').onclick=async()=>{const s=$('bdsym').value.trim().toUpperCase();if(!s)return;$('bdout').textContent='جاري الجلب...';
