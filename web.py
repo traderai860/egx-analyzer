@@ -1807,6 +1807,47 @@ async def check_admin_api(sym: str = "", key: str = ""):
     return {"sent_to_admin": bool(ok), "symbol": hits[0][0], "has_image": bool(j), "chars": len(t)}
 
 
+def _tg_deal(cid, txt):
+    """Admin only: /deal SYM entry near [mid [far]] stop. Replies to the ADMIN chat only with the exact subscriber-style manual message + chart. Sends nothing to subscribers."""
+    use = ("الاستخدام: /deal الرمز الدخول القريب [المتوسط [البعيد]] الوقف\n"
+           "مثال: /deal ORHD 11.2 11.6 12.1 13 10.4\n"
+           "آخر رقم هو الوقف، والرقم اللي بعد الدخول هو أهداف (من 1 لـ 3). بيرجعلك الرسالة بشكل المشتركين مع الشارت، ليك انت بس، وتبعتها بنفسك.")
+    p = txt.replace("،", " ").split()[1:]
+    if len(p) < 4 or len(p) > 6:
+        _tg_send(cid, use)
+        return
+    try:
+        nums = [float(x.replace(",", ".")) for x in p[1:]]
+    except Exception:
+        _tg_send(cid, use)
+        return
+    body = {"symbol": p[0], "entry": nums[0], "stop": nums[-1], "server_chart": True}
+    t = nums[1:-1]
+    body["target"] = t[0]
+    if len(t) > 1:
+        body["target2"] = t[1]
+    if len(t) > 2:
+        body["target3"] = t[2]
+    try:
+        text, f = _ms_build(body)
+    except HTTPException as ex:
+        _tg_send(cid, f"⚠️ {ex.detail}\n\n{use}")
+        return
+    _tg_send(cid, "⏳ بجهز الرسالة والشارت...")
+
+    def run():
+        try:
+            jpg = _ms_server_chart(f)
+            ok = _check_send(cid, text, jpg)
+            print(f"tg: /deal {f['symbol']} admin-only ok={bool(ok)} chart={bool(jpg)}", flush=True)
+            if jpg is None:
+                _tg_send(cid, "ملحوظة: الشارت معملش، الرسالة نصية بس.")
+        except Exception as ex:
+            print(f"tg: /deal failed: {type(ex).__name__}", flush=True)
+            _tg_send(cid, "حصلت مشكلة، جرب تاني.")
+    threading.Thread(target=run, daemon=True).start()
+
+
 def _tg_handle(msg):
     chat = msg.get("chat", {})
     cid = str(chat.get("id", ""))
@@ -1819,6 +1860,12 @@ def _tg_handle(msg):
             _tg_mystop(cid, txt)
         else:
             _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
+        return
+    if txt.startswith("/deal"):
+        if cid == _TG_ADMIN:
+            _tg_deal(cid, txt)
+        else:
+            _tg_send(cid, "الأمر ده للأدمن بس.")
         return
     if txt.startswith("/check"):
         if cid == _TG_ADMIN or _sub_active(cid):
@@ -2133,6 +2180,7 @@ _TG_CMDS_USER = [
 ]
 _TG_CMDS_ADMIN = _TG_CMDS_USER + [
     ("signals", "تشغيل أو إيقاف الإشارات"),
+    ("deal", "رسالة صفقة بشكل المشتركين ليك انت بس، مثال: /deal ORHD 11.2 11.6 12.1 13 10.4"),
     ("users", "المشتركين وحالتهم"),
     ("activate", "تفعيل مشترك: /activate id [أيام]"),
     ("deactivate", "إلغاء تفعيل مشترك: /deactivate id"),
