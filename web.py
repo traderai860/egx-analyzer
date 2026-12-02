@@ -2496,7 +2496,7 @@ async def tg_test_picks(key: str = "", tf: str = "1D", cap: int = 3, mode: str =
 
 
 @app.get("/api/tg-admin-ops")
-async def tg_admin_ops(key: str = "", act: str = "status", tf: str = "1D", skip: int = 0):
+async def tg_admin_ops(key: str = "", act: str = "status", tf: str = "1D", skip: int = 0, txt: str = ""):
     """Admin-key only. act=status | send_picks (every pick of the last finished shared scan to the ADMIN chat only,
     skipping the first `skip`) | seed (record today's scan as the daily baseline, so tomorrow's batch only
     sends picks that are new vs today) | unpause | pause."""
@@ -2528,6 +2528,27 @@ async def tg_admin_ops(key: str = "", act: str = "status", tf: str = "1D", skip:
         _OPS_LAST.clear()
         threading.Thread(target=run, daemon=True).start()
         return {**out, "sent": True, "will_send": max(0, n - skip), "chat": "admin only"}
+    if act == "notice":
+        # admin-key only: send ONE plain text, exactly as given, to every active subscriber and the admin chat. No scan, no baseline, no pause change.
+        txt = (txt or "").strip()
+        if not txt or len(txt) > 1000:
+            return {**out, "sent": False, "why": "empty or too long"}
+        if txt in _NOTICE_DONE:
+            return {**out, "sent": False, "why": "same text already sent since last restart"}
+        _NOTICE_DONE.add(txt)
+        chats = [c for c in list(_TG_SUBS) if _sub_active(c) and str(c) != str(_TG_ADMIN)]
+        res = {"admin": None, "ok": 0, "failed": 0, "failed_last4": []}
+        res["admin"] = bool(_tg_send_retry(_TG_ADMIN, txt))
+        for c in chats:
+            if _tg_send_retry(c, txt):
+                res["ok"] += 1
+            else:
+                res["failed"] += 1
+                res["failed_last4"].append(str(c)[-4:])
+            time.sleep(0.2)
+        res["subs_total"] = len(chats)
+        print(f"tg: notice sent {res}", flush=True)
+        return {**out, "sent": True, **res}
     if act == "seed":
         if st["state"] != "done":
             return {**out, "seeded": False}
@@ -2557,6 +2578,7 @@ async def tg_admin_ops(key: str = "", act: str = "status", tf: str = "1D", skip:
 
 
 _OPS_LAST = {}
+_NOTICE_DONE = set()
 
 
 @app.get("/api/daily-scan")
