@@ -443,7 +443,8 @@ def _pump_one(sym):
               "high20": float(df["High"].iloc[-lb:-1].max()), "low20": float(df["Low"].iloc[-lb:-1].min())}
     return _clean({"symbol": sym.replace(".CA", ""), "name": bot.EGYPTIAN_STOCKS.get(sym, sym),
                    "setup": setup, "trade": trade, "levels": levels, "series": _pump_series(df),
-                   "breakouts": _patterns.recent_breakouts(df)})
+                   "breakouts": _patterns.recent_breakouts(df),
+                   "rtargets": _res_targets(df, float(trade["entry"]) if trade and trade.get("entry") else float(df["Close"].iloc[-1]))})
 
 
 @app.get("/api/pump/{symbol}")
@@ -1030,6 +1031,34 @@ def _tg_send_photo(cid, photo, caption, tries=4):
     return False, None
 
 
+def _res_targets(df, entry, n=3):
+    """Up to n real resistance levels above entry (pivots R1-R3, 5/10/20-day and 52-week highs, from bot.find_key_levels).
+    Levels under 1.5% above entry are skipped and levels within 1% of the previous one are merged. Fewer than n is fine: nothing is invented."""
+    try:
+        out = []
+        for r in bot.find_key_levels(df).get("resistances", []):
+            v = float(r["value"])
+            if v < entry * 1.015:
+                continue
+            if out and v < out[-1] * 1.01:
+                continue
+            out.append(v)
+        return [round(v, 2) for v in out[:n]]
+    except Exception:
+        return []
+
+
+def _tgt_text(en, stop, tgts, tf_daily=True):
+    """Target lines for a signal: one line per resistance target with % from entry, then the stop line with RR to target 1."""
+    lines = [f"🎯 هدف {i}: {t:g} (+{(t - en) / en * 100:.1f}%)" for i, t in enumerate(tgts, 1)]
+    sp = abs(en - stop) / en * 100
+    rr = (tgts[-1] - en) / (en - stop) if en > stop else 0
+    lines.append(f"🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if tf_daily else ''}قفلت تحت {stop:g} (-{sp:.1f}%) | RR {'للهدف الأخير ' if len(tgts) > 1 else ''}1:{rr:.2f}")
+    if len(tgts) < 3:
+        lines.append(f"(ده المتاح من المقاومات الحقيقية فوق السعر: {len(tgts)} من 3)")
+    return "\n".join(lines)
+
+
 def _ms_build(body):
     """Validate a manual signal and build its text. Returns (text, clean_fields) or raises HTTPException."""
     sym = str(body.get("symbol", "")).upper().replace(".CA", "").strip()
@@ -1040,17 +1069,30 @@ def _ms_build(body):
         en, tg, sl = (float(body.get(k)) for k in ("entry", "target", "stop"))
     except Exception:
         raise HTTPException(400, "املا الدخول والهدف والوقف بأرقام")
-    if not (0 < sl < en < tg):
-        raise HTTPException(400, "لازم الوقف < الدخول < الهدف")
-    tp = (tg - en) / en * 100; sp = (en - sl) / en * 100; rr = (tg - en) / (en - sl)
+    tgts = [tg]
+    for k in ("target2", "target3"):
+        v = body.get(k)
+        if v in (None, ""):
+            continue
+        try:
+            tgts.append(float(v))
+        except Exception:
+            raise HTTPException(400, "الأهداف لازم تكون أرقام")
+    if not (0 < sl < en < tgts[0]) or any(b <= a for a, b in zip(tgts, tgts[1:])):
+        raise HTTPException(400, "لازم الوقف < الدخول < هدف 1 < هدف 2 < هدف 3")
     note = " ".join(str(body.get("note", "")).split())[:300]
-    txt = (f"🟢 شراء (إشارة يدوية) | {sym} {name}\n"
-           f"📥 دخول: {en:g} | 🎯 هدف: {tg:g} (+{tp:.1f}%)\n"
-           f"🛑 الوقف بالإغلاق: لو الشمعة اليومية قفلت تحت {sl:g} (-{sp:.1f}%) | RR 1:{rr:.2f}")
+    if len(tgts) == 1:
+        tp = (tg - en) / en * 100; sp = (en - sl) / en * 100; rr = (tg - en) / (en - sl)
+        txt = (f"🟢 شراء (إشارة يدوية) | {sym} {name}\n"
+               f"📥 دخول: {en:g} | 🎯 هدف: {tg:g} (+{tp:.1f}%)\n"
+               f"🛑 الوقف بالإغلاق: لو الشمعة اليومية قفلت تحت {sl:g} (-{sp:.1f}%) | RR 1:{rr:.2f}")
+    else:
+        txt = (f"🟢 شراء (إشارة يدوية) | {sym} {name}\n📥 دخول: {en:g}\n"
+               + _tgt_text(en, sl, tgts).split("\n(ده المتاح")[0])
     if note:
         txt += f"\n📝 {note}"
     txt += "\nللمعلومة فقط مش نصيحة مالية."
-    return txt, {"symbol": sym, "entry": en, "target": tg, "stop": sl, "note": note}
+    return txt, {"symbol": sym, "entry": en, "target": tg, "stop": sl, "note": note, "targets": tgts}
 
 
 def _ms_run(body):
@@ -1150,8 +1192,11 @@ def _pick_text(tf, e, gate=True, idx=None, n=None):
         if tp is None:
             tp = round((e["target"] - en) / en * 100, 1)
         sp = round(abs(en - e["stop"]) / en * 100, 1)
-        txt += (f"\n📥 دخول: {en} | 🎯 هدف: {e['target']} (+{tp}%)"
-                f"\n🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if tf == '1D' else ''}قفلت تحت {e['stop']} (-{sp}%) | RR 1:{e.get('rr', 0)}")
+        if e.get("tgts") and e["stop"] < en < e["tgts"][0]:
+            txt += f"\n📥 دخول: {en}\n" + _tgt_text(en, e["stop"], e["tgts"], tf == "1D")
+        else:
+            txt += (f"\n📥 دخول: {en} | 🎯 هدف: {e['target']} (+{tp}%)"
+                    f"\n🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if tf == '1D' else ''}قفلت تحت {e['stop']} (-{sp}%) | RR 1:{e.get('rr', 0)}")
     if not gate:
         txt += "\n⚠️ السوق سلبي (EGX30 تحت متوسط 50 يوم) — خد بالك من المخاطرة"
     return txt
@@ -1738,8 +1783,11 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
     if e.get("entry") and e.get("target") and e.get("stop"):
         sign = "+" if kind == "pump" else "-"
         _sp = round(abs(e['entry'] - e['stop']) / e['entry'] * 100, 1) if e.get('entry') else 0
-        txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
-                f"\n🛑 الوقف بالإغلاق: لو الشمعة قفلت تحت {e['stop']} (-{_sp}%) | RR 1:{e.get('rr', 0)}")
+        if kind == "pump" and e.get("tgts") and e["stop"] < e["entry"] < e["tgts"][0]:
+            txt += f"\n📥 دخول: {e['entry']}\n" + _tgt_text(e["entry"], e["stop"], e["tgts"], False)
+        else:
+            txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
+                    f"\n🛑 الوقف بالإغلاق: لو الشمعة قفلت تحت {e['stop']} (-{_sp}%) | RR 1:{e.get('rr', 0)}")
     if not gate:
         txt += "\n⚠️ تنبيه: مؤشر EGX30 تحت متوسط 50 يوم — السوق سلبي، خد بالك من المخاطرة"
     if owner:
@@ -1807,7 +1855,16 @@ else:
     print("tg: TELEGRAM_BOT_TOKEN missing - bot disabled", flush=True)
 
 
-def _scan_trade(df, sym, want):  # entry/target/stop for scan picks, on the scan timeframe
+def _scan_trade(df, sym, want):
+    r = _scan_trade0(df, sym, want)
+    if want == "long" and r and r.get("entry"):
+        t = _res_targets(df, float(r["entry"]))
+        if t:
+            r["tgts"] = t
+    return r
+
+
+def _scan_trade0(df, sym, want):  # entry/target/stop for scan picks, on the scan timeframe
     # want: "long" for pump picks, "short" for dump picks. Same recommendation
     # engine as the single-stock page (generate_recommendation), on the scan's
     # own timeframe df. Falls back to ATR levels when the engine disagrees.
