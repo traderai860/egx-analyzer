@@ -1083,8 +1083,11 @@ def _mtf_targets(sym, entry, df_d=None):
     A timeframe with no swing high above gets v=None (never invented). Needs TradingView 1h/1D/1W bars (free)."""
     sym = sym.replace(".CA", "")
     out, floor = [], entry * 1.005
+    _near_min = entry * 1.02  # near target must be at least 2% away: tiny resistances just above entry are skipped for the next one
     for key, iv, nb, k in (("near", "60", 2500, 4), ("mid", "1D", 400, 4), ("far", "1W", 800, 3)):
         df = None
+        if key == "near":
+            floor = max(floor, _near_min)
         if key == "mid" and df_d is not None and len(df_d) >= 60:
             df = df_d
         else:
@@ -1103,19 +1106,26 @@ def _mtf_targets(sym, entry, df_d=None):
     return out
 
 
-def _tgt_text2(en, stop, mt, daily=True):
+def _tgt_text2(en, stop, mt, daily=True, main=None):
+    """Entry block: optional main target (2x risk) first, then each resistance level with its real RR, then the stop."""
     lines = []
     last = None
+    risk = (en - stop) if en > stop else None
+    if main and risk:
+        lines.append(f"🎯 الهدف الرئيسي (2× المخاطرة): {main:g} (+{(main - en) / en * 100:.1f}%) | RR 1:{(main - en) / risk:.2f}")
     for m in mt:
         nm = f"{_MT_NAMES[m['k']]} ({_MT_TF_AR[m['k']]})"
         if m["v"]:
-            lines.append(f"🎯 {nm}: {m['v']:g} (+{m['pct']}%)")
+            rr_i = f" | RR 1:{(m['v'] - en) / risk:.2f}" if risk else ""
+            lines.append(f"{'📍' if main else '🎯'} {nm}: {m['v']:g} (+{m['pct']}%){rr_i}")
             last = m["v"]
         else:
-            lines.append(f"🎯 {nm}: مفيش مقاومة فوق السعر على الفريم ده" if m.get("ok", True) else f"🎯 {nm}: البيانات مش متاحة دلوقتي")
+            lines.append(f"{'📍' if main else '🎯'} {nm}: مفيش مقاومة فوق السعر على الفريم ده" if m.get("ok", True) else f"{'📍' if main else '🎯'} {nm}: البيانات مش متاحة دلوقتي")
     sp = abs(en - stop) / en * 100
-    rr = f" | RR للهدف الأبعد 1:{(last - en) / (en - stop):.2f}" if last and en > stop else ""
+    rr = f" | RR للهدف الأبعد 1:{(last - en) / (en - stop):.2f}" if (last and en > stop and not main) else ""
     lines.append(f"🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if daily else ''}قفلت تحت {stop:g} (-{sp:.1f}%)" + rr)
+    if main:
+        lines.append("ℹ️ المقاومات مستويات في الطريق، مش أهداف مضمونة")
     return "\n".join(lines)
 
 
@@ -1436,7 +1446,7 @@ def _pick_text(tf, e, gate=True, idx=None, n=None):
             tp = round((e["target"] - en) / en * 100, 1)
         sp = round(abs(en - e["stop"]) / en * 100, 1)
         if e.get("mt") and e["stop"] < en:
-            txt += f"\n📥 دخول: {en}\n" + _tgt_text2(en, e["stop"], e["mt"], tf == "1D")
+            txt += f"\n📥 دخول: {en}\n" + _tgt_text2(en, e["stop"], e["mt"], tf == "1D", main=e.get("target"))
         else:
             txt += (f"\n📥 دخول: {en} | 🎯 هدف: {e['target']} (+{tp}%)"
                     f"\n🛑 الوقف بالإغلاق: لو الشمعة {'اليومية ' if tf == '1D' else ''}قفلت تحت {e['stop']} (-{sp}%) | RR 1:{e.get('rr', 0)}")
