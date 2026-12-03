@@ -19,10 +19,11 @@ def _msg(name, params):
     return f"~m~{len(s)}~m~{s}"
 
 
-INDEX_ALIAS = {"EGX70": "EGX70EWI", "EGX100": "EGX100EWI"}
+INDEX_ALIAS = {"EGX70": "EGX70EWI", "EGX100": "EGX100EWI", "XAUUSD": "OANDA:XAUUSD"}
 INDICES = [{"symbol": "EGX30", "name": "مؤشر EGX30"},
            {"symbol": "EGX70", "name": "مؤشر EGX70 متساوي الأوزان"},
-           {"symbol": "EGX100", "name": "مؤشر EGX100 متساوي الأوزان"}]
+           {"symbol": "EGX100", "name": "مؤشر EGX100 متساوي الأوزان"},
+           {"symbol": "XAUUSD", "name": "الذهب XAUUSD (أوانس)"}]
 
 
 def tv_symbol(symbol: str) -> str:
