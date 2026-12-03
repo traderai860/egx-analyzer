@@ -79,7 +79,7 @@ const css=document.createElement('style');css.textContent=`#plpanel{position:abs
 #plpanel .sec{margin:6px 0 2px;color:#9aa4b2}`;document.head.appendChild(css);
 const box=document.createElement('div');box.id='plpanel';
 box.innerHTML=`<div class="hd"><span>🪐 مستويات الكواكب</span><button class="pb" id="plmin">—</button></div><div id="plbody">
-<div class="disc" id="plsum"></div>
+<div class="disc" id="plsum"></div><div id="plnote" style="color:#f5a623;margin:2px 0"></div>
 <table id="pltbl"></table>
 <div style="margin:4px 0"><button class="pb" id="plall">الكل</button><button class="pb" id="plclr">مسح</button><button class="pb" id="pldef">زحل ☌ فقط</button></div>
 <div class="sec">الاتجاه</div><div><button class="pb" id="plfwd">طبيعي (+)</button><button class="pb" id="plmir">معكوس (R)</button></div>
@@ -97,12 +97,13 @@ function isOn(id,a){return !!(cfg.sel[id]&&cfg.sel[id][a])}
 function setSel(id,a,v){const s=cfg.sel[id]=cfg.sel[id]||[0,0,0,0,0];s[a]=v?1:0}
 function build(){
  let h='<tr><th></th>'+ASP.map((x,a)=>`<th><button class="ch" data-col="${a}" title="${x[2]}">${x[0]}</button></th>`).join('')+'<th></th></tr>';
- for(const[id,nm,b,col]of PL)h+=`<tr><td class="nm" style="color:${col}">${nm}</td>`+ASP.map((x,a)=>`<td><button class="ch${isOn(id,a)?' on':''}" data-id="${id}" data-a="${a}" title="${x[2]} ${x[1]}°">${x[0]}</button></td>`).join('')+`<td><button class="ch" data-row="${id}" title="كل الجوانب">★</button></td></tr>`;
+ for(const[id,nm,b,col,g,hh]of PL)h+=`<tr><td class="nm" style="color:${col}">${nm}${g&&hh?'':(hh?' (H)':' (G)')}</td>`+ASP.map((x,a)=>`<td><button class="ch${isOn(id,a)?' on':''}" data-id="${id}" data-a="${a}" title="${x[2]} ${x[1]}°">${x[0]}</button></td>`).join('')+`<td><button class="ch" data-row="${id}" title="كل الجوانب">★</button></td></tr>`;
  tbl.innerHTML=h}
 function sync(){
  box.style.display=on()?'block':'none';build();
  const rows=PL.filter(p=>cfg.sel[p[0]]&&cfg.sel[p[0]].some(Boolean)),cnt=rows.reduce((s,p)=>s+cfg.sel[p[0]].filter(Boolean).length,0);
  $('plsum').textContent=cnt?`${rows.length} كوكب × ${cnt} خط جانب`:'مفيش خطوط مختارة';
+ {const nt=[];for(const[id,nm,b,col,g,hh]of PL){if(!(cfg.sel[id]&&cfg.sel[id].some(Boolean)))continue;if(!hh&&!cfg.geo)nt.push(nm+' بيترسم في Geo بس: فعّل Geo');if(!g&&!cfg.helio)nt.push(nm+' بيترسم في Helio بس: فعّل Helio')}$('plnote').textContent=nt.join(' | ')}
  $('plfwd').classList.toggle('on',cfg.fwd);$('plmir').classList.toggle('on',cfg.mir);$('plgeo').classList.toggle('on',cfg.geo);$('plhel').classList.toggle('on',cfg.helio);
  $('plcyc').innerHTML=[1,2,3,4,5].map(n=>`<button class="pb${cfg.cyc===n?' on':''}" data-cyc="${n}">${n}</button>`).join('');
  $('plunits').innerHTML=`<button class="pb${!cfg.unit?' on':''}" data-u="0">تلقائي</button>`+[0.001,0.01,0.1,1,10,100].map(v=>`<button class="pb${cfg.unit===v?' on':''}" data-u="${v}">${v}</button>`).join('');
