@@ -19,7 +19,7 @@ import numpy as np
 
 from egypt_stock_fetcher import get_stock_data
 
-STOP_CAP_PCT = 10.0  # max long stop distance from entry, in percent. One place to change it (7.0 was tested: same R, lower average return; below 7 is worse).
+STOP_CAP_PCT = 5.0  # max long stop distance from entry, in percent. One place to change it. Backtest with the 5% cap and a 2R first target: profit factor about 1.5, lower average than the old 10% cap.
 
 from telegram import (
     Update,
