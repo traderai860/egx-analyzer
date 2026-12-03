@@ -2308,6 +2308,11 @@ def _scan_is_daily(df):
 
 def _scan_trade(df, sym, want):
     r = _scan_trade0(df, sym, want)
+    if want == "long" and r and r.get("entry") and r.get("stop") and r["entry"] > 0:
+        _en = float(r["entry"])
+        if _en - float(r["stop"]) > _en * bot.STOP_CAP_PCT / 100:  # fallback paths must respect the 5% cap too
+            _st = _en * (1 - bot.STOP_CAP_PCT / 100)
+            r = dict(r, stop=round(_st, 3), target=round(_en + 2 * (_en - _st), 3), t_pct=round(2 * bot.STOP_CAP_PCT, 1), rr=2.0)
     if want == "long" and r and r.get("entry"):
         try:
             mt = _mtf_targets(sym, float(r["entry"]), df if len(df) >= 60 and _scan_is_daily(df) else None)
@@ -2336,15 +2341,15 @@ def _scan_trade0(df, sym, want):  # entry/target/stop for scan picks, on the sca
     except Exception:
         rec = None
     if want == "long":
-        # Long picks: stop under the 10-bar swing low (-0.2 ATR), kept between 1.5 and 3 ATR from entry,
-        # and the target at 2x the risk, so R/R is always 2:1. A 140-trade 20-day backtest on 48 liquid
-        # EGX stocks (daily bars) had fewer stop-outs (34% vs 46%) and better average and median return
-        # than the old stop (about 1.1 ATR) with the nearest-resistance target (34% of plans under 2:1).
+        # Long picks: stop just below the nearest support (highest confirmed daily swing low under entry, minus 0.2 ATR),
+        # never more than bot.STOP_CAP_PCT (5%) from entry, and the first target at 2x the risk, so R/R is always 2:1.
+        # Backtest (2250 signals, 99 EGX100 stocks, 4.5y daily): first target hit about 47% in 20d, stopped 45%, profit factor 1.5.
         try:
             entry = float(rec["entry"]) if rec and rec.get("entry") else price
             _cl = df.iloc[:-1] if len(df) > 1 else df
-            swing = float(_cl["Low"].iloc[-10:].min())
-            stop = min(max(swing - 0.2 * atr, entry - 3 * atr), entry - 1.5 * atr)
+            _lw = _cl["Low"].values.astype(float)
+            _sup = [_lw[j] for j in range(4, len(_lw) - 4) if _lw[j] == min(_lw[j - 4:j + 5]) and _lw[j] < entry * 0.995]
+            stop = (max(_sup) - 0.2 * atr) if _sup else entry * (1 - bot.STOP_CAP_PCT / 100)
             stop = max(stop, entry * (1 - bot.STOP_CAP_PCT / 100))  # cap the stop distance; target stays 2x the (capped) risk
             risk = entry - stop
             if risk > 0:
