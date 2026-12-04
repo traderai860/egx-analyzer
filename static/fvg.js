@@ -111,7 +111,7 @@ function addToggle(){
   const host=document.getElementById('ind');if(!host)return;
   if(host.querySelector('input[data-i="fvg"]'))return;
   const lab=document.createElement('label');
-  lab.innerHTML='<input type="checkbox" data-i="fvg"> ð¦ ÙØ¬ÙØ§Øª FVG';
+  lab.innerHTML='<input type="checkbox" data-i="fvg"> 📦 فجوات FVG';
   host.appendChild(lab);
   const inp=lab.querySelector('input');
   inp.checked=on();
