@@ -62,20 +62,11 @@ const ASPCOL=['#ffd54f','#f06292','#4dd0e1','#ef5350','#81c784','#b39ddb','#90a4
 const ORB_DEF=[1.5,1.5,1.2,1.2,1.0,0.8,0.8,0.8,0.8,0.8,0.8,0.8,0.8];
 const defCfg={A:'mer',B:'mar',mode:'transit',geo:true,days:45,labels:true,bands:true,on:true,
  asp:{0:1,1:1,2:1,3:1,4:1},natal:0,fixed:0,lw:1,
- orbs:{},cols:{},hud:true,hist:true,fut:true,lpos:'top',retro:false,bgA:12,tsz:11,engine:'exact'};
+ orbs:{},cols:{},hud:true,hist:true,fut:true,lpos:'top',retro:false,bgA:12,tsz:11};
 const cfg=Object.assign({},defCfg,LS('egx_as',{}));
 delete cfg.orb;
 cfg.orbs=Object.assign({},cfg.orbs||{});cfg.cols=Object.assign({},cfg.cols||{});
 const orbOf=ai=>Math.min(15,Math.max(0.1,+cfg.orbs[ai]||ORB_DEF[ai]||1));
-/* "زي PyraTime": their mean-longitude model (L0 + n*days since 2000-01-01 12:00 UTC, their published
-   table), no perturbation terms, no root-finding - a marker sits on the first bar inside the orb.
-   Approximation by construction: good to a few tenths of a degree, not to the minute. */
-const PYRA={sun:[280.460,0.9856474],moon:[218.316,13.1763965],mer:[252.251,4.0923344],ven:[181.980,1.6021305],
- mar:[355.433,0.5240330],jup:[34.351,0.0830853],sat:[50.077,0.0334442],ura:[314.055,0.0117258],
- nep:[304.349,0.0059813],plu:[238.929,0.0039640]};
-function lonPyra(t,id){const c=PYRA[id];if(!c)return null;const d=(t*1000-946728000000)/86400000;return ((c[0]+c[1]*d)%360+360)%360}
-const pyraSep=(a,b,t)=>{const x=lonPyra(t,a),y=lonPyra(t,b);if(x==null||y==null)return null;
- return Math.abs((((x-y+540)%360)+360)%360-180)};
 const fmtA=a=>{const v=+a.toFixed(2);return Number.isInteger(v)?String(v):v.toFixed(2)};
 const colOf=ai=>cfg.cols[ai]||ASPCOL[ai%ASPCOL.length];
 cfg.asp=Object.assign({},defCfg.asp,cfg.asp||{});
@@ -131,7 +122,7 @@ function isRetro(id,t,geo){
  let d=lon(t,id,geo)-lon(t-86400,id,geo);d=((d+540)%360+360)%360-180;return d<0}
 function degenerate(){return cfg.A===cfg.B||((cfg.A==='nn'||cfg.A==='ns')&&(cfg.B==='nn'||cfg.B==='ns'))}
 let evCache={key:'',ev:[]};
-function events(){ if(cfg.engine==='pyra')return eventsPyra();
+function events(){
  const G=build();if(!G||degenerate())return[];
  const ekey=cache.key+'|'+JSON.stringify(cfg.orbs)+'|'+JSON.stringify(cfg.cols)+'|'+cfg.retro+'|'+JSON.stringify(cfg.asp);
  if(evCache.key===ekey)return evCache.ev;
@@ -162,31 +153,6 @@ function events(){ if(cfg.engine==='pyra')return eventsPyra();
              future:t>lastT,t0:T[i0],t1:T[i1],col:colOf(ai)});
   }});
  out.sort((p,q)=>p.t-q.t);evCache={key:ekey,ev:out};return out}
-
-/* bar-by-bar detection on PyraTime's own mean longitudes: fire on the first bar inside the per-aspect orb */
-function eventsPyra(){
- const B=S.bars;if(!B.length||degenerate())return[];
- if(!PYRA[cfg.A]||!PYRA[cfg.B]||cfg.mode!=='transit'){return[]}
- const key='pyra|'+[S.sym,S.tf,B.length,B[B.length-1].time,cfg.A,cfg.B,cfg.days,JSON.stringify(cfg.orbs),JSON.stringify(cfg.asp)].join('|');
- if(evCache.key===key)return evCache.ev;
- const st=S.step||86400,lastT=B[B.length-1].time,T=B.map(b=>b.time);
- const nf=Math.min(2000,Math.max(0,Math.round((cfg.days||45)*86400/st)));
- for(let j=1;j<=nf;j++)T.push(lastT+j*st);
- const pair=pairLabel(),out=[];
- ASP.forEach((a,ai)=>{
-  if(!cfg.asp[ai])return;
-  const ang=a[1],lim=orbOf(ai);let prev=null;
-  for(let i=0;i<T.length;i++){
-   const s=pyraSep(cfg.A,cfg.B,T[i]);if(s==null)break;
-   const d=Math.abs(s-ang),inOrb=d<=lim,was=prev!=null&&Math.abs(prev-ang)<=lim;
-   if(inOrb&&!was&&prev!=null){
-    out.push({ai,g:a[0],nm:a[2],angle:ang,t:T[i],orb:d,actual:s,pair,bias:BIAS[ai]||0,
-      future:T[i]>lastT,t0:T[i],t1:T[i],col:colOf(ai)});
-   }
-   prev=s;
-  }
- });
- out.sort((p,q)=>p.t-q.t);evCache={key,ev:out};return out}
 
 /* ---- drawing ---- */
 function xmap(){
@@ -228,9 +194,7 @@ function draw(c){
   const used=rows.map(()=>-999);
   for(const it of seen){
    const e=it.e,tag=BIAS_AR[BIAS[e.ai]||0];
-   const txt=cfg.engine==='pyra'
-    ? tag+' · '+e.pair+' '+e.g+' '+e.nm+' · '+e.actual.toFixed(2)+'° (Δ '+e.orb.toFixed(2)+')'
-    : tag+' · '+e.pair+' '+e.g+' '+e.nm+' '+fmtA(e.angle)+'° (Δ '+e.orb.toFixed(2)+')'+(e.orb<0.05?' [دقيق]':'');
+   const txt=tag+' · '+e.pair+' '+e.g+' '+e.nm+' '+fmtA(e.angle)+'° (Δ '+e.orb.toFixed(2)+')'+(e.orb<0.05?' [دقيق]':'');
    const w=c.measureText(txt).width+10;
    const rr=e.future?1:0;
    let x=Math.max(2,Math.min(W-w-2,it.x-w/2)),row=-1;
@@ -253,7 +217,7 @@ function drawInfo(c,W,ev){
  const A=BID[cfg.A],B=BID[cfg.B];
  const days=Math.max(0,(nx.t-lastBar)/86400);
  const cols=[['الزوج',(A?A[1]:'?')+' ⇄ '+(B?B[1]:'?')],
-  ['الجانب القادم',nx.g+' '+nx.nm+' · '+(cfg.engine==='pyra'?nx.actual.toFixed(2)+'°':fmtA(nx.angle)+'°')],
+  ['الجانب القادم',nx.g+' '+nx.nm+' · '+fmtA(nx.angle)+'°'],
   ['باقي',days<1?(days*24).toFixed(1)+' ساعة':days.toFixed(1)+' يوم'],
   ['الميل',BIAS_AR[BIAS[nx.ai]||0]]];
  c.save();c.font='11px system-ui';c.textBaseline='middle';
@@ -286,9 +250,6 @@ const box=document.createElement('div');box.id='aspanel';
 box.innerHTML=`<div class="hd"><span>🪐 فواصل زمنية بالكواكب</span><button class="ab" id="asmin">—</button></div><div id="asbody">
 <div class="sec">النمط</div>
 <div><button class="ab" data-mode="transit">عبور</button><button class="ab" data-mode="natal">ميلاد</button><button class="ab" data-mode="fixed">نقطة ثابتة</button></div>
-<div class="sec">طريقة الحساب</div>
-<div><button class="ab" id="aseng-exact">حساب دقيق (عندنا)</button><button class="ab" id="aseng-pyra">زي PyraTime</button></div>
-<div id="asengnote" class="disc" style="margin:2px 0 4px"></div>
 <div class="sec">الكوكبين</div>
 <div>A <select id="asA"></select> &nbsp; B <select id="asB"></select></div>
 <div style="margin:4px 0"><button class="ab" id="asgeo">من الأرض (Geo)</button><button class="ab" id="ashel">من الشمس (Helio)</button><button class="ab" id="asswap">⇄ تبديل</button></div>
@@ -329,10 +290,6 @@ function syncUI(){
  $('asfixed').style.display=cfg.mode==='fixed'?'block':'none';
  $('asdt').value=cfg.natal?localStr(cfg.natal):'';
  $('asdeg').value=cfg.fixed||'';
- $('aseng-exact').classList.toggle('on',cfg.engine!=='pyra');$('aseng-pyra').classList.toggle('on',cfg.engine==='pyra');
- $('asengnote').innerHTML=cfg.engine==='pyra'
-  ? '<span style="color:#f5a623">وضع تقريبي زي PyraTime: العلامة على أول شمعة جوه الأورب، والرقم هو الفصل عند الشمعة. مش توقيت دقيق.</span>'
-  : 'العلامة على اللحظة الدقيقة (جذر تقاطعي للدقيقة)، والرقم هو زاوية الجانب.';
  $('asdays').value=cfg.days;$('ashud').checked=cfg.hud!==false;$('ashist').checked=cfg.hist!==false;$('asfut').checked=cfg.fut!==false;$('asretro').checked=!!cfg.retro;$('aslpos').value=cfg.lpos||'top';$('astsz').value=String(cfg.tsz||11);$('asbga').value=cfg.bgA==null?12:cfg.bgA;$('aslw').value=cfg.lw||1;
  $('aslab').checked=!!cfg.labels;$('asband').checked=!!cfg.bands;
  aspChips();updPanel(events());dirty=true}
@@ -447,7 +404,6 @@ box.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;
  if(t.dataset.a!=null){const i=+t.dataset.a;cfg.asp[i]=cfg.asp[i]?0:1;save();cache.key='';syncUI();return}
  if(t.dataset.mode){cfg.mode=t.dataset.mode;save();cache.key='';syncUI();return}
- if(t.id==='aseng-exact'||t.id==='aseng-pyra'){cfg.engine=t.id==='aseng-pyra'?'pyra':'exact';save();evCache.key='';syncUI();dirty=true;return}
  if(t.id==='asgeo'){cfg.geo=true;save();cache.key='';syncUI();return}
  if(t.id==='ashel'){cfg.geo=false;save();cache.key='';syncUI();return}
  if(t.id==='asswap'){const a=cfg.A;cfg.A=cfg.B;cfg.B=a;save();cache.key='';syncUI();return}
