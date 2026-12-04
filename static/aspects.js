@@ -57,9 +57,17 @@ const EXP={"mer-mar@120":{"n":19,"r":0.22,"b":0.12,"p":0.855},"mer-mar@90":{"n":
 
 const ASPCOL=['#ffd54f','#f06292','#4dd0e1','#ef5350','#81c784','#b39ddb','#90a4ae','#ffb74d','#a1887f','#4fc3f7','#ba68c8','#aed581','#9575cd'];
 
-const defCfg={A:'mer',B:'mar',mode:'transit',geo:true,orb:1.5,days:45,labels:true,bands:true,on:true,
- asp:{0:1,1:1,2:1,3:1,4:1},natal:0,fixed:0,lw:1};
+/* per-aspect orbs, defaults from PyraTime (conj 1.5, opp 1.5, trine 1.2, square 1.2, sextile 1.0, minors 0.8).
+   Range 0.1-15 so BlueprintResearch-style wide orbs (8/6/6/6/2) are possible too. */
+const ORB_DEF=[1.5,1.5,1.2,1.2,1.0,0.8,0.8,0.8,0.8,0.8,0.8,0.8,0.8];
+const defCfg={A:'mer',B:'mar',mode:'transit',geo:true,days:45,labels:true,bands:true,on:true,
+ asp:{0:1,1:1,2:1,3:1,4:1},natal:0,fixed:0,lw:1,
+ orbs:{},cols:{},hud:true,hist:true,fut:true,lpos:'top',retro:false,bgA:12,tsz:11};
 const cfg=Object.assign({},defCfg,LS('egx_as',{}));
+delete cfg.orb;
+cfg.orbs=Object.assign({},cfg.orbs||{});cfg.cols=Object.assign({},cfg.cols||{});
+const orbOf=ai=>Math.min(15,Math.max(0.1,+cfg.orbs[ai]||ORB_DEF[ai]||1));
+const colOf=ai=>cfg.cols[ai]||ASPCOL[ai%ASPCOL.length];
 cfg.asp=Object.assign({},defCfg.asp,cfg.asp||{});
 Object.keys(cfg.asp).forEach(k=>{if(+k>12)delete cfg.asp[k]});  // older saves keyed by angle
 const save=()=>SV('egx_as',cfg);
@@ -107,16 +115,20 @@ function refine(t0,t1,f){
 
 /* ---- passages: one marker per entry into the orb ---- */
 function pairLabel(){const A=BID[cfg.A],B=BID[cfg.B];return (A?A[1]:'?')+' – '+(B?B[1]:'?')}
+/* retrograde = longitude falling over the last day (Sun, Moon, Earth and the mean nodes are skipped) */
+function isRetro(id,t,geo){
+ if(['sun','moon','ear','nn','ns'].includes(id))return false;
+ let d=lon(t,id,geo)-lon(t-86400,id,geo);d=((d+540)%360+360)%360-180;return d<0}
 function degenerate(){return cfg.A===cfg.B||((cfg.A==='nn'||cfg.A==='ns')&&(cfg.B==='nn'||cfg.B==='ns'))}
 let evCache={key:'',ev:[]};
 function events(){
  const G=build();if(!G||degenerate())return[];
- const ekey=cache.key+'|'+(cfg.orb||1.5)+'|'+JSON.stringify(cfg.asp);
+ const ekey=cache.key+'|'+JSON.stringify(cfg.orbs)+'|'+JSON.stringify(cfg.cols)+'|'+cfg.retro+'|'+JSON.stringify(cfg.asp);
  if(evCache.key===ekey)return evCache.ev;
  const {T,LA,LB}=G,lastT=S.bars[S.bars.length-1].time,out=[],pair=pairLabel();
  ASP.forEach((a,ai)=>{
   if(!cfg.asp[ai])return;
-  const angle=a[1],lim=Math.min(10,Math.max(0.1,cfg.orb||1.5));
+  const angle=a[1],lim=orbOf(ai);
   const f=orbFn()(angle),sa=sepAt();
   const orb=i=>Math.abs(sep(LA[i],LB[i])-angle);
   let fired=false;
@@ -131,11 +143,12 @@ function events(){
    const r=refine(T[i-1],T[i+1],f);
    const t=r.orb<=lim?r.t:T[i],orbv=r.orb<=lim?r.orb:o;
    const actual=sa(t);
+   if(cfg.retro&&(isRetro(cfg.A,t,!!cfg.geo)||(cfg.mode==='transit'&&isRetro(cfg.B,t,!!cfg.geo)))){continue}
    let i0=i,i1=i;   /* orb window, for the translucent band */
    while(i0>0&&orb(i0-1)<=lim)i0--;
    while(i1<T.length-1&&orb(i1+1)<=lim)i1++;
    out.push({ai,g:a[0],nm:a[2],angle,t,orb:orbv,actual,pair,bias:BIAS[ai]||0,
-             future:t>lastT,t0:T[i0],t1:T[i1],col:ASPCOL[ai%ASPCOL.length]});
+             future:t>lastT,t0:T[i0],t1:T[i1],col:colOf(ai)});
   }});
  out.sort((p,q)=>p.t-q.t);evCache={key:ekey,ev:out};return out}
 
@@ -160,13 +173,15 @@ function draw(c){
  c.save();c.beginPath();c.rect(0,0,W,H);c.clip();
  /* orb bands first (behind the lines) */
  if(cfg.bands)for(const e of ev){
+  if(e.future?!cfg.fut:!cfg.hist)continue;
   const x0=M.x(e.t0),x1=M.x(e.t1);
   if(x1<0||x0>W)continue;
-  c.globalAlpha=.12;c.fillStyle=e.col;c.fillRect(Math.min(x0,x1),0,Math.max(1,Math.abs(x1-x0)),H);c.globalAlpha=1}
+  c.globalAlpha=Math.max(0,Math.min(1,(cfg.bgA==null?12:cfg.bgA)/100));c.fillStyle=e.col;c.fillRect(Math.min(x0,x1),0,Math.max(1,Math.abs(x1-x0)),H);c.globalAlpha=1}
  /* full-height vertical lines + label chips (history on top rows, future on bottom rows) */
- c.font='11px system-ui';c.textBaseline='middle';
- const rows=[[48,66],[H-12,H-30]],seen=[];
+ c.font=(cfg.tsz||11)+'px system-ui';c.textBaseline='middle';
+ const rows=cfg.lpos==='bottom'?[[H-12,H-30],[48,66]]:[[48,66],[H-12,H-30]],seen=[];
  for(const e of ev){
+  if(e.future?!cfg.fut:!cfg.hist)continue;
   const x=M.x(e.t);
   if(x==null||x<-20||x>W+20)continue;
   c.strokeStyle=e.col;c.lineWidth=cfg.lw||1;c.setLineDash(e.future?[6,4]:[3,4]);c.globalAlpha=e.future?.95:.85;
@@ -190,7 +205,7 @@ function draw(c){
    c.fillStyle='#10131a';c.fillText(txt,x+5,y+0.5)}}
  c.restore();
  lastDraw={M,ev,W,H};
- drawInfo(c,W,ev);
+ if(cfg.hud!==false)drawInfo(c,W,ev);
  updPanel(ev)}
 /* top-right strip: pair, next aspect, countdown, bias (the TradingView look) */
 function drawInfo(c,W,ev){
@@ -242,8 +257,13 @@ box.innerHTML=`<div class="hd"><span>🪐 فواصل زمنية بالكواكب
 <div style="margin-top:3px"><input type="datetime-local" id="asdt"></div></div>
 <div id="asfixed" style="margin:4px 0;display:none"><div class="sec">درجة B الثابتة (0-360)</div><input type="number" id="asdeg" min="0" max="360" step="0.1"></div>
 <div class="sec">الجوانب (اضغط للتفعيل)</div><div id="asasp"></div>
-<div style="margin:4px 0">الأورب ± <input type="number" id="asorb" min="0.1" max="10" step="0.1"> درجة &nbsp; مدى المستقبل <input type="number" id="asdays" min="1" max="365" step="1"> يوم</div>
-<div style="margin:4px 0"><label><input type="checkbox" id="aslab"> أسماء الخطوط</label> <label><input type="checkbox" id="asband"> نطاق الأورب</label> <button class="ab" id="asgo">⏭ روح للمستقبل</button></div>
+<div style="margin:4px 0">مدى المستقبل <input type="number" id="asdays" min="1" max="365" step="1"> يوم &nbsp; <button class="ab" id="asorbreset" title="أورب PyraTime الافتراضي">↺ أورب افتراضي</button></div>
+<div class="sec">العرض</div>
+<div style="margin:4px 0;line-height:1.9"><label><input type="checkbox" id="aslab"> أسماء الخطوط</label> <label><input type="checkbox" id="asband"> نطاق الأورب</label> <label><input type="checkbox" id="ashud"> لوحة الجانب القادم</label><br>
+<label><input type="checkbox" id="ashist"> الخطوط السابقة</label> <label><input type="checkbox" id="asfut"> الخطوط المستقبلية</label> <label><input type="checkbox" id="asretro"> تجاهل لو كوكب راجع</label></div>
+<div style="margin:4px 0">مكان الأسماء <select id="aslpos"><option value="top">فوق للسابق</option><option value="bottom">تحت للسابق</option></select> &nbsp; حجم الخط <select id="astsz"><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option></select></div>
+<div style="margin:4px 0">شفافية النطاق % <input type="number" id="asbga" min="0" max="60" step="1"> &nbsp; سُمك الخط <input type="number" id="aslw" min="1" max="4" step="1"></div>
+<div style="margin:4px 0"><button class="ab" id="asgo">⏭ روح للمستقبل</button></div>
 <div class="sec" id="assum"></div>
 <div id="asmm" style="margin:5px 0;padding:5px 6px;background:#2a2e39;border-radius:5px;font-size:11px;line-height:1.6"></div>
 <table id="astbl"></table>
@@ -258,7 +278,7 @@ const pre=$('aspreset');PRESETS.forEach(p=>pre.appendChild(new Option(p[0],p[1]|
 function localStr(t){const d=new Date(t*1000);const p=n=>String(n).padStart(2,'0');
  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())}
 function aspChips(){
- $('asasp').innerHTML=ASP.map((a,i)=>`<button class="ch${cfg.asp[i]?' on':''}" data-a="${i}" title="${a[2]} ${+a[1].toFixed(2)}°">${a[0]}</button>`).join('')}
+ $('asasp').innerHTML=ASP.map((a,i)=>`<div style="display:flex;align-items:center;gap:4px;margin:2px 0"><button class="ch${cfg.asp[i]?' on':''}" data-a="${i}" title="${a[2]} ${+a[1].toFixed(2)}°">${a[0]}</button><span style="width:78px;color:#9aa4b2">${a[2]}</span>أورب± <input type="number" class="aso" data-i="${i}" min="0.1" max="15" step="0.1" value="${orbOf(i)}" style="width:54px"> <input type="color" class="asc" data-i="${i}" value="${colOf(i)}" style="width:26px;height:20px;padding:0;border:0;background:none"></div>`).join('')}
 function syncUI(){
  box.style.display=on()?'block':'none';
  selA.value=cfg.A;selB.value=cfg.B;
@@ -268,7 +288,7 @@ function syncUI(){
  $('asfixed').style.display=cfg.mode==='fixed'?'block':'none';
  $('asdt').value=cfg.natal?localStr(cfg.natal):'';
  $('asdeg').value=cfg.fixed||'';
- $('asorb').value=cfg.orb;$('asdays').value=cfg.days;
+ $('asdays').value=cfg.days;$('ashud').checked=cfg.hud!==false;$('ashist').checked=cfg.hist!==false;$('asfut').checked=cfg.fut!==false;$('asretro').checked=!!cfg.retro;$('aslpos').value=cfg.lpos||'top';$('astsz').value=String(cfg.tsz||11);$('asbga').value=cfg.bgA==null?12:cfg.bgA;$('aslw').value=cfg.lw||1;
  $('aslab').checked=!!cfg.labels;$('asband').checked=!!cfg.bands;
  aspChips();updPanel(events());dirty=true}
 function updPanel(ev){
@@ -277,7 +297,7 @@ function updPanel(ev){
  const nowT=S.bars.length?S.bars[S.bars.length-1].time:0;
  const nxt=ev.filter(e=>e.t>=nowT).slice(0,8);
  const frame=cfg.geo?'من الأرض':'من الشمس';
- $('assum').innerHTML=`A: <b style="color:#d1d4dc">${A?A[1]:'-'}</b> · B: <b style="color:#d1d4dc">${B?B[1]:'-'}</b> · ${frame} · ${cfg.mode==='transit'?'عبور':cfg.mode==='natal'?'ميلاد':'نقطة ثابتة'} · الأورب ±${cfg.orb}°`;
+ $('assum').innerHTML=`A: <b style="color:#d1d4dc">${A?A[1]:'-'}</b> · B: <b style="color:#d1d4dc">${B?B[1]:'-'}</b> · ${frame} · ${cfg.mode==='transit'?'عبور':cfg.mode==='natal'?'ميلاد':'نقطة ثابتة'} · أورب ${ASP.map((a,i)=>cfg.asp[i]?a[0]+orbOf(i):'').filter(Boolean).join(' ')}`;
  let h='<tr><th>الجانب</th><th>التاريخ</th><th>الأورب</th></tr>';
  if(degenerate())h+='<tr><td colspan="3" style="color:#f5a623">الزوج ده ثابت (نفس الجرم أو العقدتين) — مش هيدي فواصل</td></tr>';
  else if(!nxt.length)h+='<tr><td colspan="3" style="color:#8b95a5">مفيش جوانب جوه الأورب في المدى ده</td></tr>';
@@ -401,7 +421,18 @@ pre.onchange=()=>{const v=pre.value;
  save();cache.key='';syncUI()};
 $('asdt').onchange=e=>{const d=new Date(e.target.value);if(!isNaN(d)){cfg.natal=Math.round(d.getTime()/1000);save();cache.key='';syncUI()}};
 $('asdeg').onchange=e=>{cfg.fixed=Math.max(0,Math.min(360,+e.target.value||0));save();cache.key='';syncUI()};
-$('asorb').onchange=e=>{cfg.orb=Math.max(0.1,Math.min(10,+e.target.value||1.5));save();cache.key='';syncUI()};
+$('asasp').addEventListener('change',e=>{const t=e.target,i=+t.dataset.i;
+ if(t.classList.contains('aso')){cfg.orbs[i]=Math.max(0.1,Math.min(15,+t.value||ORB_DEF[i]));save();evCache.key='';syncUI()}
+ else if(t.classList.contains('asc')){cfg.cols[i]=t.value;save();evCache.key='';syncUI()}});
+$('asorbreset').onclick=()=>{cfg.orbs={};cfg.cols={};save();evCache.key='';syncUI()};
+$('ashud').onchange=e=>{cfg.hud=e.target.checked;save();dirty=true};
+$('ashist').onchange=e=>{cfg.hist=e.target.checked;save();dirty=true};
+$('asfut').onchange=e=>{cfg.fut=e.target.checked;save();dirty=true};
+$('asretro').onchange=e=>{cfg.retro=e.target.checked;save();evCache.key='';syncUI()};
+$('aslpos').onchange=e=>{cfg.lpos=e.target.value;save();dirty=true};
+$('astsz').onchange=e=>{cfg.tsz=+e.target.value;save();dirty=true};
+$('asbga').onchange=e=>{cfg.bgA=Math.max(0,Math.min(60,+e.target.value||0));save();dirty=true};
+$('aslw').onchange=e=>{cfg.lw=Math.max(1,Math.min(4,+e.target.value||1));save();dirty=true};
 $('asdays').onchange=e=>{cfg.days=Math.max(1,Math.min(365,+e.target.value||45));save();cache.key='';syncUI()};
 $('aslab').onchange=e=>{cfg.labels=e.target.checked;save();dirty=true};
 $('asband').onchange=e=>{cfg.bands=e.target.checked;save();dirty=true};
