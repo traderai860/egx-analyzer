@@ -1,5 +1,5 @@
 // EGX Analyzer service worker: offline app shell. API data is always live (network only).
-const CACHE = 'egx-shell-v78';
+const CACHE = 'egx-shell-v80';
 const SHELL = [
   '/',
   '/static/index.html',
@@ -22,8 +22,19 @@ const SHELL = [
   '/icons/icon-512.png'
 ];
 
+/* Precache the shell with cache:'reload' so the HTTP cache can never hand the new worker
+   an old copy of a file. skipWaiting takes over immediately. */
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' }))
+        .then((res) => (res && res.ok ? c.put(u, res) : null)).catch(() => null))))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
@@ -49,12 +60,22 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // App shell: stale-while-revalidate. Cached copy paints instantly (the server
-  // may be waking from sleep); the fresh copy replaces it in the background and
-  // the controllerchange reload in index.html applies the update.
+  // Page navigations: network first, so a new deploy's HTML is used as soon as it is online.
+  // The cached copy is only a fallback for offline or a sleeping server.
+  if (e.request.mode === 'navigate') {
+    e.respondWith(
+      fetch(e.request).then((res) => {
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('/static/index.html', copy)); }
+        return res;
+      }).catch(() => caches.match('/static/index.html').then((hit) => hit || Response.error()))
+    );
+    return;
+  }
+  // Assets: stale-while-revalidate, but matched on the FULL url including ?v=, so a bumped
+  // version is a cache miss and comes from the network. The fresh copy replaces it in the background.
   if (url.origin === location.origin) {
     e.respondWith(
-      caches.match(e.request, { ignoreSearch: true }).then((hit) => {
+      caches.match(e.request).then((hit) => {
         const upd = fetch(e.request).then((res) => {
           if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
           return res;
