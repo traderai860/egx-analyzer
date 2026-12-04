@@ -347,7 +347,7 @@ wrapEl.addEventListener('mousemove',ev=>{
 wrapEl.addEventListener('click',ev=>{
  if(!on())return;
  const p=wrapXY(ev),hit=nearMarker(p.x,p.y);
- if(!hit)return;
+ if(!hit){if(pinned)hidePop();return}
  if(downXY&&(Math.abs(ev.clientX-downXY.x)>5||Math.abs(ev.clientY-downXY.y)>5))return;
  ev.stopPropagation();ev.preventDefault();
  showPop(hit.e,hit.x,p.y,true);
@@ -373,7 +373,9 @@ function mmLine(){
  if(!t)return '<b>☌ عطارد – المريخ</b>: مفيش اقتران في الخمس سنين الجاية';
  const nowT=S.bars.length?S.bars[S.bars.length-1].time:Math.round(Date.now()/1000);
  const dd=Math.round((t-nowT)/86400);
- return `<b>☌ عطارد – المريخ (متابعة الذهب)</b>: <b>${fmtFull(t)}</b> · بعد ${dd} يوم<br><span style="color:#8b95a5">${expLine('mer','mar',0)}</span>`}
+ return `<div><b>☌ عطارد – المريخ</b> <span style="color:#8b95a5">· متابعة الذهب</span></div>
+ <div><b>${fmtFull(t)}</b> · بعد ${dd} يوم</div>
+ <div style="color:#8b95a5;margin-top:2px">${expLine('mer','mar',0)}</div>`}
 
 /* ---- UI events ---- */
 box.addEventListener('click',e=>{
