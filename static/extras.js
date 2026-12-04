@@ -14,25 +14,27 @@ function ctApply(){
     series leaves the chart blank until the main series is re-applied, so re-apply it once. */
  if(typeof S!=='undefined'&&S.bstyle==='close'){const sl=$('ctype');if(sl)sl.value='candle';if(had)setTimeout(()=>{try{_ab(true)}catch(e){}},0);return}
  const B=S.bars,addX=x=>{EXS.push(x);return x};
+ /* candle colours follow the two codes set in the indicator panel */
+ const U=(typeof S!=='undefined'&&S.bcol&&S.bcol.up)||UP,D=(typeof S!=='undefined'&&S.bcol&&S.bcol.dn)||DN;
  const hide=()=>cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
  const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
- cs.applyOptions({upColor:UP,downColor:DN,wickUpColor:UP,wickDownColor:DN,borderUpColor:UP,borderDownColor:DN,borderVisible:false,wickVisible:true,priceLineVisible:true,lastValueVisible:true});
+ cs.applyOptions({upColor:U,downColor:D,wickUpColor:U,wickDownColor:D,borderUpColor:U,borderDownColor:D,borderVisible:false,wickVisible:true,priceLineVisible:true,lastValueVisible:true});
  if(CT==='candle'){cs.setData(raw);return}
  if(CT==='ha'){cs.setData(ha(B));return}
- if(CT==='hollow'){cs.applyOptions({borderVisible:true});cs.setData(B.map(b=>b.close>=b.open?{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:OFF,borderColor:UP,wickColor:UP}:{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:DN,borderColor:DN,wickColor:DN}));return}
+ if(CT==='hollow'){cs.applyOptions({borderVisible:true});cs.setData(B.map(b=>b.close>=b.open?{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:OFF,borderColor:U,wickColor:U}:{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:D,borderColor:D,wickColor:D}));return}
  if(CT==='vcandle'){const v=B.map(b=>b.value||0),mx=Math.max(...v.slice(-300),1);cs.setData(B.map(b=>{const a=(0.25+0.75*Math.min(1,(b.value||0)/mx*2)).toFixed(2),up=b.close>=b.open,c=up?'38,166,154':'239,83,80';return{time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,color:'rgba('+c+','+a+')',wickColor:'rgb('+c+')',borderColor:'rgb('+c+')'}}));return}
  if(CT==='hilo'){cs.applyOptions({upColor:'#2962ff',downColor:'#2962ff',wickUpColor:OFF,wickDownColor:OFF,borderVisible:false});cs.setData(B.map(b=>({time:b.time,open:b.low,high:b.high,low:b.low,close:b.high})));return}
  hide();cs.setData(raw);
  const C=B.map(b=>({time:b.time,value:b.close}));
- if(CT==='bars'){ln=addX(chart.addBarSeries({upColor:UP,downColor:DN,thinBars:false}));ln.setData(raw)}
+ if(CT==='bars'){ln=addX(chart.addBarSeries({upColor:U,downColor:D,thinBars:false}));ln.setData(raw)}
  else if(CT==='line'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
  else if(CT==='linem'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,pointMarkersVisible:true,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
  else if(CT==='step'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,lineType:1,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
  else if(CT==='area'){ln=addX(chart.addAreaSeries({lineColor:'#2962ff',topColor:'rgba(41,98,255,.35)',bottomColor:'rgba(41,98,255,.02)',lineWidth:2}));ln.setData(C)}
  else if(CT==='hlc'){ln=addX(chart.addAreaSeries({lineColor:'#2962ff',topColor:'rgba(41,98,255,.25)',bottomColor:'rgba(41,98,255,.02)',lineWidth:2}));ln.setData(C);
-  [['high',UP],['low',DN]].forEach(k=>{const l=addX(chart.addLineSeries({color:k[1],lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));l.setData(B.map(b=>({time:b.time,value:b[k[0]]})))})}
- else if(CT==='base'){const cl=B.slice(-150).map(b=>b.close),bv=(Math.max(...cl)+Math.min(...cl))/2;ln=addX(chart.addBaselineSeries({baseValue:{type:'price',price:bv},topLineColor:UP,topFillColor1:'rgba(38,166,154,.3)',topFillColor2:'rgba(38,166,154,.02)',bottomLineColor:DN,bottomFillColor1:'rgba(239,83,80,.02)',bottomFillColor2:'rgba(239,83,80,.3)',lineWidth:2}));ln.setData(C)}
- else if(CT==='col'){ln=addX(chart.addHistogramSeries({priceLineVisible:true,lastValueVisible:true,base:Math.min(...B.slice(-150).map(b=>b.low))*0.98}));ln.setData(B.map((b,i)=>({time:b.time,value:b.close,color:b.close>=(i?B[i-1].close:b.open)?UP:DN})))}
+  [['high',U],['low',D]].forEach(k=>{const l=addX(chart.addLineSeries({color:k[1],lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));l.setData(B.map(b=>({time:b.time,value:b[k[0]]})))})}
+ else if(CT==='base'){const cl=B.slice(-150).map(b=>b.close),bv=(Math.max(...cl)+Math.min(...cl))/2;ln=addX(chart.addBaselineSeries({baseValue:{type:'price',price:bv},topLineColor:U,topFillColor1:'rgba(212,175,55,.3)',topFillColor2:'rgba(212,175,55,.02)',bottomLineColor:D,bottomFillColor1:'rgba(139,26,26,.02)',bottomFillColor2:'rgba(139,26,26,.3)',lineWidth:2}));ln.setData(C)}
+ else if(CT==='col'){ln=addX(chart.addHistogramSeries({priceLineVisible:true,lastValueVisible:true,base:Math.min(...B.slice(-150).map(b=>b.low))*0.98}));ln.setData(B.map((b,i)=>({time:b.time,value:b.close,color:b.close>=(i?B[i-1].close:b.open)?U:D})))}
 }
 const _ab=applyBars;applyBars=function(){const r=_ab.apply(this,arguments);try{ctApply()}catch(e){}return r};
 
