@@ -133,7 +133,7 @@ function draw(c){
   c.globalAlpha=.12;c.fillStyle=e.col;c.fillRect(Math.min(x0,x1),0,Math.max(1,Math.abs(x1-x0)),H);c.globalAlpha=1}
  /* full-height vertical lines + label chips (history on top rows, future on bottom rows) */
  c.font='11px system-ui';c.textBaseline='middle';
- const rows=[[12,30],[H-12,H-30]],seen=[];
+ const rows=[[48,66],[H-12,H-30]],seen=[];
  for(const e of ev){
   const x=M.x(e.t);
   if(x==null||x<-20||x>W+20)continue;
