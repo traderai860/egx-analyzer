@@ -713,19 +713,21 @@ function drawTime(c){const t=S.time;if(!S.tgl.time||!t||t.error||!S.bars.length)
 
 function render(){const c=ctx;c.setTransform(DPR,0,0,DPR,0,0);c.direction='ltr';c.clearRect(0,0,OW,OH);if(!S.bars.length)return;
  drawTime(c);
- /* OHLC bar type: a TradingView-style bar, vertical low-high with an open tick to the left and a close tick to the right */
+ /* Bar type, same shape as TradingView's bars: a vertical high-low line with a single tick on the right at
+    the close. No open tick. Colour follows the close against the previous close. */
  if(window.__ohlcbars){
   const CB=window.__ohlcbars,r=ts().getVisibleLogicalRange(),n=S.bars.length;
   const i0=r?Math.max(0,Math.floor(r.from)-1):0,i1=r?Math.min(n-1,Math.ceil(r.to)+1):n-1;
-  const bsx=ts().options().barSpacing||8,tk=Math.max(2,Math.min(7,bsx*0.4));
-  c.save();c.beginPath();c.rect(0,0,paneW(),paneH());c.clip();c.lineWidth=2;c.lineCap='butt';
+  const bsx=ts().options().barSpacing||8,tk=Math.max(2,Math.min(8,bsx*0.45));
+  c.save();c.beginPath();c.rect(0,0,paneW(),paneH());c.clip();c.lineWidth=3;c.lineCap='butt';
   for(let i=i0;i<=i1;i++){const b=S.bars[i];if(!b)continue;
    const x=X(b.time);if(x==null||x<-6||x>paneW()+6)continue;
-   const yo=Y(b.open),yc=Y(b.close),yh=Y(b.high),yl=Y(b.low);
-   if(yo==null||yc==null||yh==null||yl==null)continue;
-   c.strokeStyle=b.close>=b.open?CB.up:CB.dn;
+   const yc=Y(b.close),yh=Y(b.high),yl=Y(b.low);
+   if(yc==null||yh==null||yl==null)continue;
+   const pc=i>0?S.bars[i-1].close:b.close;
+   c.strokeStyle=b.close>=pc?CB.up:CB.dn;
    const px=Math.round(x*DPR)/DPR;
-   c.beginPath();c.moveTo(px,yh);c.lineTo(px,yl);c.moveTo(px-tk,yo);c.lineTo(px,yo);c.moveTo(px,yc);c.lineTo(px+tk,yc);c.stroke()}
+   c.beginPath();c.moveTo(px,yh);c.lineTo(px,yl);c.moveTo(px,yc);c.lineTo(px+tk,yc);c.stroke()}
   c.restore();
  }
  if(S.notime&&S.cx!=null&&S.cx>=0&&S.cx<paneW()){const t=toT(S.cx);if(t!=null){
@@ -954,7 +956,7 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script>(function(){var e=document.getElementById('dlapp');if(e&&(/Electron/i.test(navigator.userAgent)||matchMedia('(display-mode: standalone)').matches||!/Windows/i.test(navigator.userAgent)&&false))e.style.display='none'})()</script><script src="/static/backup.js?v=4"></script><script src="/static/extras.js?v=14"></script><script src="/static/gann.js?v=8"></script><script src="/static/planetlevels.js?v=2"></script><script src="/static/fvg.js?v=3"></script><script src="/static/aspects.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=12"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=12"></script><script src="/static/botdeals.js?v=10"></script><script src="/static/layers.js?v=1"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>(function(){if(!("serviceWorker" in navigator))return;var had=!!navigator.serviceWorker.controller,done=false;
+</script><script>(function(){var e=document.getElementById('dlapp');if(e&&(/Electron/i.test(navigator.userAgent)||matchMedia('(display-mode: standalone)').matches||!/Windows/i.test(navigator.userAgent)&&false))e.style.display='none'})()</script><script src="/static/backup.js?v=4"></script><script src="/static/extras.js?v=15"></script><script src="/static/gann.js?v=8"></script><script src="/static/planetlevels.js?v=2"></script><script src="/static/fvg.js?v=3"></script><script src="/static/aspects.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=12"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=12"></script><script src="/static/botdeals.js?v=10"></script><script src="/static/layers.js?v=1"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>(function(){if(!("serviceWorker" in navigator))return;var had=!!navigator.serviceWorker.controller,done=false;
 function busy(){try{return !!(D.creating||D.drag||document.querySelector(".modal,.dlg,[role=dialog]"))}catch(e){return false}}
 function bar(msg,label,cb){var d=document.getElementById("updbar");if(!d){d=document.createElement("div");d.id="updbar";d.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:9999;background:#1e222d;border:1px solid #2962ff;color:#d1d4dc;border-radius:10px;padding:8px 12px;font:13px system-ui;display:flex;gap:10px;align-items:center;direction:rtl;box-shadow:0 8px 24px #0009";document.body.appendChild(d)}d.innerHTML="<span>"+msg+"</span>";if(label){var b=document.createElement("button");b.textContent=label;b.style.cssText="background:#2962ff;border:0;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer";b.onclick=cb;d.appendChild(b)}d.style.display="flex";return d}
 function go(){if(done)return;done=true;window.__rl=1;location.reload()}
