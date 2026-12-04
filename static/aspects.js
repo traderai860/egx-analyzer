@@ -48,6 +48,13 @@ const ASP=[['☌',0,'اقتران',2.0,1],['☍',180,'مقابلة',2.0,1],['△
    found no usable edge in it, so it is a label, not a signal. */
 const BIAS=[0,-1,1,-1,1,0,0,-1,-1,0,0,0,0];
 const BIAS_AR={1:'صاعد',[-1]:'هابط',0:'محايد'};
+/* What our own backtest measured for each pair/aspect, on GOLD daily bars 2011-2026 (OANDA:XAUUSD):
+   n = number of aspect dates, r = mean 5-day forward return after the date (%), b = baseline mean of
+   5-day returns on random dates (%), p = two-sided permutation-style p vs that baseline. One observation
+   per event date, in-sample, close-based. Anything absent here was not measured (too few events), and
+   the popup says so instead of guessing. Key = "A-B@angle". */
+const EXP={"mer-mar@120":{"n":19,"r":0.22,"b":0.12,"p":0.855},"mer-mar@90":{"n":29,"r":0.59,"b":0.14,"p":0.293},"mer-mar@60":{"n":39,"r":0.33,"b":0.13,"p":0.601},"mer-mar@0":{"n":23,"r":-1.11,"b":0.14,"p":0.01},"ven-mar@120":{"n":19,"r":0.43,"b":0.13,"p":0.559},"ven-mar@90":{"n":24,"r":-0.03,"b":0.13,"p":0.73},"ven-mar@60":{"n":20,"r":-0.27,"b":0.14,"p":0.403},"ven-mar@0":{"n":10,"r":-1.15,"b":0.11,"p":0.078},"sun-moon@120":{"n":381,"r":0.12,"b":0.14,"p":0.889},"sun-moon@90":{"n":382,"r":0.07,"b":0.14,"p":0.592},"sun-moon@60":{"n":382,"r":0.14,"b":0.14,"p":0.996},"sun-moon@0":{"n":191,"r":0.22,"b":0.13,"p":0.568},"sun-moon@180":{"n":191,"r":0.2,"b":0.13,"p":0.701}};
+
 const ASPCOL=['#ffd54f','#f06292','#4dd0e1','#ef5350','#81c784','#b39ddb','#90a4ae','#ffb74d','#a1887f','#4fc3f7','#ba68c8','#aed581','#9575cd'];
 
 const defCfg={A:'mer',B:'mar',mode:'transit',geo:true,orb:1.5,days:45,labels:true,bands:true,on:true,
@@ -142,7 +149,10 @@ function xmap(){
  return {la,xa,k,x:t=>xa+(t2l(t)-la)*k}}
 const fmtD=t=>{const d=new Date(t*1000);return d.toLocaleDateString('ar-EG',{day:'2-digit',month:'short',year:'2-digit'})};
 const fmtDT=t=>{const d=new Date(t*1000);return d.toLocaleDateString('ar-EG',{day:'2-digit',month:'short',year:'2-digit'})+' '+d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})};
+const fmtFull=t=>{const d=new Date(t*1000);return d.toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'})+' · '+d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})};
+let lastDraw={M:null,ev:[],W:0,H:0};
 function draw(c){
+ lastDraw={M:null,ev:[],W:0,H:0};
  if(!on()||!S.bars.length)return;
  const ev=events();if(!ev.length)return;
  const M=xmap();if(!M)return;
@@ -179,6 +189,7 @@ function draw(c){
    c.fillStyle=e.col;c.globalAlpha=.9;c.fillRect(x,y-8,w,16);c.globalAlpha=1;
    c.fillStyle='#10131a';c.fillText(txt,x+5,y+0.5)}}
  c.restore();
+ lastDraw={M,ev,W,H};
  drawInfo(c,W,ev);
  updPanel(ev)}
 /* top-right strip: pair, next aspect, countdown, bias (the TradingView look) */
@@ -216,7 +227,8 @@ const css=document.createElement('style');css.textContent=`#aspanel{position:abs
 #aspanel input[type=number]{width:66px}#aspanel input[type=datetime-local]{width:170px}
 #aspanel .sec{margin:6px 0 2px;color:#9aa4b2}
 #aspanel table{border-collapse:collapse;width:100%;font-size:11px;margin-top:4px}#aspanel td,#aspanel th{padding:1px 3px;text-align:right;border-bottom:1px solid #2a2e39}
-#aspanel .disc{color:#8b95a5;font-size:11px;line-height:1.5}`;document.head.appendChild(css);
+#aspanel .disc{color:#8b95a5;font-size:11px;line-height:1.5}
+#aspop{position:absolute;display:none;z-index:40;direction:rtl;text-align:right;width:310px;background:#1e222df7;border:1px solid #363a45;border-radius:8px;padding:8px 10px;font:12px/1.65 system-ui;color:#d1d4dc;box-shadow:0 8px 24px #0009;pointer-events:auto}`;document.head.appendChild(css);
 const box=document.createElement('div');box.id='aspanel';
 box.innerHTML=`<div class="hd"><span>🪐 فواصل زمنية بالكواكب</span><button class="ab" id="asmin">—</button></div><div id="asbody">
 <div class="sec">النمط</div>
@@ -233,6 +245,7 @@ box.innerHTML=`<div class="hd"><span>🪐 فواصل زمنية بالكواكب
 <div style="margin:4px 0">الأورب ± <input type="number" id="asorb" min="0.1" max="10" step="0.1"> درجة &nbsp; مدى المستقبل <input type="number" id="asdays" min="1" max="365" step="1"> يوم</div>
 <div style="margin:4px 0"><label><input type="checkbox" id="aslab"> أسماء الخطوط</label> <label><input type="checkbox" id="asband"> نطاق الأورب</label> <button class="ab" id="asgo">⏭ روح للمستقبل</button></div>
 <div class="sec" id="assum"></div>
+<div id="asmm" style="margin:5px 0;padding:5px 6px;background:#2a2e39;border-radius:5px;font-size:11px;line-height:1.6"></div>
 <table id="astbl"></table>
 <div class="disc" style="margin-top:6px">الشكل: Planetary Aspect Lines [PyraTime] — tradingview.com/script/gJ0OAAxo<br>الفكرة والتوقيت: Planetary Aspects [BlueprintResearch] — tradingview.com/script/HNybyD8H<br>الكود والحساب بتاعنا (JPL)، مفيش كود منسوخ. العقدة عقدة متوسطة مش حقيقية. وسم صاعد/هابط عُرف فلكي قديم، والباك تست بتاعنا مالقيش فيه ميزة. معلومات للاطلاع مش توصية.</div></div>`;
 $('chartwrap').appendChild(box);
@@ -268,9 +281,99 @@ function updPanel(ev){
  let h='<tr><th>الجانب</th><th>التاريخ</th><th>الأورب</th></tr>';
  if(degenerate())h+='<tr><td colspan="3" style="color:#f5a623">الزوج ده ثابت (نفس الجرم أو العقدتين) — مش هيدي فواصل</td></tr>';
  else if(!nxt.length)h+='<tr><td colspan="3" style="color:#8b95a5">مفيش جوانب جوه الأورب في المدى ده</td></tr>';
- for(const e of nxt)h+=`<tr><td style="color:${e.col}">${e.g} ${e.nm}${BIAS[e.ai]?(BIAS[e.ai]>0?' · صاعد':' · هابط'):''}</td><td>${e.future?fmtDT(e.t):fmtD(e.t)}</td><td>${e.orb.toFixed(2)}°</td></tr>`;
+ for(const e of nxt)h+=`<tr data-t="${e.t}" style="cursor:pointer" title="اضغط للتفاصيل والتوقع"><td style="color:${e.col}">${e.g} ${e.nm}${BIAS[e.ai]?(BIAS[e.ai]>0?' · صاعد':' · هابط'):''}</td><td>${e.future?fmtDT(e.t):fmtD(e.t)}</td><td>${e.orb.toFixed(2)}°</td></tr>`;
  $('astbl').innerHTML=h;
+ const mm=$('asmm');if(mm)mm.innerHTML=mmLine();
  if(window.__as)window.__as._ev=ev}
+
+/* ---- click / hover a marker: pair, crossing, exact time, direction, our measured expectation ---- */
+const pop=document.createElement('div');pop.id='aspop';
+$('chartwrap').appendChild(pop);
+let pinned=null,hoverT=null;
+function hidePop(){pop.style.display='none';pinned=null;hoverT=null}
+function expLine(a,b,angle){
+ const r=EXP[a+'-'+b+'@'+angle]||EXP[b+'-'+a+'@'+angle];
+ if(!r)return '<span style="color:#8b95a5">مفيش ميزة مقاسة عندنا للتركيبة دي — عدد الأحداث قليل جدًا فمعملناش لها باك تست.</span>';
+ const sig=r.p<0.05
+  ? `<b style="color:${r.r<0?'#ef9a9a':'#a5d6a7'}">ميل ${r.r<0?'سلبي':'موجب'} وp&lt;0.05 في العينة دي</b> (عينة صغيرة، in-sample)`
+  : '<b>مش معنوي (p≥0.05)</b> — مفيش ميزة واضحة نقدر نبني عليها';
+ return `n=${r.n} حدث · متوسط 5 أيام بعد الحدث <b>${r.r>0?'+':''}${r.r}%</b> مقابل خط أساس ${r.b>0?'+':''}${r.b}% · p=${r.p}<br>${sig}`;
+}
+function popHtml(e){
+ const A=BID[cfg.A],B=BID[cfg.B],d=new Date(e.t*1000);
+ const tstr=d.toLocaleDateString('ar-EG',{weekday:'long',day:'2-digit',month:'long',year:'numeric'})+' · '+
+  d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'});
+ return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:5px">
+  <b style="color:${e.col};font-size:13px">${e.g} ${e.nm} ${e.actual.toFixed(2)}°</b>
+  <button id="aspopx" title="إغلاق" style="background:#2a2e39;border:1px solid #363a45;color:#d1d4dc;border-radius:4px;padding:0 6px;cursor:pointer;line-height:18px">×</button></div>
+ <div><b>${A?A[1]:'?'} – ${B?B[1]:'?'}</b> · ${cfg.mode==='transit'?'عبور (الاثنين في وقت الشمعة)':cfg.mode==='natal'?'ميلاد (B مثبت)':'نقطة ثابتة (B مثبت)'} · ${cfg.geo?'من الأرض':'من الشمس'}</div>
+ <div>الوقت الدقيق: <b>${tstr}</b> بتوقيت جهازك${e.future?' · <span style="color:#f5a623">لم يحصل بعد</span>':''}</div>
+ <div>الميل الفلكي: <b style="color:${e.col}">${BIAS_AR[BIAS[e.ai]||0]}</b> · الأورب Δ ${e.orb.toFixed(2)}°${e.orb<0.05?' <b>[دقيق]</b>':''}</div>
+ <div style="margin-top:6px;border-top:1px solid #2a2e39;padding-top:6px">توقعنا من الباك تست (الذهب اليومي 2011–2026):<br>${expLine(cfg.A,cfg.B,e.angle)}</div>
+ <div style="margin-top:5px;color:#8b95a5;font-size:11px">وسم صاعد/هابط عرف فلكي مش تنبؤ مؤكد · القياس in-sample على الذهب بس · مش توصية</div>`;
+}
+function placePop(x,y){
+ const wrap=$('chartwrap'),W=wrap.clientWidth,H=wrap.clientHeight,pw=pop.offsetWidth||300,ph=pop.offsetHeight||170;
+ pop.style.left=Math.max(6,Math.min(x+14,W-pw-8))+'px';
+ pop.style.top=Math.max(6,Math.min(y+10,H-ph-8))+'px';
+ pop.style.display='block'}
+function showPop(e,x,y,isPin){
+ pop.innerHTML=popHtml(e);placePop(x,y);
+ const xb=$('aspopx');if(xb)xb.onclick=ev=>{ev.stopPropagation();hidePop()};
+ pinned=isPin?e.t:null;hoverT=e.t;
+ if(window.__as)window.__as._pop=e.t}
+function nearMarker(cx,cy){
+ const M=lastDraw.M;if(!M)return null;
+ let best=null,bd=1e9;
+ for(const e of lastDraw.ev){
+  const x=M.x(e.t);if(x==null)continue;
+  const d=Math.abs(x-cx);
+  if(d<8&&d<bd){bd=d;best={e,x}}}
+ return best}
+function wrapXY(ev){
+ const r=$('chartwrap').getBoundingClientRect();
+ return {x:ev.clientX-r.left,y:ev.clientY-r.top}}
+let downXY=null;
+const wrapEl=$('chartwrap');
+wrapEl.addEventListener('mousedown',ev=>{downXY={x:ev.clientX,y:ev.clientY}},true);
+wrapEl.addEventListener('mousemove',ev=>{
+ if(!on())return;
+ const p=wrapXY(ev),hit=nearMarker(p.x,p.y);
+ wrapEl.style.cursor=hit?'pointer':'';
+ if(pinned)return;
+ if(hit){if(hoverT!==hit.e.t)showPop(hit.e,hit.x,p.y,false)}
+ else if(hoverT!==null){hidePop()}
+},true);
+wrapEl.addEventListener('click',ev=>{
+ if(!on())return;
+ const p=wrapXY(ev),hit=nearMarker(p.x,p.y);
+ if(!hit)return;
+ if(downXY&&(Math.abs(ev.clientX-downXY.x)>5||Math.abs(ev.clientY-downXY.y)>5))return;
+ ev.stopPropagation();ev.preventDefault();
+ showPop(hit.e,hit.x,p.y,true);
+},true);
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&pop.style.display==='block')hidePop()});
+
+/* ---- next Mercury-Mars conjunction (the event we track on gold) ---- */
+let mmCache={key:'',v:null};
+function nextMM(){
+ const last=S.bars.length?S.bars[S.bars.length-1].time:Math.round(Date.now()/1000);
+ if(mmCache.key===last)return mmCache.v;
+ const f=t=>Math.abs(sep(lon(t,'mer',true),lon(t,'mar',true)));
+ const STEP=21600;let p2=null,p1=null,res=null;
+ for(let t=last;t<=last+5*365*86400;t+=STEP){
+  const o=f(t);
+  if(p1!==null&&p2!==null&&p1<=p2&&p1<=o){
+   const r=refine(t-2*STEP,t,f);
+   if(r.orb<1.5&&r.t>last){res=r.t;break}}
+  p2=p1;p1=o}
+ mmCache={key:last,v:res};return res}
+function mmLine(){
+ const t=nextMM();
+ if(!t)return '<b>☌ عطارد – المريخ</b>: مفيش اقتران في الخمس سنين الجاية';
+ const nowT=S.bars.length?S.bars[S.bars.length-1].time:Math.round(Date.now()/1000);
+ const dd=Math.round((t-nowT)/86400);
+ return `<b>☌ عطارد – المريخ (متابعة الذهب)</b>: <b>${fmtFull(t)}</b> · بعد ${dd} يوم<br><span style="color:#8b95a5">${expLine('mer','mar',0)}</span>`}
 
 /* ---- UI events ---- */
 box.addEventListener('click',e=>{
@@ -282,6 +385,12 @@ box.addEventListener('click',e=>{
  if(t.id==='asswap'){const a=cfg.A;cfg.A=cfg.B;cfg.B=a;save();cache.key='';syncUI();return}
  if(t.id==='asgo'){const n=S.bars.length;if(n){ts().setVisibleLogicalRange({from:n-70,to:n+futureSlots()});dirty=true}return}
  if(t.id==='asmin'){const b=$('asbody');b.style.display=b.style.display==='none'?'block':'none'}});
+$('astbl').addEventListener('click',ev=>{
+ const tr=ev.target.closest('tr');if(!tr||!tr.dataset.t)return;
+ const t=+tr.dataset.t,e=(window.__as&&window.__as._ev||[]).find(z=>z.t===t);
+ if(!e)return;
+ const M=lastDraw.M,x=M?M.x(e.t):null,W=$('chartwrap').clientWidth;
+ showPop(e,x==null||x<0||x>W?W/2:x,90,true)});
 selA.onchange=()=>{cfg.A=selA.value;save();cache.key='';syncUI()};
 selB.onchange=()=>{cfg.B=selB.value;save();cache.key='';syncUI()};
 pre.onchange=()=>{const v=pre.value;
@@ -304,5 +413,5 @@ render=function(){prevRender();if(on())draw(ctx)};
 let lastSym=null;setInterval(()=>{const k=S.sym+'|'+S.tf;if(k!==lastSym){lastSym=k;cache.key='';syncUI()}},400);
 if(!cfg.natal&&S.bars.length)cfg.natal=S.bars[0].time;
 syncUI();
-window.__as={cfg,lon,sep,events,times,build:()=>build(),findAspect:(a,b,angle,t0,t1,geo)=>{const f=t=>Math.abs(sep(lon(t,a,geo===undefined?true:geo),lon(t,b,geo===undefined?true:geo))-angle);return refine(t0,t1,f)}};
+window.__as={cfg,lon,sep,events,times,EXP,popHtml,nextMM,mmLine,showPop,expLine,build:()=>build(),findAspect:(a,b,angle,t0,t1,geo)=>{const f=t=>Math.abs(sep(lon(t,a,geo===undefined?true:geo),lon(t,b,geo===undefined?true:geo))-angle);return refine(t0,t1,f)}};
 })();
