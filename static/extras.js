@@ -10,7 +10,7 @@ const UP='#26a69a',DN='#ef5350',EXS=[];
 function ctApply(){
  const had=EXS.length;
  EXS.splice(0).forEach(x=>{try{chart.removeSeries(x)}catch(e){}});ln=null;
- window.__closebars=null;
+ window.__ohlcbars=null;window.__closebars=null;
  const B=S.bars,addX=x=>{EXS.push(x);return x};
  /* bar colours follow the two codes set in the indicator panel */
  const U=(typeof S!=='undefined'&&S.bcol&&S.bcol.up)||UP,D=(typeof S!=='undefined'&&S.bcol&&S.bcol.dn)||DN;
@@ -18,10 +18,10 @@ function ctApply(){
  /* The OHLC-bar type is close-only by design (Wyckoff): one tick at the close, coloured by close vs
     the previous close. Candles keep their full OHLC with wicks. */
  if(CT==='bars'){
-  /* close-only: the ticks are drawn by the chart overlay as fixed 2px marks at each close, so the
-     candle series is hidden here instead of being given synthetic high/low that change size with zoom */
+  /* standard OHLC bars: the chart overlay draws the vertical low-high line plus the open tick on the
+     left and the close tick on the right, in the two panel colours. The candle series is hidden. */
   hide();
-  window.__closebars={up:U,dn:D};
+  window.__ohlcbars={up:U,dn:D};
   if(typeof dirty!=='undefined')dirty=true;
   return;
  }
