@@ -134,7 +134,7 @@ function addToggle(){
 
 /* ---- settings panel: fill + border per state, opacity, border width, presets ---- */
 const css=document.createElement('style');
-css.textContent=`#fvgpanel{position:absolute;left:378px;top:30px;z-index:8;width:318px;background:#1e222dee;border:1px solid var(--line,#2a2e39);border-radius:8px;padding:9px;display:none;direction:rtl;font-size:12px;max-height:calc(100% - 60px);overflow:auto;color:#d1d4dc}
+css.textContent=`#fvgpanel{position:absolute;left:62px;top:30px;z-index:8;width:318px;background:#1e222dee;border:1px solid var(--line,#2a2e39);border-radius:8px;padding:9px;display:none;direction:rtl;font-size:12px;max-height:calc(100% - 60px);overflow:auto;color:#d1d4dc}
 #fvgpanel .hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:6px}
 #fvgpanel .sec{margin:8px 0 3px;color:#9aa4b2}
 #fvgpanel table{border-collapse:collapse;width:100%}
@@ -190,6 +190,8 @@ box.addEventListener('click',e=>{
 });
 function togglePanel(){
  mount();if(!mounted)return;
+ /* one panel at a time: hide the aspects and planet-levels panels so they never stack */
+ ['aspanel','plpanel'].forEach(id=>{const p=document.getElementById(id);if(p)p.style.display='none'});
  box.style.display=box.style.display==='block'?'none':'block';
  syncP();
 }
