@@ -12,7 +12,7 @@ function ctApply(){
  EXS.splice(0).forEach(x=>{try{chart.removeSeries(x)}catch(e){}});ln=null;
  /* close-only bars from the indicator panel own the series while they are on. Removing an extra
     series leaves the chart blank until the main series is re-applied, so re-apply it once. */
- if(typeof S!=='undefined'&&S.bstyle==='close'){if(had)setTimeout(()=>{try{_ab(true)}catch(e){}},0);return}
+ if(typeof S!=='undefined'&&S.bstyle==='close'){const sl=$('ctype');if(sl)sl.value='candle';if(had)setTimeout(()=>{try{_ab(true)}catch(e){}},0);return}
  const B=S.bars,addX=x=>{EXS.push(x);return x};
  const hide=()=>cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
  const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
