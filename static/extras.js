@@ -14,11 +14,9 @@ function ctApply(){
  /* bar colours follow the two codes set in the indicator panel */
  const U=(typeof S!=='undefined'&&S.bcol&&S.bcol.up)||UP,D=(typeof S!=='undefined'&&S.bcol&&S.bcol.dn)||DN;
  const hide=()=>cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
- /* Close-only is a standing preference: both the candle type and the OHLC-bar type draw closes only.
-    The candle series is already drawn close-only by applyBars, so only the bar type needs building here.
-    Removing an extra series leaves the chart blank until the main series is re-applied, so re-apply it once. */
- if(typeof S!=='undefined'&&S.bstyle==='close'&&(CT==='candle'||CT==='bars')){
-  if(CT==='candle'){if(had)setTimeout(()=>{try{_ab(true)}catch(e){}},0);return}
+ /* The OHLC-bar type is close-only by design (Wyckoff): one tick at the close, coloured by close vs
+    the previous close. Candles keep their full OHLC with wicks. */
+ if(CT==='bars'){
   let mn=Infinity,mx=-Infinity;for(const b of B){if(b.low<mn)mn=b.low;if(b.high>mx)mx=b.high}
   const eps=Math.max((mx-mn)/80,Math.abs(mx||1)*1e-6);
   hide();
@@ -35,8 +33,7 @@ function ctApply(){
  if(CT==='hilo'){cs.applyOptions({upColor:'#2962ff',downColor:'#2962ff',wickUpColor:OFF,wickDownColor:OFF,borderVisible:false});cs.setData(B.map(b=>({time:b.time,open:b.low,high:b.high,low:b.low,close:b.high})));return}
  hide();cs.setData(raw);
  const C=B.map(b=>({time:b.time,value:b.close}));
- if(CT==='bars'){ln=addX(chart.addBarSeries({upColor:U,downColor:D,thinBars:false}));ln.setData(raw)}
- else if(CT==='line'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
+ if(CT==='line'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
  else if(CT==='linem'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,pointMarkersVisible:true,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
  else if(CT==='step'){ln=addX(chart.addLineSeries({color:'#2962ff',lineWidth:2,lineType:1,priceLineVisible:true,lastValueVisible:true}));ln.setData(C)}
  else if(CT==='area'){ln=addX(chart.addAreaSeries({lineColor:'#2962ff',topColor:'rgba(41,98,255,.35)',bottomColor:'rgba(41,98,255,.02)',lineWidth:2}));ln.setData(C)}
