@@ -8,9 +8,11 @@ const OFF='rgba(0,0,0,0)';
 function ha(b){const o=[];let po=null,pc=null;b.forEach(x=>{const c=(x.open+x.high+x.low+x.close)/4;const op=po==null?(x.open+x.close)/2:(po+pc)/2;o.push({time:x.time,open:op,high:Math.max(x.high,op,c),low:Math.min(x.low,op,c),close:c});po=op;pc=c});return o}
 const UP='#26a69a',DN='#ef5350',EXS=[];
 function ctApply(){
+ const had=EXS.length;
  EXS.splice(0).forEach(x=>{try{chart.removeSeries(x)}catch(e){}});ln=null;
- /* close-only bars from the indicator panel own the series while they are on */
- if(typeof S!=='undefined'&&S.bstyle==='close')return;
+ /* close-only bars from the indicator panel own the series while they are on. Removing an extra
+    series leaves the chart blank until the main series is re-applied, so re-apply it once. */
+ if(typeof S!=='undefined'&&S.bstyle==='close'){if(had)setTimeout(()=>{try{_ab(true)}catch(e){}},0);return}
  const B=S.bars,addX=x=>{EXS.push(x);return x};
  const hide=()=>cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
  const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
