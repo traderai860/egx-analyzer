@@ -10,13 +10,22 @@ const UP='#26a69a',DN='#ef5350',EXS=[];
 function ctApply(){
  const had=EXS.length;
  EXS.splice(0).forEach(x=>{try{chart.removeSeries(x)}catch(e){}});ln=null;
- /* close-only bars from the indicator panel own the series while they are on. Removing an extra
-    series leaves the chart blank until the main series is re-applied, so re-apply it once. */
- if(typeof S!=='undefined'&&S.bstyle==='close'){const sl=$('ctype');if(sl)sl.value='candle';if(had)setTimeout(()=>{try{_ab(true)}catch(e){}},0);return}
  const B=S.bars,addX=x=>{EXS.push(x);return x};
- /* candle colours follow the two codes set in the indicator panel */
+ /* bar colours follow the two codes set in the indicator panel */
  const U=(typeof S!=='undefined'&&S.bcol&&S.bcol.up)||UP,D=(typeof S!=='undefined'&&S.bcol&&S.bcol.dn)||DN;
  const hide=()=>cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
+ /* Close-only is a standing preference: both the candle type and the OHLC-bar type draw closes only.
+    The candle series is already drawn close-only by applyBars, so only the bar type needs building here.
+    Removing an extra series leaves the chart blank until the main series is re-applied, so re-apply it once. */
+ if(typeof S!=='undefined'&&S.bstyle==='close'&&(CT==='candle'||CT==='bars')){
+  if(CT==='candle'){if(had)setTimeout(()=>{try{_ab(true)}catch(e){}},0);return}
+  let mn=Infinity,mx=-Infinity;for(const b of B){if(b.low<mn)mn=b.low;if(b.high>mx)mx=b.high}
+  const eps=Math.max((mx-mn)/80,Math.abs(mx||1)*1e-6);
+  hide();
+  const lb=addX(chart.addBarSeries({thinBars:true,priceLineVisible:true,lastValueVisible:true}));
+  lb.setData(B.map((b,i)=>{const up=i===0?true:b.close>=B[i-1].close;return{time:b.time,open:b.close,high:b.close+eps,low:b.close-eps,close:b.close,color:up?U:D}}));
+  return;
+ }
  const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
  cs.applyOptions({upColor:U,downColor:D,wickUpColor:U,wickDownColor:D,borderUpColor:U,borderDownColor:D,borderVisible:false,wickVisible:true,priceLineVisible:true,lastValueVisible:true});
  if(CT==='candle'){cs.setData(raw);return}
@@ -109,7 +118,7 @@ async function footprint(){
 const sel=document.createElement('select');sel.id='ctype';sel.title='نوع الشارت';sel.className='tbtn';
 sel.style.cssText='background:var(--bg2,#1e222d);color:var(--txt,#d1d4dc);border:1px solid #2a2e39;border-radius:4px;padding:5px 4px;font:inherit';
 [['candle','🕯 شموع'],['hollow','🕯 شموع مفرغة'],['vcandle','🕯 شموع بالحجم'],['ha','🕯 هايكن آشي'],['bars','📊 أعمدة OHLC'],['hilo','▮ High-Low'],['line','📈 خط'],['linem','📈 خط بنقاط'],['step','📈 خط درجات'],['area','📈 مساحة'],['hlc','📈 مساحة HLC'],['base','📈 Baseline'],['col','▮ أعمدة (إغلاق)'],['_renko','🧱 Renko (نافذة)'],['_lb','🧱 Line Break (نافذة)'],['_range','🧱 Range (نافذة)'],['_foot','👣 بصمة الحجم (تقريبي)']].forEach(x=>{const o=document.createElement('option');o.value=x[0];o.textContent=x[1];sel.appendChild(o)});
-if(![...sel.options].some(o=>o.value===CT))CT='candle';sel.value=CT;sel.onchange=()=>{if(sel.value[0]==='_'){const t=sel.value.slice(1);sel.value=CT;if(t==='foot')footprint();else nonTime(t);return}if(typeof S!=='undefined'&&S.bstyle==='close'){const cb=document.querySelector('#barbox .bsb[data-b="candles"]');if(cb)cb.click()}CT=sel.value;try{localStorage.setItem('egx_ctype',CT)}catch(e){}ctApply();if(typeof dirty!=='undefined')dirty=true};
+if(![...sel.options].some(o=>o.value===CT))CT='candle';sel.value=CT;sel.onchange=()=>{if(sel.value[0]==='_'){const t=sel.value.slice(1);sel.value=CT;if(t==='foot')footprint();else nonTime(t);return}CT=sel.value;try{localStorage.setItem('egx_ctype',CT)}catch(e){}ctApply();if(typeof dirty!=='undefined')dirty=true};
 top.insertBefore(sel,ref);
 setTimeout(()=>{try{if(S.bars&&S.bars.length)ctApply()}catch(e){}},1500);
 /* ---------- technical summary ---------- */
