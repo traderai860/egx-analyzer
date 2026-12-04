@@ -9,6 +9,8 @@ function ha(b){const o=[];let po=null,pc=null;b.forEach(x=>{const c=(x.open+x.hi
 const UP='#26a69a',DN='#ef5350',EXS=[];
 function ctApply(){
  EXS.splice(0).forEach(x=>{try{chart.removeSeries(x)}catch(e){}});ln=null;
+ /* close-only bars from the indicator panel own the series while they are on */
+ if(typeof S!=='undefined'&&S.bstyle==='close')return;
  const B=S.bars,addX=x=>{EXS.push(x);return x};
  const hide=()=>cs.applyOptions({upColor:OFF,downColor:OFF,wickUpColor:OFF,wickDownColor:OFF,borderUpColor:OFF,borderDownColor:OFF,borderVisible:false,priceLineVisible:false,lastValueVisible:false});
  const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
@@ -103,7 +105,7 @@ async function footprint(){
 const sel=document.createElement('select');sel.id='ctype';sel.title='نوع الشارت';sel.className='tbtn';
 sel.style.cssText='background:var(--bg2,#1e222d);color:var(--txt,#d1d4dc);border:1px solid #2a2e39;border-radius:4px;padding:5px 4px;font:inherit';
 [['candle','🕯 شموع'],['hollow','🕯 شموع مفرغة'],['vcandle','🕯 شموع بالحجم'],['ha','🕯 هايكن آشي'],['bars','📊 أعمدة OHLC'],['hilo','▮ High-Low'],['line','📈 خط'],['linem','📈 خط بنقاط'],['step','📈 خط درجات'],['area','📈 مساحة'],['hlc','📈 مساحة HLC'],['base','📈 Baseline'],['col','▮ أعمدة (إغلاق)'],['_renko','🧱 Renko (نافذة)'],['_lb','🧱 Line Break (نافذة)'],['_range','🧱 Range (نافذة)'],['_foot','👣 بصمة الحجم (تقريبي)']].forEach(x=>{const o=document.createElement('option');o.value=x[0];o.textContent=x[1];sel.appendChild(o)});
-if(![...sel.options].some(o=>o.value===CT))CT='candle';sel.value=CT;sel.onchange=()=>{if(sel.value[0]==='_'){const t=sel.value.slice(1);sel.value=CT;if(t==='foot')footprint();else nonTime(t);return}CT=sel.value;try{localStorage.setItem('egx_ctype',CT)}catch(e){}ctApply();if(typeof dirty!=='undefined')dirty=true};
+if(![...sel.options].some(o=>o.value===CT))CT='candle';sel.value=CT;sel.onchange=()=>{if(sel.value[0]==='_'){const t=sel.value.slice(1);sel.value=CT;if(t==='foot')footprint();else nonTime(t);return}if(typeof S!=='undefined'&&S.bstyle==='close'){const cb=document.querySelector('#barbox .bsb[data-b="candles"]');if(cb)cb.click()}CT=sel.value;try{localStorage.setItem('egx_ctype',CT)}catch(e){}ctApply();if(typeof dirty!=='undefined')dirty=true};
 top.insertBefore(sel,ref);
 setTimeout(()=>{try{if(S.bars&&S.bars.length)ctApply()}catch(e){}},1500);
 /* ---------- technical summary ---------- */
