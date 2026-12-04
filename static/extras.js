@@ -10,6 +10,7 @@ const UP='#26a69a',DN='#ef5350',EXS=[];
 function ctApply(){
  const had=EXS.length;
  EXS.splice(0).forEach(x=>{try{chart.removeSeries(x)}catch(e){}});ln=null;
+ window.__closebars=null;
  const B=S.bars,addX=x=>{EXS.push(x);return x};
  /* bar colours follow the two codes set in the indicator panel */
  const U=(typeof S!=='undefined'&&S.bcol&&S.bcol.up)||UP,D=(typeof S!=='undefined'&&S.bcol&&S.bcol.dn)||DN;
@@ -17,10 +18,11 @@ function ctApply(){
  /* The OHLC-bar type is close-only by design (Wyckoff): one tick at the close, coloured by close vs
     the previous close. Candles keep their full OHLC with wicks. */
  if(CT==='bars'){
-  let mn=Infinity,mx=-Infinity;for(const b of B){if(b.low<mn)mn=b.low;if(b.high>mx)mx=b.high}
-  const eps=Math.max((mx-mn)/70,Math.abs(mx||1)*1e-6);
-  cs.applyOptions({upColor:U,downColor:D,wickUpColor:U,wickDownColor:D,borderVisible:false,wickVisible:true,priceLineVisible:true,lastValueVisible:true});
-  cs.setData(B.map((b,i)=>{const up=i===0?true:b.close>=B[i-1].close;const c=up?U:D;return{time:b.time,open:b.close,high:b.close+eps,low:b.close-eps,close:b.close,color:c,borderColor:c,wickColor:c}}));
+  /* close-only: the ticks are drawn by the chart overlay as fixed 2px marks at each close, so the
+     candle series is hidden here instead of being given synthetic high/low that change size with zoom */
+  hide();
+  window.__closebars={up:U,dn:D};
+  if(typeof dirty!=='undefined')dirty=true;
   return;
  }
  const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
