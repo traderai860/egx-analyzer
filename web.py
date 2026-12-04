@@ -885,11 +885,15 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
             _daily_prev_save(prev, sent=prev_sent)  # a quiet day still marks today as run, so a late cron retry skips; baselines unchanged
         return
     lbl = _TG_TF_AR.get(tf, tf)
+    _wides = [x for x in new if x.get("wide")]
+    _nsub = len(new) - len(_wides)  # picks a subscriber may receive: never one with a stop wider than 5%
     if fallback:
-        lines = [f"⏱ سكان تلقائي ({lbl}): مفيش إشارات قوية جديدة النهارده، دي فرص الشراء الجديدة ({len(new)}):"]
+        head_a = f"⏱ سكان تلقائي ({lbl}): مفيش إشارات قوية جديدة النهارده، دي فرص الشراء الجديدة ({len(new)}):"
+        head_s = f"⏱ سكان تلقائي ({lbl}): مفيش إشارات قوية جديدة النهارده، دي فرص الشراء الجديدة ({_nsub}):"
     else:
-        lines = [f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({len(new)}):"]
-    lines.append(f"📨 كل سهم في رسالة لوحده تحت، من الأعلى نقاط (مع الهدف % والوقف %).")
+        head_a = f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({len(new)}):"
+        head_s = f"⏱ سكان تلقائي ({lbl}) — فرص شراء قوية جديدة ({_nsub}):"
+    lines = [head_a, "📨 كل سهم في رسالة لوحده تحت، من الأعلى نقاط (مع الهدف % والوقف %)."]
     if not fallback:
         lines.append("💪 القوي = Wyckoff صاعد (SOS/LPS) + تذبذب منخفض + حجم ≥ 0.75× + قريب من قمة 20 شمعة")
     if str(tf) == "1D":
@@ -897,7 +901,9 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
     if not gate:
         lines.append("⚠️ تحذير: السوق سلبي. السبب: مؤشر EGX30 تحت متوسط 50 يوم، فخد بالك من المخاطرة.")
     lines.append("بيانات متأخرة ~15 دقيقة. للمعلومة فقط مش نصيحة مالية.")
-    body = "\n".join(lines)
+    _wide_line = f"⚠️ منهم {len(_wides)} سهم وقفهم أوسع من 5% — وصلوك أنت بس، مش للمشتركين" if _wides else ""
+    body = "\n".join(lines + ([_wide_line] if _wide_line else []))
+    body_sub = "\n".join([head_s] + lines[1:])  # the subscriber header never counts the admin-only picks
     subs = [] if admin_only else [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
     footer = "\n📨 تجريبي: للأدمن بس (مش للمشتركين)" if admin_only else f"\n📨 جاري الإرسال لـ {len(subs)} مشترك مفعّل، وهتوصلك رسالة بنتيجة التسليم الفعلية بعد ما يخلص"
     ok = _tg_send_retry(_TG_ADMIN, body + footer, kb=_sig_kb())
@@ -924,8 +930,8 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
             # header to the subscribers, then every pick as its own message to admin + subscribers
             chats = [_TG_ADMIN] + subs
             hdr_ok = 0
-            for cid in subs:
-                if _tg_send_retry(cid, body):
+            for cid in (subs if _nsub else []):  # nothing to show subscribers when every pick is admin-only
+                if _tg_send_retry(cid, body_sub):
                     hdr_ok += 1
             time.sleep(_PICK_GAP)
             r = _tg_send_picks(chats, tf, new, gate, on_admin_ok=_commit)
@@ -938,6 +944,8 @@ def _tg_auto_batch(tf, pscan, gate=True, admin_only=False):
                        f"المشتركين: {r['subs_ok']} رسالة نجحت و {r['subs_fail']} فشلت (من {len(subs)} مشترك، وهيدر المشتركين وصل لـ {hdr_ok}).")
                 if miss:
                     msg += "\n⚠️ لسه متعلّمة غير مرسلة (هتتبعت في المحاولة الجاية): " + ", ".join(miss)
+                if _wides:
+                    msg += f"\n🔒 {len(_wides)} سهم وقفهم أوسع من 5% اتبعتوا ليك أنت بس (مش للمشتركين): " + ", ".join(x["symbol"] for x in _wides)
                 if bad:
                     msg += "\nفيها فشل: " + ", ".join(f"{k}(أدمن {'ok' if v['admin'] else 'فشل'}، مشتركين فشل {v['subs_fail']})" for k, v in list(bad.items())[:15])
                 _tg_send_retry(_TG_ADMIN, msg)
@@ -1419,6 +1427,15 @@ async def manual_signal(req: Request):
     return await asyncio.to_thread(_ms_run, body)
 
 
+def _wide_label(e, en):
+    """Label for a long pick whose real stop is wider than the 5% cap. Those picks go to the admin chat only."""
+    if not e.get("wide") or not en:
+        return ""
+    sup = e.get("sup")
+    where = f" (الدعم على {(sup - en) / en * 100:.1f}%)" if sup and sup < en else ""
+    return f"⚠️ وقف أوسع من 5%{where} — الإشارة دي للأدمن بس، مش بتروح للمشتركين"
+
+
 def _pick_text(tf, e, gate=True, idx=None, n=None):
     """One stock = one message: score, price, entry, target (+x%), stop (-x%), R/R, Wyckoff and pattern lines."""
     num = f" {idx}/{n}" if idx and n else ""
@@ -1445,6 +1462,9 @@ def _pick_text(tf, e, gate=True, idx=None, n=None):
         if tp is None:
             tp = round((e["target"] - en) / en * 100, 1)
         sp = round(abs(en - e["stop"]) / en * 100, 1)
+        _wl = _wide_label(e, en)
+        if _wl:
+            txt += "\n" + _wl
         if e.get("mt") and e["stop"] < en:
             txt += f"\n📥 دخول: {en}\n" + _tgt_text2(en, e["stop"], e["mt"], tf == "1D", main=e.get("target"))
         else:
@@ -1480,7 +1500,8 @@ def _tg_send_picks(chats, tf, picks, gate=True, header=None, cap=None, on_admin_
         jpg = _pick_jpeg(e) if (e.get("entry") and e.get("stop")) else None
         fid = None
         cap = txt if len(txt) <= 1000 else txt[:1000]
-        for c in chats:
+        _chats = [c for c in chats if c == _TG_ADMIN or not e.get("wide")]  # a stop wider than 5% never reaches a subscriber
+        for c in _chats:
             good = False
             if jpg:
                 good, nf = _tg_send_photo(c, fid or jpg, cap)
@@ -2226,6 +2247,9 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
         sign = "+" if kind == "pump" else "-"
         _sp = round(abs(e['entry'] - e['stop']) / e['entry'] * 100, 1) if e.get('entry') else 0
         if kind == "pump" and e.get("mt") and e["stop"] < e["entry"]:
+            _wl = _wide_label(e, e["entry"])
+            if _wl:
+                txt += "\n" + _wl
             txt += f"\n📥 دخول: {e['entry']}\n" + _tgt_text2(e["entry"], e["stop"], e["mt"], False)
         else:
             txt += (f"\n📥 دخول: {e['entry']} | 🎯 هدف: {e['target']} ({sign}{e.get('t_pct', 0)}%)"
@@ -2244,6 +2268,8 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
             targets = [owner] if (str(owner).isdigit() and len(str(owner)) <= 11) else []
         else:
             targets = [cid for cid in _TG_SUBS if _sub_active(cid) and not (cid == _TG_ADMIN and tf in _ADMIN_WAIT_TFS)]
+        if e.get("wide"):  # a stop wider than 5% goes to the admin chat only, never to a subscriber
+            targets = [c for c in targets if c == _TG_ADMIN]
     for cid in targets:
         _tg_send(cid, txt, kb=(_sig_kb() if (cid == _TG_ADMIN and not owner and not only) else None))
 
@@ -2309,10 +2335,12 @@ def _scan_is_daily(df):
 def _scan_trade(df, sym, want):
     r = _scan_trade0(df, sym, want)
     if want == "long" and r and r.get("entry") and r.get("stop") and r["entry"] > 0:
-        _en = float(r["entry"])
-        if _en - float(r["stop"]) > _en * bot.STOP_CAP_PCT / 100:  # fallback paths must respect the 5% cap too
-            _st = _en * (1 - bot.STOP_CAP_PCT / 100)
-            r = dict(r, stop=round(_st, 3), target=round(_en + 2 * (_en - _st), 3), t_pct=round(2 * bot.STOP_CAP_PCT, 1), rr=2.0)
+        _en = float(r["entry"]); _st = float(r["stop"])
+        if _en - _st > _en * bot.STOP_CAP_PCT / 100 and not r.get("wide"):
+            # a fallback path produced a stop wider than 5%: keep the real stop, flag the pick admin-only.
+            # Never clamp it into a stop that sits above its own support. Subscribers never see these.
+            r = dict(r, wide=True, target=round(_en + 2 * (_en - _st), 3),
+                     t_pct=round(2 * (_en - _st) / _en * 100, 1), rr=2.0)
     if want == "long" and r and r.get("entry"):
         try:
             mt = _mtf_targets(sym, float(r["entry"]), df if len(df) >= 60 and _scan_is_daily(df) else None)
@@ -2349,13 +2377,20 @@ def _scan_trade0(df, sym, want):  # entry/target/stop for scan picks, on the sca
             _cl = df.iloc[:-1] if len(df) > 1 else df
             _lw = _cl["Low"].values.astype(float)
             _sup = [_lw[j] for j in range(4, len(_lw) - 4) if _lw[j] == min(_lw[j - 4:j + 5]) and _lw[j] < entry * 0.995]
-            stop = (max(_sup) - 0.2 * atr) if _sup else entry * (1 - bot.STOP_CAP_PCT / 100)
-            stop = max(stop, entry * (1 - bot.STOP_CAP_PCT / 100))  # cap the stop distance; target stays 2x the (capped) risk
+            _cap = entry * (1 - bot.STOP_CAP_PCT / 100)
+            if _sup:
+                stop = max(_sup) - 0.2 * atr
+                wide = stop < _cap  # the nearest support sits further than 5%: the cap would put the stop above it
+            else:
+                stop, wide = _cap, False
+            if not wide:
+                stop = max(stop, _cap)  # never more than the 5% cap when the support allows it
             risk = entry - stop
             if risk > 0:
                 target = entry + 2 * risk
                 return {"entry": round(entry, 3), "target": round(target, 3), "stop": round(stop, 3),
-                        "t_pct": round((target - entry) / entry * 100, 1), "rr": 2.0}
+                        "t_pct": round((target - entry) / entry * 100, 1), "rr": 2.0,
+                        "wide": bool(wide), "sup": round(max(_sup), 3) if _sup else None}
         except Exception:
             pass
     if rec and (rec.get("direction") == want or (want == "long" and rec.get("direction") == "neutral")):
