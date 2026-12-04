@@ -89,12 +89,12 @@ function applyAll(){
  if(S.tgl.rsi){const cf=cfg('rsi');rsiS.applyOptions({color:cf.col,lineWidth:cf.lw,visible:cf.vis!==0});rsiS.setData(toL(rsiP(c,cf.p)));const l=$('rsilbl');if(l)l.textContent='RSI '+cf.p}
  /* OBV */
  if(S.tgl.obv&&PI.oa){const cf=cfg('obv');PI.oa.applyOptions({lineColor:cf.col,lineWidth:cf.lw,topColor:cf.col+'40',bottomColor:cf.col+'00',visible:cf.vis!==0})}
- if(!S.tgl.vol&&extra.volma){try{(window.__volChart||chart).removeSeries(extra.volma)}catch(e){}delete extra.volma}
+ if(!S.tgl.vol&&extra.volma){try{chart.removeSeries(extra.volma)}catch(e){}delete extra.volma}
  if(S.tgl.vol&&extra.vol){const cf=cfg('vol'),v=S.bars.map(b=>b.value||0);
   extra.vol.applyOptions({lastValueVisible:cf.lbl!==0,priceFormat:{type:'volume'}});
-  if(cf.ma!==0){if(!extra.volma)extra.volma=(window.__volChart||chart).addLineSeries({lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+  if(cf.ma!==0){if(!extra.volma)extra.volma=chart.addLineSeries({priceScaleId:'vol',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
    extra.volma.applyOptions({color:cf.mc,priceFormat:{type:'volume'}});const N=Math.max(2,cf.mn|0),o=[];let sm=0;for(let i=0;i<v.length;i++){sm+=v[i];if(i>=N)sm-=v[i-N];if(i>=N-1)o.push({time:S.bars[i].time,value:sm/N})}extra.volma.setData(o)}
-  else if(extra.volma){try{(window.__volChart||chart).removeSeries(extra.volma)}catch(e){}delete extra.volma}
+  else if(extra.volma){try{chart.removeSeries(extra.volma)}catch(e){}delete extra.volma}
   extra.vol.setData(S.bars.map((b,i)=>{const up=b.close>=b.open;let col=hex2rgba(up?cf.up:cf.dn,cf.op/100);
    if(S.tgl.rvol&&i>=20){const a=v.slice(i-20,i).reduce((x,y)=>x+y,0)/20,r=a>0?v[i]/a:0;if(r>=1.5)col=cf.hi;else if(r>=1.2)col=up?'#9ccc65':'#ff8a65'}
    return{time:b.time,value:v[i],color:col}}))}
