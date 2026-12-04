@@ -50,6 +50,9 @@ button{background:none;border:0;cursor:pointer;border-radius:6px}
 #rsiwrap{height:22%;min-height:110px;border-top:1px solid var(--line);position:relative}
 #rsi{position:absolute;inset:0}
 #rsilbl{position:absolute;left:8px;top:2px;z-index:3;color:#b39ddb;font-size:12px}
+#volwrap{height:15%;min-height:64px;border-top:1px solid var(--line);position:relative;display:none}
+#vol{position:absolute;inset:0}
+#vollbl{position:absolute;left:8px;top:2px;z-index:3;color:#787b86;font-size:11px;pointer-events:none}
 #status{position:absolute;right:70px;top:8px;z-index:4;color:var(--dim);font-size:12px;pointer-events:none}
 #right{width:300px;min-width:260px;border-left:1px solid var(--line);display:flex;flex-direction:column;background:var(--bg)}
 #right.hide{display:none}
@@ -120,6 +123,7 @@ h3,h4{margin:10px 0 6px}
  <div id="mid">
   <div id="chartwrap"><div id="chart"></div><canvas id="ov"></canvas><div id="legend"></div><div id="status"></div>
    <div id="selbar"></div><input type="file" id="drfile" accept=".json,application/json" style="display:none"></div>
+  <div id="volwrap"><div id="vollbl">الحجم</div><div id="vol"></div></div>
   <div id="rsiwrap"><div id="rsilbl">RSI 14</div><div id="rsi"></div></div>
  </div>
  <div id="right">
@@ -153,7 +157,7 @@ const chart=LightweightCharts.createChart($('chart'),{
  layout:{background:{color:'#000'},textColor:'#b2b5be',fontSize:12},
  grid:{vertLines:{visible:false},horzLines:{visible:false}},
  crosshair:{mode:0,vertLine:{color:'#758696',style:3,labelBackgroundColor:'#363a45'},horzLine:{color:'#758696',style:3,labelBackgroundColor:'#363a45'}},
- rightPriceScale:{borderColor:'#2a2e39',scaleMargins:{top:.08,bottom:.2}},
+ rightPriceScale:{borderColor:'#2a2e39',scaleMargins:{top:.06,bottom:.06},minimumWidth:64},
  timeScale:{borderColor:'#2a2e39',rightOffset:14,barSpacing:8,timeVisible:true,secondsVisible:false,
   tickMarkFormatter:(t,type)=>{ if(type===0)return fmtT(t,{year:'numeric'}); if(type===1)return fmtT(t,{month:'short'}); if(type===2)return fmtT(t,{day:'numeric'}); return fmtT(t,{hour:'2-digit',minute:'2-digit',hour12:false});}},
  localization:{timeFormatter:t=>INTRA(S.tf)?fmtT(t,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}):fmtT(t,{day:'numeric',month:'short',year:'numeric'})},
@@ -162,7 +166,7 @@ const chart=LightweightCharts.createChart($('chart'),{
 const cs=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
 let extra={}; // مؤشرات
 let rsiChart=LightweightCharts.createChart($('rsi'),{layout:{background:{color:'#000'},textColor:'#b2b5be',fontSize:11},
- grid:{vertLines:{visible:false},horzLines:{visible:false}},rightPriceScale:{borderColor:'#2a2e39'},
+ grid:{vertLines:{visible:false},horzLines:{visible:false}},rightPriceScale:{borderColor:'#2a2e39',minimumWidth:64},
  timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
 const rsiS=rsiChart.addLineSeries({color:'#b39ddb',lineWidth:1,priceLineVisible:false});
 rsiS.createPriceLine({price:70,color:'#787b86',lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''});
@@ -170,7 +174,15 @@ rsiS.createPriceLine({price:30,color:'#787b86',lineWidth:1,lineStyle:2,axisLabel
 let lock=false;
 chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lock||!r)return;lock=true;try{rsiChart.timeScale().setVisibleLogicalRange(r)}catch(e){}lock=false});
 rsiChart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lock||!r)return;lock=true;try{chart.timeScale().setVisibleLogicalRange(r)}catch(e){}lock=false});
-function fit(){const w=$('chartwrap');chart.resize(w.clientWidth,w.clientHeight);const r=$('rsiwrap');rsiChart.resize(r.clientWidth,r.clientHeight);sizeOv();dirty=true}
+/* volume lives in its own pane under the price, like TradingView */
+let volChart=LightweightCharts.createChart($('vol'),{layout:{background:{color:'#000'},textColor:'#b2b5be',fontSize:10},
+ grid:{vertLines:{visible:false},horzLines:{visible:false}},rightPriceScale:{borderColor:'#2a2e39',minimumWidth:64},
+ timeScale:{borderColor:'#2a2e39',visible:false,rightOffset:14,barSpacing:8},crosshair:{mode:0}});
+window.__volChart=volChart;
+let lock2=false;
+chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lock2||!r)return;lock2=true;try{volChart.timeScale().setVisibleLogicalRange(r)}catch(e){}lock2=false});
+volChart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lock2||!r)return;lock2=true;try{chart.timeScale().setVisibleLogicalRange(r)}catch(e){}lock2=false});
+function fit(){const w=$('chartwrap');chart.resize(w.clientWidth,w.clientHeight);const r=$('rsiwrap');rsiChart.resize(r.clientWidth,r.clientHeight);const vw=$('volwrap');if(vw&&vw.style.display!=='none')volChart.resize(vw.clientWidth,vw.clientHeight);sizeOv();dirty=true}
 new ResizeObserver(fit).observe($('mid'));
 
 const sma=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let s=0;for(let j=i-n+1;j<=i;j++)s+=a[j];return s/n});
@@ -195,11 +207,11 @@ function setLines(){
   else if(extra[k]){chart.removeSeries(extra[k]);delete extra[k]}}
  let leg=$('indlegend');if(!leg){leg=document.createElement('div');leg.id='indlegend';$('chartwrap').appendChild(leg)}
  leg.innerHTML=legChips.join('');
- if(S.tgl.vol){if(!extra.vol){extra.vol=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:'vol',lastValueVisible:false,priceLineVisible:false});
-   extra.vol.priceScale().applyOptions({scaleMargins:{top:.82,bottom:0}})}
-  extra.vol.setData(S.bars.map(b=>({time:b.time,value:b.value||0,color:b.close>=b.open?'rgba(38,166,154,.45)':'rgba(239,83,80,.45)'})))}
- else if(extra.vol){chart.removeSeries(extra.vol);delete extra.vol}
- chart.priceScale('right').applyOptions({scaleMargins:{top:.08,bottom:S.tgl.vol?.2:.08}});
+ $('volwrap').style.display=S.tgl.vol?'block':'none';
+ if(S.tgl.vol){if(!extra.vol){extra.vol=volChart.addHistogramSeries({priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false})}
+  extra.vol.setData(S.bars.map(b=>({time:b.time,value:b.value||0,color:b.close>=b.open?'rgba(38,166,154,.40)':'rgba(239,83,80,.40)'})))}
+ else if(extra.vol){try{volChart.removeSeries(extra.vol)}catch(e){}delete extra.vol;if(extra.volma){try{volChart.removeSeries(extra.volma)}catch(e){}delete extra.volma}}
+ chart.priceScale('right').applyOptions({scaleMargins:{top:.06,bottom:.06}});
  $('rsiwrap').style.display=S.tgl.rsi?'block':'none';fit();
  rsiS.setData(toLine(rsi14(closes)));
 }
@@ -952,7 +964,7 @@ async function scan(){$('tbl').innerHTML='<tr><td>جاري المسح...</td></t
 toolUI();fit();
 document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===S.tf));
 go(location.hash.slice(1)||S.sym);
-</script><script>(function(){var e=document.getElementById('dlapp');if(e&&(/Electron/i.test(navigator.userAgent)||matchMedia('(display-mode: standalone)').matches||!/Windows/i.test(navigator.userAgent)&&false))e.style.display='none'})()</script><script src="/static/backup.js?v=4"></script><script src="/static/extras.js?v=13"></script><script src="/static/gann.js?v=8"></script><script src="/static/planetlevels.js?v=2"></script><script src="/static/fvg.js?v=3"></script><script src="/static/aspects.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=12"></script><script src="/static/indset.js?v=4"></script><script src="/static/tools.js?v=12"></script><script src="/static/botdeals.js?v=10"></script><script src="/static/layers.js?v=1"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>(function(){if(!("serviceWorker" in navigator))return;var had=!!navigator.serviceWorker.controller,done=false;
+</script><script>(function(){var e=document.getElementById('dlapp');if(e&&(/Electron/i.test(navigator.userAgent)||matchMedia('(display-mode: standalone)').matches||!/Windows/i.test(navigator.userAgent)&&false))e.style.display='none'})()</script><script src="/static/backup.js?v=4"></script><script src="/static/extras.js?v=13"></script><script src="/static/gann.js?v=8"></script><script src="/static/planetlevels.js?v=2"></script><script src="/static/fvg.js?v=3"></script><script src="/static/aspects.js?v=8"></script><script src="/static/chat.js?v=1"></script><script src="/static/pump.js?v=12"></script><script src="/static/indset.js?v=5"></script><script src="/static/tools.js?v=12"></script><script src="/static/botdeals.js?v=10"></script><script src="/static/layers.js?v=1"></script><script src="/static/screener.js?v=3"></script><script src="/static/investors.js?v=3"></script><script>(function(){if(!("serviceWorker" in navigator))return;var had=!!navigator.serviceWorker.controller,done=false;
 function busy(){try{return !!(D.creating||D.drag||document.querySelector(".modal,.dlg,[role=dialog]"))}catch(e){return false}}
 function bar(msg,label,cb){var d=document.getElementById("updbar");if(!d){d=document.createElement("div");d.id="updbar";d.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:9999;background:#1e222d;border:1px solid #2962ff;color:#d1d4dc;border-radius:10px;padding:8px 12px;font:13px system-ui;display:flex;gap:10px;align-items:center;direction:rtl;box-shadow:0 8px 24px #0009";document.body.appendChild(d)}d.innerHTML="<span>"+msg+"</span>";if(label){var b=document.createElement("button");b.textContent=label;b.style.cssText="background:#2962ff;border:0;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer";b.onclick=cb;d.appendChild(b)}d.style.display="flex";return d}
 function go(){if(done)return;done=true;window.__rl=1;location.reload()}
