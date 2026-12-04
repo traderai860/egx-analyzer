@@ -18,10 +18,9 @@ function ctApply(){
     the previous close. Candles keep their full OHLC with wicks. */
  if(CT==='bars'){
   let mn=Infinity,mx=-Infinity;for(const b of B){if(b.low<mn)mn=b.low;if(b.high>mx)mx=b.high}
-  const eps=Math.max((mx-mn)/80,Math.abs(mx||1)*1e-6);
-  hide();
-  const lb=addX(chart.addBarSeries({thinBars:true,priceLineVisible:true,lastValueVisible:true}));
-  lb.setData(B.map((b,i)=>{const up=i===0?true:b.close>=B[i-1].close;return{time:b.time,open:b.close,high:b.close+eps,low:b.close-eps,close:b.close,color:up?U:D}}));
+  const eps=Math.max((mx-mn)/70,Math.abs(mx||1)*1e-6);
+  cs.applyOptions({upColor:U,downColor:D,wickUpColor:U,wickDownColor:D,borderVisible:false,wickVisible:true,priceLineVisible:true,lastValueVisible:true});
+  cs.setData(B.map((b,i)=>{const up=i===0?true:b.close>=B[i-1].close;const c=up?U:D;return{time:b.time,open:b.close,high:b.close+eps,low:b.close-eps,close:b.close,color:c,borderColor:c,wickColor:c}}));
   return;
  }
  const raw=B.map(({time,open,high,low,close})=>({time,open,high,low,close}));
