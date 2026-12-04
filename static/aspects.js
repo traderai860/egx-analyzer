@@ -1,12 +1,17 @@
-/* فواصل زمنية بالكواكب — planetary aspect timing overlay.
-   Original idea: "BlueprintResearch" (Pine Script, CC BY-NC-SA 4.0); reimplemented here in our own
-   code on top of our own ephemeris (window.__gann.lon, JPL approximate elements, tropical longitude
-   of date). Separate indicator from planetlevels.js and gann.js. Off by default.
+/* فواصل زمنية بالكواكب — planetary aspect timing overlay (our own implementation).
+   Visual shape (full-height coloured lines, bias chips, pair/countdown strip) follows
+   "Planetary Aspect Lines [PyraTime]": https://www.tradingview.com/script/gJ0OAAxo-Planetary-Aspect-Lines-PyraTime/
+   The timing idea (transit/natal/fixed modes, orb scanning, aspect markers) follows
+   "Planetary Aspects [BlueprintResearch]": https://www.tradingview.com/script/HNybyD8H-Planetary-Aspects-BlueprintResearch/
+   No third-party code was copied: the maths here is our own, on our own ephemeris
+   (window.__gann.lon, JPL approximate elements, tropical longitude of date).
+   Separate indicator from planetlevels.js and gann.js. Off by default.
 
    Modes: transit (both bodies at bar time), natal (B fixed at a natal date, A at bar time),
-   fixed point (B fixed at a longitude). Per-bar orb scan, exact-time refinement by ternary search
-   down to one minute, one marker per passage, vertical dashed lines with glyph + date labels,
-   translucent orb bands, and a panel list of the next events. */
+   fixed point (B fixed at a longitude). The orb is scanned bar by bar, the passage is detected
+   where the orb stops shrinking, and the exact moment is root-found between the neighbouring
+   bars (to the minute), so the marker sits at the real aspect time, not at the orb edge.
+   One marker per passage; vertical dashed lines, bias + pair labels, orb bands, next-events table. */
 (function(){
 if(!window.__gann||!window.__gann.lon)return;
 const lonP=window.__gann.lon;
@@ -37,7 +42,11 @@ const sep=(a,b)=>Math.abs((((a-b+540)%360)+360)%360-180);
 const ASP=[['☌',0,'اقتران',2.0,1],['☍',180,'مقابلة',2.0,1],['△',120,'تثليث',1.5,1],['□',90,'تربيع',1.5,1],['⚹',60,'سدس',1.2,1],
  ['⯛',30,'نصف سدس',0.8,0],['⚼',150,'كوايكانكس',0.8,0],['∠',45,'نصف تربيع',0.7,0],['⦣',135,'جيب كوايكانكس',0.7,0],
  ['✶',72,'خماسي',0.6,0],['✷',144,'خماسي٢',0.6,0],['⟡',360/7,'سبعي',0.5,0],['✳',40,'نوناجون',0.5,0]];
-const BIAS=[0,0,0,0,0,-1,0,-1,-1,0,0,0,0];  /* 1 bullish, -1 bearish, 0 neutral: astrological convention, NOT backtested */
+/* 1 bullish, -1 bearish, 0 neutral, in ASP order: conj, opp, trine, square, sextile, semi-sextile,
+   quincunx, semi-square, sesquiquadrate, quintile, biquintile, septile, novile.
+   This is the astrological convention only. Our own backtest (gold, silver, oil, EGX30, EGX100 daily)
+   found no usable edge in it, so it is a label, not a signal. */
+const BIAS=[0,-1,1,-1,1,0,0,-1,-1,0,0,0,0];
 const BIAS_AR={1:'صاعد',[-1]:'هابط',0:'محايد'};
 const ASPCOL=['#ffd54f','#f06292','#4dd0e1','#ef5350','#81c784','#b39ddb','#90a4ae','#ffb74d','#a1887f','#4fc3f7','#ba68c8','#aed581','#9575cd'];
 
@@ -53,9 +62,14 @@ const on=()=>!!S.tgl.as;
 let cache={key:'',T:null,LA:null,LB:null};
 function futureSlots(){const n=S.bars.length,st=S.step||86400;return Math.min(2000,Math.max(0,Math.round((cfg.days||45)*86400/st)))}
 function times(){
- const n=S.bars.length,st=S.step||86400,T=[];
- for(let i=0;i<n;i++)T.push(S.bars[i].time);
- const f=futureSlots();for(let j=1;j<=f;j++)T.push(S.bars[n-1].time+j*st);
+ /* scan grid: 8 sub-steps per bar (clamped to 15 min - 6 h) so a fast body's short pass through a
+    narrow orb is not stepped over. The bars themselves stay the x-axis. */
+ const n=S.bars.length,st=S.step||86400,fine=Math.max(900,Math.min(21600,Math.round(st/8)));
+ const start=S.bars[0].time,last=S.bars[n-1].time,T=[];
+ for(let t=start;t<=last;t+=fine)T.push(t);
+ if(T[T.length-1]!==last)T.push(last);
+ const f=Math.min(6000,Math.round((cfg.days||45)*86400/fine));
+ for(let j=1;j<=f;j++)T.push(last+j*fine);
  return T}
 function orbFn(){ /* returns f(t) = |sep(lonA,lonB) - angle| for a given angle, in the current mode */
  const A=cfg.A,B=cfg.B,geo=!!cfg.geo,mode=cfg.mode;
@@ -85,30 +99,38 @@ function refine(t0,t1,f){
  const t=Math.round((a+b)/2);return{t,orb:f(t)}}
 
 /* ---- passages: one marker per entry into the orb ---- */
+function pairLabel(){const A=BID[cfg.A],B=BID[cfg.B];return (A?A[1]:'?')+' – '+(B?B[1]:'?')}
+function degenerate(){return cfg.A===cfg.B||((cfg.A==='nn'||cfg.A==='ns')&&(cfg.B==='nn'||cfg.B==='ns'))}
+let evCache={key:'',ev:[]};
 function events(){
- const G=build();if(!G)return[];
- const {T,LA,LB}=G,lastBar=S.bars.length-1,out=[];
+ const G=build();if(!G||degenerate())return[];
+ const ekey=cache.key+'|'+(cfg.orb||1.5)+'|'+JSON.stringify(cfg.asp);
+ if(evCache.key===ekey)return evCache.ev;
+ const {T,LA,LB}=G,lastT=S.bars[S.bars.length-1].time,out=[],pair=pairLabel();
  ASP.forEach((a,ai)=>{
   if(!cfg.asp[ai])return;
   const angle=a[1],lim=Math.min(10,Math.max(0.1,cfg.orb||1.5));
-  const f=orbFn()(angle);
+  const f=orbFn()(angle),sa=sepAt();
+  const orb=i=>Math.abs(sep(LA[i],LB[i])-angle);
   let fired=false;
-  for(let i=0;i<T.length;i++){
-   const o=Math.abs(sep(LA[i],LB[i])-angle);
+  for(let i=1;i<T.length-1;i++){
+   const o=orb(i);
    if(o>lim){fired=false;continue}
    if(fired)continue;
+   /* the real passage is where the orb stops shrinking (or the exact crossing, when it is inside
+      the orb for a single bar). The marker is then root-found between the neighbouring bars. */
+   if(!(o<=orb(i-1)&&o<=orb(i+1)))continue;
    fired=true;
-   const t0=T[Math.max(0,i-1)],t1=T[Math.min(T.length-1,i+1)];
-   const r=(t1>t0)?refine(t0,t1,f):null;
-   const t=r&&r.orb<=lim?r.t:T[i],orb=r&&r.orb<=lim?r.orb:o;
-   const actual=sepAt()(t);
-   /* orb window: walk out to where the orb leaves the limit, for the band */
-   let i0=i,i1=i;
-   while(i0>0&&Math.abs(sep(LA[i0-1],LB[i0-1])-angle)<=lim)i0--;
-   while(i1<T.length-1&&Math.abs(sep(LA[i1+1],LB[i1+1])-angle)<=lim)i1++;
-   out.push({ai,g:a[0],nm:a[2],angle,t,orb,actual,bias:BIAS[ai]||0,future:t>T[lastBar],t0:T[i0],t1:T[i1],col:ASPCOL[ai%ASPCOL.length]});
+   const r=refine(T[i-1],T[i+1],f);
+   const t=r.orb<=lim?r.t:T[i],orbv=r.orb<=lim?r.orb:o;
+   const actual=sa(t);
+   let i0=i,i1=i;   /* orb window, for the translucent band */
+   while(i0>0&&orb(i0-1)<=lim)i0--;
+   while(i1<T.length-1&&orb(i1+1)<=lim)i1++;
+   out.push({ai,g:a[0],nm:a[2],angle,t,orb:orbv,actual,pair,bias:BIAS[ai]||0,
+             future:t>lastT,t0:T[i0],t1:T[i1],col:ASPCOL[ai%ASPCOL.length]});
   }});
- out.sort((p,q)=>p.t-q.t);return out}
+ out.sort((p,q)=>p.t-q.t);evCache={key:ekey,ev:out};return out}
 
 /* ---- drawing ---- */
 function xmap(){
@@ -145,7 +167,7 @@ function draw(c){
   const used=rows.map(()=>-999);
   for(const it of seen){
    const e=it.e,tag=BIAS_AR[BIAS[e.ai]||0];
-   const txt=(tag!=='محايد'?tag+' ':'')+e.g+' '+e.nm+' · '+e.actual.toFixed(2)+'° (Δ '+e.orb.toFixed(2)+')'+(e.orb<0.05?' [دقيق]':'');
+   const txt=tag+' · '+e.pair+' '+e.g+' '+e.nm+' · '+e.actual.toFixed(2)+'° (Δ '+e.orb.toFixed(2)+')'+(e.orb<0.05?' [دقيق]':'');
    const w=c.measureText(txt).width+10;
    const rr=e.future?1:0;
    let x=Math.max(2,Math.min(W-w-2,it.x-w/2)),row=-1;
@@ -212,7 +234,7 @@ box.innerHTML=`<div class="hd"><span>🪐 فواصل زمنية بالكواكب
 <div style="margin:4px 0"><label><input type="checkbox" id="aslab"> أسماء الخطوط</label> <label><input type="checkbox" id="asband"> نطاق الأورب</label> <button class="ab" id="asgo">⏭ روح للمستقبل</button></div>
 <div class="sec" id="assum"></div>
 <table id="astbl"></table>
-<div class="disc" style="margin-top:6px">الفكرة الأصلية: BlueprintResearch (Pine Script) بترخيص CC BY-NC-SA 4.0 — النسخة دي مكتوبة بكودنا وحساب كواكبنا. العقدة هنا عقدة متوسطة مش حقيقية. وسم صاعد/هابط عُرف فلكي قديم مش مُتحقق من البيانات. معلومات للاطلاع مش توصية.</div></div>`;
+<div class="disc" style="margin-top:6px">الشكل: Planetary Aspect Lines [PyraTime] — tradingview.com/script/gJ0OAAxo<br>الفكرة والتوقيت: Planetary Aspects [BlueprintResearch] — tradingview.com/script/HNybyD8H<br>الكود والحساب بتاعنا (JPL)، مفيش كود منسوخ. العقدة عقدة متوسطة مش حقيقية. وسم صاعد/هابط عُرف فلكي قديم، والباك تست بتاعنا مالقيش فيه ميزة. معلومات للاطلاع مش توصية.</div></div>`;
 $('chartwrap').appendChild(box);
 const selA=$('asA'),selB=$('asB');
 BODIES.forEach(b=>{selA.appendChild(new Option(b[1],b[0]));selB.appendChild(new Option(b[1],b[0]))});
@@ -244,7 +266,8 @@ function updPanel(ev){
  const frame=cfg.geo?'من الأرض':'من الشمس';
  $('assum').innerHTML=`A: <b style="color:#d1d4dc">${A?A[1]:'-'}</b> · B: <b style="color:#d1d4dc">${B?B[1]:'-'}</b> · ${frame} · ${cfg.mode==='transit'?'عبور':cfg.mode==='natal'?'ميلاد':'نقطة ثابتة'} · الأورب ±${cfg.orb}°`;
  let h='<tr><th>الجانب</th><th>التاريخ</th><th>الأورب</th></tr>';
- if(!nxt.length)h+='<tr><td colspan="3" style="color:#8b95a5">مفيش جوانب جوه الأورب في المدى ده</td></tr>';
+ if(degenerate())h+='<tr><td colspan="3" style="color:#f5a623">الزوج ده ثابت (نفس الجرم أو العقدتين) — مش هيدي فواصل</td></tr>';
+ else if(!nxt.length)h+='<tr><td colspan="3" style="color:#8b95a5">مفيش جوانب جوه الأورب في المدى ده</td></tr>';
  for(const e of nxt)h+=`<tr><td style="color:${e.col}">${e.g} ${e.nm}${BIAS[e.ai]?(BIAS[e.ai]>0?' · صاعد':' · هابط'):''}</td><td>${e.future?fmtDT(e.t):fmtD(e.t)}</td><td>${e.orb.toFixed(2)}°</td></tr>`;
  $('astbl').innerHTML=h;
  if(window.__as)window.__as._ev=ev}
