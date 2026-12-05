@@ -78,7 +78,7 @@ const css=document.createElement('style');css.textContent=`#plpanel{position:abs
 #plpanel input[type=number]{width:80px;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:2px 4px}
 #plpanel .sec{margin:6px 0 2px;color:#9aa4b2}`;document.head.appendChild(css);
 const box=document.createElement('div');box.id='plpanel';
-box.innerHTML=`<div class="hd"><span>🪐 مستويات الكواكب</span><button class="pb" id="plmin">—</button></div><div id="plbody">
+box.innerHTML=`<div class="hd"><span>🪐 مستويات الكواكب</span><button class="pb" id="plmin">—</button><button class="pb" id="plclose" title="إغلاق">✕</button></div><div id="plbody">
 <div class="disc" id="plsum"></div><div id="plnote" style="color:#f5a623;margin:2px 0"></div>
 <table id="pltbl"></table>
 <div style="margin:4px 0"><button class="pb" id="plall">الكل</button><button class="pb" id="plclr">مسح</button><button class="pb" id="pldef">زحل ☌ فقط</button></div>
@@ -91,6 +91,8 @@ box.innerHTML=`<div class="hd"><span>🪐 مستويات الكواكب</span><b
  <select id="pllw"><option value="1">1px</option><option value="2">2px</option><option value="3">3px</option><option value="4">4px</option></select>
  <label><input type="checkbox" id="pllab"> أسماء الخطوط</label></div>
 <div class="disc" style="margin-top:6px">كل كوكب: خط السعر = الوحدة × (درجة الكوكب + زاوية الجانب)، ومعاه نسخ كل 360×الوحدة. بدون نقطة ارتكاز. معلومات للاطلاع مش توصية.</div></div>`;
+let _closed=false,_userOpen=false;
+const _narrow=()=>matchMedia('(max-width:600px)').matches;
 $('chartwrap').appendChild(box);
 const tbl=$('pltbl');
 function isOn(id,a){return !!(cfg.sel[id]&&cfg.sel[id][a])}
@@ -100,7 +102,7 @@ function build(){
  for(const[id,nm,b,col,g,hh]of PL)h+=`<tr><td class="nm" style="color:${col}">${nm}${g&&hh?'':(hh?' (H)':' (G)')}</td>`+ASP.map((x,a)=>`<td><button class="ch${isOn(id,a)?' on':''}" data-id="${id}" data-a="${a}" title="${x[2]} ${x[1]}°">${x[0]}</button></td>`).join('')+`<td><button class="ch" data-row="${id}" title="كل الجوانب">★</button></td></tr>`;
  tbl.innerHTML=h}
 function sync(){
- box.style.display=on()?'block':'none';build();
+ box.style.display=(on()&&!_closed&&(!_narrow()||_userOpen))?'block':'none';build();
  const rows=PL.filter(p=>cfg.sel[p[0]]&&cfg.sel[p[0]].some(Boolean)),cnt=rows.reduce((s,p)=>s+cfg.sel[p[0]].filter(Boolean).length,0);
  $('plsum').textContent=cnt?`${rows.length} كوكب × ${cnt} خط جانب`:'مفيش خطوط مختارة';
  {const nt=[];for(const[id,nm,b,col,g,hh]of PL){if(!(cfg.sel[id]&&cfg.sel[id].some(Boolean)))continue;if(!hh&&!cfg.geo)nt.push(nm+' بيترسم في Geo بس: فعّل Geo');if(!g&&!cfg.helio)nt.push(nm+' بيترسم في Helio بس: فعّل Helio')}$('plnote').textContent=nt.join(' | ')}
@@ -126,12 +128,13 @@ box.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return
  if(t.id==='plmir'){cfg.mir=!cfg.mir;if(!cfg.fwd&&!cfg.mir)cfg.fwd=true;return chg()}
  if(t.id==='plgeo'){cfg.geo=!cfg.geo;if(!cfg.geo&&!cfg.helio)cfg.helio=true;return chg()}
  if(t.id==='plhel'){cfg.helio=!cfg.helio;if(!cfg.geo&&!cfg.helio)cfg.geo=true;return chg()}
- if(t.id==='plmin'){const b=$('plbody');b.style.display=b.style.display==='none'?'block':'none'}});
+ if(t.id==='plmin'){const b=$('plbody');b.style.display=b.style.display==='none'?'block':'none'}
+ if(t.id==='plclose'){_closed=true;sync();return}});
 $('plcu').onchange=e=>{cfg.unit=Math.max(0,+e.target.value||0);chg()};
 $('plls').onchange=e=>{cfg.ls=e.target.value;chg()};$('pllw').onchange=e=>{cfg.lw=+e.target.value;chg()};$('pllab').onchange=e=>{cfg.labels=e.target.checked;chg()};
 const lab=document.createElement('label');lab.innerHTML='<input type="checkbox" data-i="pl"> 🪐 مستويات الكواكب (جديد)';$('ind').appendChild(lab);
 const inp=lab.querySelector('input');inp.checked=on();
-inp.onchange=()=>{S.tgl.pl=inp.checked;SV('egx_tgl',S.tgl);sync()};
+inp.onchange=()=>{S.tgl.pl=inp.checked;if(inp.checked){_closed=false;_userOpen=true}SV('egx_tgl',S.tgl);sync()};
 let lastSym=null;setInterval(()=>{const k=S.sym+'|'+S.tf;if(k!==lastSym){lastSym=k;sync()}},400);
 sync();
 window.__pl={cfg,lines:()=>{const R=lines();if(!R)return null;const n=cache.T.length-1-cfg.fut;return{unit:R.u,cycle:R.C,price:R.price,lines:R.lines.map(l=>({label:labelOf(l),k:l.k,level:+l.f(n).toFixed(3)}))}},series};
