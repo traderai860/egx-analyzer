@@ -1927,6 +1927,47 @@ async def check_admin_api(sym: str = "", key: str = ""):
     return {"sent_to_admin": bool(ok), "symbol": hits[0][0], "has_image": bool(j), "chars": len(t)}
 
 
+@app.get("/api/admin/audience")
+async def admin_audience(key: str = ""):
+    """Admin key only: how many activated subscribers a broadcast would reach. Sends nothing."""
+    if not _is_admin_key(key):
+        raise HTTPException(404)
+    targets = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+    return {"recipients": len(targets), "bot": bool(_TG_TOKEN)}
+
+
+@app.post("/api/admin/broadcast")
+async def admin_broadcast(request: Request, key: str = ""):
+    """Admin key only: one message to the activated subscribers (never the admin), paced, with a delivery report."""
+    if not _is_admin_key(key):
+        raise HTTPException(404)
+    if not _TG_TOKEN:
+        raise HTTPException(503, "البوت مش متوصل")
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "طلب غير صالح")
+    if not body.get("confirm"):
+        raise HTTPException(400, "الإرسال محتاج تأكيد")
+    text = str(body.get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "الرسالة فاضية")
+    if len(text) > 4000:
+        raise HTTPException(400, "الرسالة أطول من حد تليجرام (4000 حرف)")
+    targets = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+    ok = 0
+    failed = 0
+    for i, cid in enumerate(targets):
+        if await asyncio.to_thread(_tg_send, cid, text):
+            ok += 1
+        else:
+            failed += 1
+        if i < len(targets) - 1:
+            await asyncio.sleep(0.08)  # ~12 messages a second, well under Telegram's limit
+    print(f"admin broadcast: {ok}/{len(targets)} ok, {failed} failed", flush=True)
+    return {"recipients": len(targets), "ok": ok, "failed": failed}
+
+
 def _tg_deal(cid, txt):
     """Admin only: /deal SYM entry near [mid [far]] stop. Replies to the ADMIN chat only with the exact subscriber-style manual message + chart. Sends nothing to subscribers."""
     use = ("الاستخدام: /deal الرمز الدخول القريب [المتوسط [البعيد]] الوقف\n"
