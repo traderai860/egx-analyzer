@@ -245,6 +245,10 @@ async def bars(symbol: str, tf: str = "D"):
         return hit[1]
     iv, n = TF_MAP[tf]
     data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
+    if not data:
+        # one retry: a single throttled poll should not leave a fresh page with an empty chart
+        await asyncio.sleep(0.8)
+        data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
     if not data and tf in ("D", "W"):
         # TradingView rejected us from this host: reuse the daily data the analysis path already gets.
         df = await asyncio.to_thread(bot.fetch_data, sym)
