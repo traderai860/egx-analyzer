@@ -1,5 +1,5 @@
 // EGX Analyzer service worker: offline app shell. API data is always live (network only).
-const CACHE = 'egx-shell-v97';
+const CACHE = 'egx-shell-v98';
 const SHELL = [
   '/',
   '/static/index.html',
