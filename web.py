@@ -221,6 +221,19 @@ TF_MAP = {"5": ("5", 2500), "15": ("15", 2500), "30": ("30", 2500), "60": ("60",
           "240": ("240", 2000), "D": ("1D", 1500), "W": ("1W", 800)}
 
 
+def _bar_time(ts, tf):
+    """Daily bars from the fallback source carry a midnight index; put them at the EGX open like TradingView does."""
+    if tf == "D":
+        try:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            d = ts.date() if hasattr(ts, "date") else ts
+            return int(datetime(d.year, d.month, d.day, 10, 0, tzinfo=ZoneInfo("Africa/Cairo")).timestamp())
+        except Exception:
+            pass
+    return int(ts.timestamp())
+
+
 @app.get("/api/bars/{symbol}")
 async def bars(symbol: str, tf: str = "D"):
     if tf not in TF_MAP:
@@ -236,7 +249,7 @@ async def bars(symbol: str, tf: str = "D"):
         # TradingView rejected us from this host: reuse the daily data the analysis path already gets.
         df = await asyncio.to_thread(bot.fetch_data, sym)
         if df is not None and len(df):
-            data = [{"time": int(ts.timestamp()), "open": float(r["Open"]), "high": float(r["High"]),
+            data = [{"time": _bar_time(ts, tf), "open": float(r["Open"]), "high": float(r["High"]),
                      "low": float(r["Low"]), "close": float(r["Close"]), "value": float(r["Volume"] or 0)}
                     for ts, r in df.iterrows()]
     if not data:
