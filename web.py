@@ -677,16 +677,16 @@ def _subs_load():
         _subs_save()  # initialize the private-repo file on first boot
 
 
-def _subs_save():
+# The durable copy lives on GitHub, and that call can take seconds. It never runs on the caller's
+# thread (the poll thread serves every user): one background writer keeps the newest payload and
+# collapses a burst of new subscribers into a single write.
+_subs_wlock = threading.Lock()
+_subs_pending = [None]
+_subs_writing = [False]
+
+
+def _subs_remote_write(payload):
     global _TG_REPO_SHA
-    payload = {"subs": _TG_SUBS, "alerts": _TG_ALERTS, "sig_paused": _SIG_PAUSED, "updated": _tg_today()}
-    if _DAILY_PREV:
-        payload["daily_prev"] = _DAILY_PREV
-    try:
-        _TG_SUBS_FILE.parent.mkdir(exist_ok=True)
-        _TG_SUBS_FILE.write_text(_json.dumps(payload, ensure_ascii=False))
-    except Exception:
-        pass
     if _TG_STORE == "repo" and _SUBS_TOKEN and _SUBS_REPO:
         try:
             if not _TG_REPO_SHA:  # unknown sha (e.g. older boots): re-read so the write includes it
@@ -710,6 +710,37 @@ def _subs_save():
             pass
 
 
+def _subs_writer():
+    while True:
+        with _subs_wlock:
+            payload = _subs_pending[0]
+            _subs_pending[0] = None
+            if payload is None:
+                _subs_writing[0] = False
+                return
+        try:
+            _subs_remote_write(payload)
+        except Exception as ex:
+            print(f"tg: subs writer error {type(ex).__name__}: {ex}", flush=True)
+
+
+def _subs_save():
+    payload = {"subs": _TG_SUBS, "alerts": _TG_ALERTS, "sig_paused": _SIG_PAUSED, "updated": _tg_today()}
+    if _DAILY_PREV:
+        payload["daily_prev"] = _DAILY_PREV
+    try:
+        _TG_SUBS_FILE.parent.mkdir(exist_ok=True)
+        _TG_SUBS_FILE.write_text(_json.dumps(payload, ensure_ascii=False))
+    except Exception:
+        pass
+    with _subs_wlock:
+        _subs_pending[0] = payload
+        if _subs_writing[0]:
+            return
+        _subs_writing[0] = True
+    threading.Thread(target=_subs_writer, daemon=True).start()
+
+
 def _sub_active(cid):
     s = _TG_SUBS.get(str(cid))
     if not s or s.get("status") != "active":
@@ -718,12 +749,36 @@ def _sub_active(cid):
     return not exp or exp >= _tg_today()
 
 
-def _tg_send(cid, txt, kb=None):
+_TG_SEND_LOCK = threading.Lock()
+_TG_SEND_LAST = [0.0]
+_TG_SEND_GAP = 0.05   # ~20 messages a second across the whole bot, under Telegram's ~30/s limit
+
+
+def _tg_rate_wait():
+    """One pace for every send in the process: a signal that fans out to many subscribers must not
+    trip Telegram's flood control and silently drop the rest."""
+    with _TG_SEND_LOCK:
+        gap = _TG_SEND_GAP - (time.time() - _TG_SEND_LAST[0])
+        if gap > 0:
+            time.sleep(gap)
+        _TG_SEND_LAST[0] = time.time()
+
+
+def _tg_send_one(cid, txt, kb=None):
     try:
         payload = {"chat_id": cid, "text": txt}
         if kb:
             payload["reply_markup"] = {"inline_keyboard": kb}
+        _tg_rate_wait()
         r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json=payload, timeout=8)
+        if r.status_code == 429:  # flood control: wait what Telegram asks (capped) and try once more
+            try:
+                wait = min(3.0, float((r.json().get("parameters") or {}).get("retry_after", 1)))
+            except Exception:
+                wait = 1.0
+            time.sleep(wait)
+            _tg_rate_wait()
+            r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage", json=payload, timeout=8)
         if r.status_code != 200:
             print(f"tg: sendMessage to {cid} HTTP {r.status_code}: {r.text[:150]}", flush=True)
             return False
@@ -731,6 +786,27 @@ def _tg_send(cid, txt, kb=None):
     except Exception as ex:
         print(f"tg: sendMessage to {cid} error {type(ex).__name__}: {ex}", flush=True)
         return False
+
+
+def _tg_send(cid, txt, kb=None):
+    """Telegram rejects text over 4096 characters, so anything longer is split and the keyboard rides
+    on the last part. Without this a long /users list or scan result would vanish with a 400."""
+    txt = str(txt)
+    if len(txt) <= 4000:
+        return _tg_send_one(cid, txt, kb)
+    parts = []
+    rest = txt
+    while len(rest) > 4000:
+        cut = rest.rfind("\n", 0, 4000)
+        if cut < 2000:
+            cut = 4000
+        parts.append(rest[:cut])
+        rest = rest[cut:].lstrip("\n")
+    parts.append(rest)
+    ok = True
+    for i, part in enumerate(parts):
+        ok = _tg_send_one(cid, part, kb if i == len(parts) - 1 else None) and ok
+    return ok
 
 
 def _tg_answer_cb(qid, txt=""):
@@ -2093,7 +2169,7 @@ def _tg_handle(msg):
         return
     if txt.startswith("/deal"):
         if cid == _TG_ADMIN:
-            _tg_deal(cid, txt)
+            threading.Thread(target=_tg_deal, args=(cid, txt), daemon=True).start()
         else:
             _tg_send(cid, "الأمر ده للأدمن بس.")
         return
@@ -2118,7 +2194,9 @@ def _tg_handle(msg):
         return
     if txt.startswith("/alert") or txt.startswith("/delalert"):
         if cid == _TG_ADMIN or _sub_active(cid):
-            _tg_alert_cmd(cid, txt)
+            # /alert may fetch a live quote to work out the direction: never on the poll thread,
+            # or one user's command holds up everybody else's messages
+            threading.Thread(target=_tg_alert_cmd, args=(cid, txt), daemon=True).start()
         else:
             _tg_send(cid, "تنبيهات السعر للمشتركين النشطين بس. ابعت /start للاشتراك.")
         return
