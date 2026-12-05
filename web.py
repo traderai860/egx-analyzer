@@ -232,6 +232,13 @@ async def bars(symbol: str, tf: str = "D"):
         return hit[1]
     iv, n = TF_MAP[tf]
     data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
+    if not data and tf in ("D", "W"):
+        # TradingView rejected us from this host: reuse the daily data the analysis path already gets.
+        df = await asyncio.to_thread(bot.fetch_data, sym)
+        if df is not None and len(df):
+            data = [{"time": int(ts.timestamp()), "open": float(r["Open"]), "high": float(r["High"]),
+                     "low": float(r["Low"]), "close": float(r["Close"]), "value": float(r["Volume"] or 0)}
+                    for ts, r in df.iterrows()]
     if not data:
         raise HTTPException(404, f"لا توجد بيانات لـ {sym} على إطار {tf}")
     out = {"symbol": sym, "tf": tf, "bars": data}
