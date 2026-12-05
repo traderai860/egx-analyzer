@@ -252,9 +252,18 @@ async function loadBars(keep){
  clearTimeout(warmTimer);warmTimer=setTimeout(()=>{if(barsInFlight===key)$('status').textContent='السيرفر بيصحى من النوم — أول طلب بعد خمول ممكن ياخد ~40 ثانية...'},3000);
  try{const r=await fetch(`/api/bars/${sym}?tf=${tf}`);
   if(sym!==S.sym||tf!==S.tf)return;
-  if(!r.ok){$('status').textContent=(await r.json().catch(()=>({}))).detail||'لا توجد بيانات';if(!S.bars.length)cs.setData([]);return}
+  if(!r.ok){
+   const d=(await r.json().catch(()=>({}))).detail||'لا توجد بيانات';
+   /* TradingView throttles this host now and then: keep the last good bars for this symbol+timeframe
+      drawn instead of blanking the chart. The no-data line only shows when there is nothing at all. */
+   const old=barsCache.get(key);
+   if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='البيانات مش متاحة دلوقتي — معروض آخر تحديث';return}
+   $('status').textContent=d;if(!S.bars.length)cs.setData([]);return}
   const j=await r.json();S.bars=j.bars;barsCacheSet(key,j.bars);applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة';S.live=true;
- }catch(e){$('status').textContent='تعذر تحميل البيانات'}
+ }catch(e){
+  const old=barsCache.get(key);
+  if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='تعذر التحديث — معروض آخر بيانات';return}
+  $('status').textContent='تعذر تحميل البيانات'}
  finally{clearTimeout(warmTimer);if(barsInFlight===key)barsInFlight=null}}
 function setTF(tf){S.tf=tf;SV('egx_tf',tf);document.querySelectorAll('.tfb').forEach(b=>b.classList.toggle('on',b.dataset.tf===tf));loadBars(false)}
 document.querySelectorAll('.tfb').forEach(b=>b.onclick=()=>setTF(b.dataset.tf));
