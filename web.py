@@ -1679,6 +1679,30 @@ def _tg_callback(q):
     if frm_id != _TG_ADMIN:
         _tg_answer_cb(qid, "الأزرار دي للأدمن بس")
         return
+    if data in ("bs:ok", "bs:no"):
+        with _BC_LOCK:
+            job = _BC_PENDING.pop(frm_id, None)
+        m0 = q.get("message", {})
+        mid0 = m0.get("message_id")
+        base0 = (m0.get("text") or "").strip()
+        if not job:
+            _tg_answer_cb(qid, "مفيش رسالة مستنية تأكيد")
+            return
+        if data == "bs:no":
+            _tg_answer_cb(qid, "اتلغت ❌")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n❌ اتلغت — مفيش حاجة اتبعتت.")
+            return
+        if job["expires"] < time.time():
+            _tg_answer_cb(qid, "التأكيد انتهى، ابعت /send تاني")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n⌛ التأكيد انتهى — مفيش حاجة اتبعتت. ابعت /send تاني.")
+            return
+        _tg_answer_cb(qid, "جاري الإرسال…")
+        _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيتبعت…")
+        def _bc_run():
+            n, ok, failed = _bc_send_all(job["text"])
+            _tg_send(_TG_ADMIN, f"✅ اتبعتت: {ok} من {n}" + (f" (فشل {failed})" if failed else ""))
+        threading.Thread(target=_bc_run, daemon=True).start()
+        return
     if data in ("sg:on", "sg:off"):
         _sig_set(data == "sg:off")
         _tg_answer_cb(qid, "اتوقفت ⏸" if _SIG_PAUSED else "اشتغلت ▶️")
@@ -1954,18 +1978,59 @@ async def admin_broadcast(request: Request, key: str = ""):
         raise HTTPException(400, "الرسالة فاضية")
     if len(text) > 4000:
         raise HTTPException(400, "الرسالة أطول من حد تليجرام (4000 حرف)")
-    targets = [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+    n, ok, failed = await asyncio.to_thread(_bc_send_all, text)
+    return {"recipients": n, "ok": ok, "failed": failed}
+
+
+# ---- admin broadcast from the bot: /send ----
+_BC_PENDING = {}   # admin chat id -> {"text": str, "expires": float}: a preview waiting for the تأكيد tap
+_BC_TTL = 600      # the confirmation dies after 10 minutes
+_BC_LOCK = threading.Lock()
+
+
+def _bc_targets():
+    """Activated subscribers only, never the admin chat."""
+    return [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+
+
+def _bc_send_all(text):
+    """One message to every activated subscriber, paced. Returns (recipients, ok, failed)."""
+    targets = _bc_targets()
     ok = 0
     failed = 0
     for i, cid in enumerate(targets):
-        if await asyncio.to_thread(_tg_send, cid, text):
+        if _tg_send(cid, text):
             ok += 1
         else:
             failed += 1
         if i < len(targets) - 1:
-            await asyncio.sleep(0.08)  # ~12 messages a second, well under Telegram's limit
+            time.sleep(0.08)  # ~12 messages a second, well under Telegram's limit
     print(f"admin broadcast: {ok}/{len(targets)} ok, {failed} failed", flush=True)
-    return {"recipients": len(targets), "ok": ok, "failed": failed}
+    return len(targets), ok, failed
+
+
+def _tg_send_cmd(cid, txt, msg):
+    """Admin only: /send TEXT, or reply to any message with /send to use that message. Preview + count + a
+    تأكيد tap. Nothing goes out until the tap, and the confirmation expires."""
+    body = txt[len("/send"):].strip()
+    if not body:
+        rep = msg.get("reply_to_message") or {}
+        body = (rep.get("text") or rep.get("caption") or "").strip()
+    if not body:
+        _tg_send(cid, "ابعت الرسالة بعد الأمر، أو اعمل رد على أي رسالة واكتب /send.\n"
+                      "مثال: /send اجتماع المساهمين بكرة 11ص\n"
+                      "هيوريك معاينة وعدد المشتركين، ومش هيتبعت حاجة غير لما تدوس تأكيد.")
+        return
+    if len(body) > 4000:
+        _tg_send(cid, "الرسالة أطول من حد تليجرام (4000 حرف).")
+        return
+    n = len(_bc_targets())
+    with _BC_LOCK:
+        _BC_PENDING[cid] = {"text": body, "expires": time.time() + _BC_TTL}
+    kb = [[{"text": "✅ تأكيد", "callback_data": "bs:ok"},
+           {"text": "❌ إلغاء", "callback_data": "bs:no"}]]
+    _tg_send(cid, f"📣 هيوصل للمشتركين المفعّلين ({n}):\n\n{body}\n\n"
+                  f"مفيش حاجة هتتبعت غير لما تدوس تأكيد. التأكيد بيقف بعد 10 دقايق.", kb=kb)
 
 
 def _tg_deal(cid, txt):
@@ -2028,6 +2093,13 @@ def _tg_handle(msg):
         else:
             _tg_send(cid, "الأمر ده للأدمن بس.")
         return
+    if txt.startswith("/contact"):
+        _tg_send(cid, "للتواصل مع فريق SMC: @SMC_EGX\nابعت رسالتك على تليجرام وهنرد عليك في أقرب وقت.")
+        return
+    if txt.startswith("/send"):
+        if cid == _TG_ADMIN:
+            _tg_send_cmd(cid, txt, msg)
+        return  # admin only: nobody else gets an answer
     if txt.startswith("/check"):
         if cid == _TG_ADMIN or _sub_active(cid):
             _tg_check(cid, txt)
@@ -2339,6 +2411,7 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
 _TG_CMDS_USER = [
     ("start", "الاشتراك وبدء البوت"),
     ("scan", "مسح الأسهم (شراء فقط) على الفريم اللي تختاره"),
+    ("contact", "التواصل مع الدعم"),
 ]
 _TG_CMDS_ALL = _TG_CMDS_USER + [
     ("check", "تحليل سهم واحد مع شارت، مثال: /check TMGH"),
@@ -2348,6 +2421,7 @@ _TG_CMDS_ALL = _TG_CMDS_USER + [
     ("stop", "إيقاف الاشتراك"),
 ]
 _TG_CMDS_ADMIN = _TG_CMDS_ALL + [
+    ("send", "رسالة لكل المشتركين المفعّلين، بمعاينة وتأكيد قبل الإرسال"),
     ("signals", "تشغيل أو إيقاف الإشارات"),
     ("deal", "رسالة صفقة بشكل المشتركين ليك انت بس، مثال: /deal ORHD 11.2 11.6 12.1 13 10.4"),
     ("users", "المشتركين وحالتهم"),
