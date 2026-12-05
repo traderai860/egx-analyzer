@@ -2088,7 +2088,7 @@ def _tg_handle(msg):
         _tg_send(cid, "اتوقف اشتراكك ⛔ ابعت /start في أي وقت عشان ترجع.")
         return
     if txt:
-        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /scan للمسح • /check سهم لتحليل سهم واحد • /alert سهم سعر لتنبيه السعر • /alerts لعرض تنبيهاتك • /stop للإيقاف")
+        _tg_send(cid, "الأوامر المتاحة: /start للاشتراك • /scan للمسح • للتواصل: @SMC_EGX")
 
 
 def _tg_alert_cmd(cid, txt):
@@ -2335,16 +2335,19 @@ def _tg_signal(tf, e, kind, gate=True, owner=None, only=None, prefix=""):
         _tg_send(cid, txt, kb=(_sig_kb() if (cid == _TG_ADMIN and not owner and not only) else None))
 
 
+# Subscribers see only these two in the menu button. The rest still work when typed.
 _TG_CMDS_USER = [
     ("start", "الاشتراك وبدء البوت"),
     ("scan", "مسح الأسهم (شراء فقط) على الفريم اللي تختاره"),
+]
+_TG_CMDS_ALL = _TG_CMDS_USER + [
     ("check", "تحليل سهم واحد مع شارت، مثال: /check TMGH"),
     ("alert", "تنبيه سعر، مثال: /alert COMI 25.5"),
     ("alerts", "عرض تنبيهاتك"),
     ("delalert", "مسح تنبيه، مثال: /delalert 1 أو /delalert الكل"),
     ("stop", "إيقاف الاشتراك"),
 ]
-_TG_CMDS_ADMIN = _TG_CMDS_USER + [
+_TG_CMDS_ADMIN = _TG_CMDS_ALL + [
     ("signals", "تشغيل أو إيقاف الإشارات"),
     ("deal", "رسالة صفقة بشكل المشتركين ليك انت بس، مثال: /deal ORHD 11.2 11.6 12.1 13 10.4"),
     ("users", "المشتركين وحالتهم"),
