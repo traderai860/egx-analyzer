@@ -2,7 +2,7 @@
 import asyncio, time, math
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 try:
     from dotenv import load_dotenv; load_dotenv()
@@ -2968,6 +2968,14 @@ _OPS_LAST = {}
 _NOTICE_DONE = set()
 
 
+def _ds_json(obj, status=200):
+    """Tiny JSON answer for the scan trigger. cron-job.org records a job as failed when the response
+    body passes 64 KB and disables the job after 25 of those, so every branch here stays a few dozen
+    bytes. Separators are spaced on purpose: the GitHub workflow greps the body for '"started": true',
+    and FastAPI's default compact JSON would never match that pattern."""
+    return Response(content=_json.dumps(obj, ensure_ascii=False), media_type="application/json", status_code=status)
+
+
 @app.get("/api/daily-scan")
 async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     """External scheduler trigger (GitHub Actions cron, Sun-Thu ~15:00 Cairo, after the 14:30
@@ -2975,7 +2983,20 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     admin and all active approved subscribers. Protected by the DAILY_SCAN_SECRET env var and
     hidden as a plain 404 when it is unset or the key is wrong. Idempotent: one real run per
     trading day (force=1 overrides); the batch itself also dedupes via the persisted prev file.
-    admin=1 is the dry run: admin-only, marked as a test, and it does not advance the baseline."""
+    admin=1 is the dry run: admin-only, marked as a test, and it does not advance the baseline.
+    Every answer is a tiny JSON body with the same status codes as before (200 for started and for
+    every skip, 404 for a bad key, 500 for an unexpected error)."""
+    try:
+        # off the event loop: the holiday check fetches a daily bar from TradingView
+        return await asyncio.to_thread(_daily_scan_run, key, admin, force)
+    except HTTPException:
+        raise
+    except Exception as ex:
+        print(f"daily-scan: {type(ex).__name__}: {ex}", flush=True)
+        return _ds_json({"started": False, "reason": "error"}, 500)
+
+
+def _daily_scan_run(key, admin, force):
     import secrets as _sec
     secret = os.environ.get("DAILY_SCAN_SECRET", "")
     import hashlib as _hl
@@ -2985,22 +3006,22 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
     if not secret or not key or not (_sec.compare_digest(key, secret) or _sec.compare_digest(key, scan_tok)):
         raise HTTPException(404)
     if _SIG_PAUSED and not admin:
-        return {"started": False, "reason": "signals paused"}
+        return _ds_json({"started": False, "reason": "signals paused"})
     if not _egx_traded_today():
-        return {"started": False, "reason": "no EGX bar today (holiday or data unavailable)"}
+        return _ds_json({"started": False, "reason": "no EGX bar today (holiday or data unavailable)"})
     if not force:
         try:
             d = _json.loads(_TG_DAILY_FILE.read_text())
             if d.get("batch_date") == _tg_today() and not d.get("admin_only") and not d.get("pending"):
-                return {"started": False, "reason": "already ran today"}
+                return _ds_json({"started": False, "reason": "already ran today"})
         except Exception:
             pass
     _pscan = _pscan_state("1D")
     if _pscan["state"] in ("running", "prep"):
-        return {"started": False, "reason": "daily scan already running"}
+        return _ds_json({"started": False, "reason": "daily scan already running"})
     _pscan.update(state="prep", done=0, total=0, error="", batch=None, loop=True, admin_only=bool(admin), dry=False)
     threading.Thread(target=_pump_scan_job_safe, args=("1D",), daemon=True).start()
-    return {"started": True, "tf": "1D", "admin_only": bool(admin)}
+    return _ds_json({"started": True, "tf": "1D", "admin_only": bool(admin)})
 
 
 def _pscan_vis(s):
