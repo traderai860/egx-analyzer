@@ -30,13 +30,20 @@ function pen(c,rec,base){const segs=[],rings=[],fills=[];
  text(s,x,y,col,al){if(rec||!isFinite(x+y))return;c.save();c.font='11px system-ui';c.fillStyle=col||base.col;c.textAlign=al||'left';c.fillText(s,x,y);c.restore()}};
  return P}
 const THIN=1;
-const LVN=(k,L)=>{const r=window.LVS?LVS(k,L.map(l=>[l,lc(l)])):L.map(l=>[l,lc(l)]);CUR={};r.forEach(([l,c])=>CUR[l]=c);return r.map(x=>x[0])};
+const DASH={d:[6,4],o:[2,3]};
+let CS=null;
+const ld=l=>(CS&&DASH[CS[l]])||undefined;
+const SQO={n:8,grid:1,diag:1,circ:1,bg:1,cmaj:'#2962ff',cmin:'#787b86',cdia:'#ff9800',ccir:'#00bcd4'};
+const DEFO=window.__lvopt={fib:{bg:1,lab:1,pr:1},fibext:{bg:1,lab:1,pr:1},fibchannel:{bg:1,lab:1},fibfan:{lab:1},fibcircles:{bg:1,lab:1},gannbox:{bg:1,lab:1,diag:1},gannfan:{bg:0,lab:1,pr:1},gannsq:Object.assign({cross:1},SQO),gannsqfix:SQO};
+const OPT=(k,d)=>Object.assign({},DEFO[k],window.LVO?LVO(k,d):{});
+const LVN=(k,L,d)=>{const r=window.LVS?LVS(k,L.map(l=>[l,lc(l)]),d):L.map(l=>[l,lc(l)]);CUR={};CS={};r.forEach(([l,c,s])=>{CUR[l]=c;CS[l]=s});return r.map(x=>x[0])};
+const lbl=(o,l,pr)=>{const a=[];if(o.lab)a.push(fmtl(l));if(o.pr&&pr!=null)a.push(o.lab?`(${f(pr)})`:f(pr));return a.join(' ')};
 const fmtl=l=>String(+l.toFixed(3));
 
 function reg(id,def){XD.types[id]=def;NEED[id]=def.n}
 const padPts=(d,n)=>{const a=d.pts.slice();while(a.length<n)a.push(a[a.length-1]);return a};
 XD.draw=function(c,d,q0,sel){const T=XD.types[d.type],q=q0.slice();while(q.length<T.n)q.push(q[q.length-1]);
- CUR=null;const P=pen(c,false,{col:d.color||'#2962ff',w:d.lw||2});c.save();c.setLineDash([]);T.draw(P,d,q,padPts(d,T.n));c.restore();
+ CUR=null;CS=null;const P=pen(c,false,{col:d.color||'#2962ff',w:d.lw||2});c.save();c.setLineDash([]);T.draw(P,d,q,padPts(d,T.n));c.restore();
  if(sel){q0.forEach(p=>{c.fillStyle='#131722';c.strokeStyle=d.color||'#2962ff';c.lineWidth=2;c.beginPath();c.arc(p.x,p.y,5,0,7);c.fill();c.stroke()});
   if(d.type==='longpos'||d.type==='shortpos'){const hp=posStopHandle(d,q0);if(hp){c.fillStyle='#131722';c.strokeStyle='#ef5350';c.lineWidth=2;c.beginPath();c.arc(hp.x,hp.y,5,0,7);c.fill();c.stroke()}}}};
 const dseg2=(x,y,s)=>{const dx=s[2]-s[0],dy=s[3]-s[1],l=dx*dx+dy*dy;let t=l?((x-s[0])*dx+(y-s[1])*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(x-(s[0]+t*dx),y-(s[1]+t*dy))};
@@ -45,7 +52,7 @@ function posStopHandle(d,q0){const pts=padPts(d,2),ep=pts[0].p,tp=pts[1].p,sp=d.
 XD.hit=function(d,q0,x,y){if(d.id===D.sel){if(d.type==='longpos'||d.type==='shortpos'){const hp=posStopHandle(d,q0);if(hp&&Math.hypot(x-hp.x,y-hp.y)<=9)return{h:'stop'}}
  for(let i=0;i<q0.length;i++)if(Math.hypot(x-q0[i].x,y-q0[i].y)<=9)return{h:i}}
  const T=XD.types[d.type],q=q0.slice();while(q.length<T.n)q.push(q[q.length-1]);
- CUR=null;const P=pen(null,true,{col:'',w:1});T.draw(P,d,q,padPts(d,T.n));
+ CUR=null;CS=null;const P=pen(null,true,{col:'',w:1});T.draw(P,d,q,padPts(d,T.n));
  for(const s of P.segs)if(dseg2(x,y,s)<=7)return{b:1};
  for(const r of P.rings)if(Math.abs(Math.hypot(x-r[0],y-r[1])-r[2])<=7)return{b:1};
  for(const fp of P.fills)if(inPoly2(x,y,fp))return{b:1};
@@ -58,15 +65,15 @@ const FANL=[.25,.382,.5,.618,.75,1];
 const CIRL=[.236,.382,.5,.618,.786,1,1.618,2.618];
 
 /* ---- Fibonacci tools ---- */
-reg('fibext',{n:3,draw(P,d,q,p){const[a,b,c]=p,[qa,qb,qc]=q,x1=qc.x,x2=x1+Math.max(140,Math.abs(qb.x-qa.x)),L=LVN('fibext',FEXT);
+reg('fibext',{n:3,draw(P,d,q,p){const[a,b,c]=p,[qa,qb,qc]=q,x1=qc.x,x2=x1+Math.max(140,Math.abs(qb.x-qa.x)),L=LVN('fibext',FEXT,d),o=OPT('fibext',d);
  P.line(qa.x,qa.y,qb.x,qb.y,{col:'#787b86',dash:[4,4],w:THIN});P.line(qb.x,qb.y,qc.x,qc.y,{col:'#787b86',dash:[4,4],w:THIN});
  let py=null;L.forEach(l=>{const pr=c.p+(b.p-a.p)*l,y=Y(pr);if(y==null)return;
-  if(py!=null)P.poly([{x:x1,y:py},{x:x2,y:py},{x:x2,y},{x:x1,y}],{fill:lc(l),fa:.07,nostroke:true});
-  P.line(x1,y,x2,y,{col:lc(l),w:THIN});P.text(`${fmtl(l)} (${f(pr)})`,x1+4,y-3,lc(l));py=y})}});
-reg('fibchannel',{n:3,draw(P,d,q){const[qa,qb,qc]=q,dxx=qb.x-qa.x||1e-6,ya=qa.y+(qb.y-qa.y)*(qc.x-qa.x)/dxx,dy=qc.y-ya,L=LVN('fibchannel',FCHAN);
+  if(py!=null&&o.bg)P.poly([{x:x1,y:py},{x:x2,y:py},{x:x2,y},{x:x1,y}],{fill:lc(l),fa:.07,nostroke:true});
+  P.line(x1,y,x2,y,{col:lc(l),w:THIN,dash:ld(l)});P.text(lbl(o,l,pr),x1+4,y-3,lc(l));py=y})}});
+reg('fibchannel',{n:3,draw(P,d,q){const[qa,qb,qc]=q,dxx=qb.x-qa.x||1e-6,ya=qa.y+(qb.y-qa.y)*(qc.x-qa.x)/dxx,dy=qc.y-ya,L=LVN('fibchannel',FCHAN,d),oo=OPT('fibchannel',d);
  let prev=null;L.forEach(l=>{const o=dy*l;
-  if(prev!=null)P.poly([{x:qa.x,y:qa.y+prev},{x:qb.x,y:qb.y+prev},{x:qb.x,y:qb.y+o},{x:qa.x,y:qa.y+o}],{fill:lc(l),fa:.07,nostroke:true,close:true});
-  P.line(qa.x,qa.y+o,qb.x,qb.y+o,{col:lc(l),w:l===0||l===1?2:THIN});P.text(fmtl(l),qb.x+4,qb.y+o+3,lc(l));prev=o})}});
+  if(prev!=null&&oo.bg)P.poly([{x:qa.x,y:qa.y+prev},{x:qb.x,y:qb.y+prev},{x:qb.x,y:qb.y+o},{x:qa.x,y:qa.y+o}],{fill:lc(l),fa:.07,nostroke:true,close:true});
+  P.line(qa.x,qa.y+o,qb.x,qb.y+o,{col:lc(l),w:l===0||l===1?2:THIN,dash:ld(l)});P.text(oo.lab?fmtl(l):'',qb.x+4,qb.y+o+3,lc(l));prev=o})}});
 reg('fibtime',{n:2,draw(P,d,q,p){const la=t2l(p[0].t),lb=t2l(p[1].t),u=lb-la;if(Math.abs(u)<1e-6)return;
  P.line(q[0].x,q[0].y,q[1].x,q[0].y,{col:'#787b86',dash:[4,4],w:THIN});
  let px=null;[0,1,2,3,5,8,13,21,34,55,89].forEach((n,i)=>{const x=xL(la+n*u);if(x==null)return;
@@ -77,15 +84,15 @@ reg('fibtimeext',{n:3,draw(P,d,q,p){const la=t2l(p[0].t),lb=t2l(p[1].t),lcc=t2l(
  [0,.382,.5,.618,1,1.382,1.618,2,2.618,3,4.236].forEach(l=>{const x=xL(lcc+u*l);if(x==null)return;P.line(x,0,x,H(),{col:lc(l),w:THIN});P.text(fmtl(l),x+3,14,lc(l))})}});
 reg('fibfan',{n:2,draw(P,d,q){const[a,b]=q,dx=b.x-a.x,dy=b.y-a.y;
  P.poly([a,{x:b.x,y:a.y},b,{x:a.x,y:b.y}],{col:'#787b86',dash:[3,4],w:THIN,close:true});
- LVN('fibfan',FANL).forEach(l=>{const c=lc(l);
-  P.ray(a,{x:b.x,y:a.y+dy*l},{col:c,w:THIN});P.ray(a,{x:a.x+dx*l,y:b.y},{col:c,w:THIN});
-  P.text(fmtl(l),b.x+4,a.y+dy*l+3,c);P.text(fmtl(l),a.x+dx*l-6,b.y+(dy>=0?12:-4),c)});
+ const o=OPT('fibfan',d);LVN('fibfan',FANL,d).forEach(l=>{const c=lc(l),dd=ld(l);
+  P.ray(a,{x:b.x,y:a.y+dy*l},{col:c,w:THIN,dash:dd});P.ray(a,{x:a.x+dx*l,y:b.y},{col:c,w:THIN,dash:dd});
+  if(o.lab){P.text(fmtl(l),b.x+4,a.y+dy*l+3,c);P.text(fmtl(l),a.x+dx*l-6,b.y+(dy>=0?12:-4),c)}});
  P.ray(a,b,{col:'#787b86',w:THIN})}});
 reg('fibcircles',{n:2,draw(P,d,q){const[a,b]=q,cx=(a.x+b.x)/2,cy=(a.y+b.y)/2,r0=Math.hypot(b.x-a.x,b.y-a.y)/2;
  P.line(a.x,a.y,b.x,b.y,{col:'#787b86',dash:[4,4],w:THIN});
- const CL=LVN('fibcircles',CIRL);
- CL.forEach(l=>P.circle(cx,cy,r0*l,{col:lc(l),w:THIN,fill:lc(l),fa:.03}));
- CL.forEach(l=>P.text(fmtl(l),cx+r0*l+3,cy-3,lc(l)))}});
+ const o=OPT('fibcircles',d),CL=LVN('fibcircles',CIRL,d);
+ CL.forEach(l=>P.circle(cx,cy,r0*l,{col:lc(l),w:THIN,fill:o.bg?lc(l):undefined,fa:.03,dash:ld(l)}));
+ if(o.lab)CL.forEach(l=>P.text(fmtl(l),cx+r0*l+3,cy-3,lc(l)))}});
 reg('fibspiral',{n:2,draw(P,d,q){const[a,b]=q,r0=Math.hypot(b.x-a.x,b.y-a.y);if(r0<2)return;const th0=Math.atan2(b.y-a.y,b.x-a.x),pts=[];
  for(let th=th0-5*Math.PI;th<=th0+1.5*Math.PI;th+=.06){const r=r0*Math.pow(PHI,(th-th0)*2/Math.PI);if(r>6000)break;pts.push({x:a.x+r*Math.cos(th),y:a.y+r*Math.sin(th)})}
  P.poly(pts,{});P.line(a.x,a.y,b.x,b.y,{col:'#787b86',dash:[4,4],w:THIN})}});
@@ -103,34 +110,36 @@ reg('pitchfan',{n:3,draw(P,d,q){const[a,b,c]=q,L=[0,.236,.382,.5,.618,.786,1],fa
 /* ---- Gann tools ---- */
 const GL0=[0,.25,.382,.5,.618,.75,1];
 const D_=window.__lvdef=window.__lvdef||{};[['fibext',FEXT],['fibchannel',FCHAN],['fibfan',FANL],['fibcircles',CIRL],['gannbox',GL0]].forEach(([k,L])=>D_[k]=L.map(l=>[l,lc(l)]));
-reg('gannbox',{n:2,draw(P,d,q){const GL=LVN('gannbox',GL0),[a,b]=q,x1=a.x,y1=a.y,x2=b.x,y2=b.y,X_=l=>x1+(x2-x1)*l,Y_=l=>y1+(y2-y1)*l;
- for(let i=1;i<GL.length;i++)P.poly([{x:X_(GL[i-1]),y:y1},{x:X_(GL[i]),y:y1},{x:X_(GL[i]),y:y2},{x:X_(GL[i-1]),y:y2}],{fill:lc(GL[i]),fa:i%2?.07:.03,nostroke:true});
- GL.forEach(l=>{P.line(x1,Y_(l),x2,Y_(l),{col:lc(l),w:THIN});P.line(X_(l),y1,X_(l),y2,{col:lc(l),w:THIN});
-  P.text(fmtl(l),x1-4,Y_(l)+3,lc(l),'right');P.text(fmtl(l),X_(l)-6,y1-4,lc(l))});
- [.25,.5,.75].forEach(l=>{P.line(x1,y1,x2,Y_(l),{col:'#9c27b0',a:.7,w:THIN});P.line(x1,y1,X_(l),y2,{col:'#9c27b0',a:.7,w:THIN});P.line(x2,y2,x1,Y_(1-l),{col:'#00bcd4',a:.7,w:THIN});P.line(x2,y2,X_(1-l),y1,{col:'#00bcd4',a:.7,w:THIN})});
+reg('gannbox',{n:2,draw(P,d,q){const o=OPT('gannbox',d),GL=LVN('gannbox',GL0,d),[a,b]=q,x1=a.x,y1=a.y,x2=b.x,y2=b.y,X_=l=>x1+(x2-x1)*l,Y_=l=>y1+(y2-y1)*l;
+ if(o.bg)for(let i=1;i<GL.length;i++)P.poly([{x:X_(GL[i-1]),y:y1},{x:X_(GL[i]),y:y1},{x:X_(GL[i]),y:y2},{x:X_(GL[i-1]),y:y2}],{fill:lc(GL[i]),fa:i%2?.07:.03,nostroke:true});
+ GL.forEach(l=>{P.line(x1,Y_(l),x2,Y_(l),{col:lc(l),w:THIN,dash:ld(l)});P.line(X_(l),y1,X_(l),y2,{col:lc(l),w:THIN,dash:ld(l)});
+  if(o.lab){P.text(fmtl(l),x1-4,Y_(l)+3,lc(l),'right');P.text(fmtl(l),X_(l)-6,y1-4,lc(l))}});
+ if(o.diag)[.25,.5,.75].forEach(l=>{P.line(x1,y1,x2,Y_(l),{col:'#9c27b0',a:.7,w:THIN});P.line(x1,y1,X_(l),y2,{col:'#9c27b0',a:.7,w:THIN});P.line(x2,y2,x1,Y_(1-l),{col:'#00bcd4',a:.7,w:THIN});P.line(x2,y2,X_(1-l),y1,{col:'#00bcd4',a:.7,w:THIN})});
  P.line(x1,y1,x2,y2,{col:'#ff9800',w:2});P.line(x1,y2,x2,y1,{col:'#ff9800',w:2})}});
-reg('gannsq',{n:2,draw(P,d,q){const[a,b]=q,x1=a.x,y1=a.y,x2=b.x,y2=b.y,N=8,X_=l=>x1+(x2-x1)*l,Y_=l=>y1+(y2-y1)*l;
- for(let i=0;i<=N;i++){const l=i/N,mj=i%2===0;P.line(x1,Y_(l),x2,Y_(l),{col:mj?'#2962ff':'#787b86',w:THIN,a:mj?1:.5});P.line(X_(l),y1,X_(l),y2,{col:mj?'#2962ff':'#787b86',w:THIN,a:mj?1:.5})}
- P.poly([a,{x:x2,y:y1},b,{x:x1,y:y2}],{col:d.color||'#2962ff',w:2,close:true,fill:d.color||'#2962ff',fa:.04});
- P.line(x1,y1,x2,y2,{col:'#ff9800',w:2});P.line(x1,y2,x2,y1,{col:'#ff9800',w:2});
+reg('gannsq',{n:2,draw(P,d,q){const o=OPT('gannsq',d),[a,b]=q,x1=a.x,y1=a.y,x2=b.x,y2=b.y,N=Math.max(2,Math.min(24,Math.round(o.n)||8)),X_=l=>x1+(x2-x1)*l,Y_=l=>y1+(y2-y1)*l;
+ if(o.grid)for(let i=0;i<=N;i++){const l=i/N,mj=i%2===0,gc=mj?o.cmaj:o.cmin;P.line(x1,Y_(l),x2,Y_(l),{col:gc,w:THIN,a:mj?1:.5});P.line(X_(l),y1,X_(l),y2,{col:gc,w:THIN,a:mj?1:.5})}
+ P.poly([a,{x:x2,y:y1},b,{x:x1,y:y2}],{col:d.color||'#2962ff',w:2,close:true,fill:o.bg?(d.color||'#2962ff'):undefined,fa:.04});
+ if(o.diag){P.line(x1,y1,x2,y2,{col:o.cdia,w:2});P.line(x1,y2,x2,y1,{col:o.cdia,w:2})}
  const cx=(x1+x2)/2,cy=(y1+y2)/2,rx=Math.abs(x2-x1)/2,ry=Math.abs(y2-y1)/2;
- if(rx>1&&ry>1){const pts=[];for(let t=0;t<=6.3;t+=.1)pts.push({x:cx+rx*Math.cos(t),y:cy+ry*Math.sin(t)});P.poly(pts,{col:'#00bcd4',w:THIN})}
- P.line(x1,cy,x2,cy,{col:'#f23645',w:THIN});P.line(cx,y1,cx,y2,{col:'#f23645',w:THIN})}});
-reg('gannsqfix',{n:2,draw(P,d,q){const[a,b]=q,s=Math.max(Math.abs(b.x-a.x),Math.abs(b.y-a.y)),sx=b.x>=a.x?1:-1,sy=b.y>=a.y?1:-1,x1=a.x,y1=a.y,x2=a.x+sx*s,y2=a.y+sy*s,N=8,X_=l=>x1+(x2-x1)*l,Y_=l=>y1+(y2-y1)*l;
- for(let i=0;i<=N;i++){const l=i/N,mj=i%2===0;P.line(x1,Y_(l),x2,Y_(l),{col:mj?'#2962ff':'#787b86',w:THIN,a:mj?1:.5});P.line(X_(l),y1,X_(l),y2,{col:mj?'#2962ff':'#787b86',w:THIN,a:mj?1:.5})}
- P.poly([{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}],{col:d.color||'#2962ff',w:2,close:true,fill:d.color||'#2962ff',fa:.04});
- P.line(x1,y1,x2,y2,{col:'#ff9800',w:2});P.line(x1,y2,x2,y1,{col:'#ff9800',w:2});
- P.circle((x1+x2)/2,(y1+y2)/2,s/2,{col:'#00bcd4',w:THIN})}});
+ if(rx>1&&ry>1){const pts=[];for(let t=0;t<=6.3;t+=.1)pts.push({x:cx+rx*Math.cos(t),y:cy+ry*Math.sin(t)});if(o.circ)P.poly(pts,{col:o.ccir,w:THIN})}
+ if(o.cross){P.line(x1,cy,x2,cy,{col:'#f23645',w:THIN});P.line(cx,y1,cx,y2,{col:'#f23645',w:THIN})}}});
+reg('gannsqfix',{n:2,draw(P,d,q){const o=OPT('gannsqfix',d),[a,b]=q,s=Math.max(Math.abs(b.x-a.x),Math.abs(b.y-a.y)),sx=b.x>=a.x?1:-1,sy=b.y>=a.y?1:-1,x1=a.x,y1=a.y,x2=a.x+sx*s,y2=a.y+sy*s,N=Math.max(2,Math.min(24,Math.round(o.n)||8)),X_=l=>x1+(x2-x1)*l,Y_=l=>y1+(y2-y1)*l;
+ if(o.grid)for(let i=0;i<=N;i++){const l=i/N,mj=i%2===0,gc=mj?o.cmaj:o.cmin;P.line(x1,Y_(l),x2,Y_(l),{col:gc,w:THIN,a:mj?1:.5});P.line(X_(l),y1,X_(l),y2,{col:gc,w:THIN,a:mj?1:.5})}
+ P.poly([{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}],{col:d.color||'#2962ff',w:2,close:true,fill:o.bg?(d.color||'#2962ff'):undefined,fa:.04});
+ if(o.diag){P.line(x1,y1,x2,y2,{col:o.cdia,w:2});P.line(x1,y2,x2,y1,{col:o.cdia,w:2})}
+ if(o.circ)P.circle((x1+x2)/2,(y1+y2)/2,s/2,{col:o.ccir,w:THIN})}});
 const GFAN=[[8,1,'#f23645'],[4,1,'#ff9800'],[3,1,'#ffeb3b'],[2,1,'#4caf50'],[1,1,'#2962ff'],[1,2,'#00bcd4'],[1,3,'#9c27b0'],[1,4,'#e91e63'],[1,8,'#787b86']];
 D_.gannfan=GFAN;
 const inkOn=c=>{const m=/^#([0-9a-f]{6})$/i.exec(c||'');if(!m)return '#fff';const n=parseInt(m[1],16);return (0.299*(n>>16)+0.587*((n>>8)&255)+0.114*(n&255))>150?'#000':'#fff'};
-reg('gannfan',{n:2,draw(P,d,q){const[a,b]=q,dx=b.x-a.x,dy=b.y-a.y;if(Math.abs(dx)<1e-6)return;const dir=dx>0?1:-1,base=dy/dx,labs=[];
- (window.LVS?LVS('gannfan',GFAN):GFAN).forEach(([u,v,col])=>{const sl=base*u/v;P.line(a.x,a.y,a.x+dir*5000,a.y+dir*5000*sl,{col,w:u===1&&v===1?2:THIN});
-  const txt=`${fmtl(u)}x${fmtl(v)}`,w0=txt.length*7+78,ex=dir>0?W()-6:6;let lx=ex,ly=a.y+(ex-a.x)*sl;
+reg('gannfan',{n:2,draw(P,d,q){const[a,b]=q,dx=b.x-a.x,dy=b.y-a.y;if(Math.abs(dx)<1e-6)return;const dir=dx>0?1:-1,base=dy/dx,labs=[],ln=[],o=OPT('gannfan',d),far=5000;
+ (window.LVS?LVS('gannfan',GFAN,d):GFAN).forEach(([u,v,col,ls])=>{const sl=base*u/v;ln.push({sl,col});P.line(a.x,a.y,a.x+dir*far,a.y+dir*far*sl,{col,w:u===1&&v===1?2:THIN,dash:DASH[ls]});
+  if(!o.lab&&!o.pr)return;
+  const txt=`${fmtl(u)}x${fmtl(v)}`,w0=(o.lab?txt.length*7:0)+(o.pr?78:0)+12,ex=dir>0?W()-6:6;let lx=ex,ly=a.y+(ex-a.x)*sl;
   const lo=14,hi=H()-14;if(ly<lo||ly>hi){ly=Math.max(lo,Math.min(hi,ly));lx=Math.abs(sl)>1e-6?a.x+(ly-a.y)/sl:ex}
   labs.push({txt,col,x:Math.max(4,Math.min(W()-w0-4,dir>0?lx-w0:lx)),y:ly})});
+ if(o.bg){ln.sort((m,n)=>m.sl-n.sl);for(let i=1;i<ln.length;i++)P.poly([a,{x:a.x+dir*far,y:a.y+dir*far*ln[i-1].sl},{x:a.x+dir*far,y:a.y+dir*far*ln[i].sl}],{fill:ln[i].col,fa:.06,nostroke:true})}
  labs.sort((m,n)=>m.y-n.y);for(let i=1;i<labs.length;i++)if(labs[i].y-labs[i-1].y<21)labs[i].y=labs[i-1].y+21;
- labs.forEach(l=>{const pr=toP(l.y);P.label(l.txt+(pr==null?'':'  '+f(pr)),l.x,l.y,l.col,inkOn(l.col))})}});
+ labs.forEach(l=>{const pr=o.pr?toP(l.y):null,s=(o.lab?l.txt:'')+(pr==null?'':(o.lab?'  ':'')+f(pr));if(s)P.label(s,l.x,l.y,l.col,inkOn(l.col))})}});
 
 
 /* ---- batch 2: lines, channels, pitchforks ---- */
