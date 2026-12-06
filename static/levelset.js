@@ -107,6 +107,7 @@ window.LVD={has:t=>!!SPEC[t],open};
 /* كليك يمين على رسمة فيبو/جان = نفس الإعدادات */
 if(typeof wrap!=='undefined')wrap.addEventListener('contextmenu',e=>{
  if(D.creating||D.tool!=='cursor'||inUI(e))return;const{x,y}=rel(e);if(!inPane(x,y))return;
- const h=hitAll(x,y);if(!h||!SPEC[h.d.type])return;
- e.preventDefault();D.sel=h.d.id;selUI();const o=$('dset');if(o)o.remove();open(h.d)});
+ const h=hitAll(x,y);if(!h)return;
+ const rc=window.RCT&&RCT.has(h.d.type),lv=!!SPEC[h.d.type];if(!rc&&!lv)return;
+ e.preventDefault();D.sel=h.d.id;selUI();const o=$('dset');if(o)o.remove();if(rc)RCT.open(h.d);else open(h.d)});
 })();
