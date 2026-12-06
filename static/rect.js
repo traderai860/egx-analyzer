@@ -92,7 +92,7 @@ function open(d){
  const row=(l,el)=>{const r=document.createElement('div');r.className='lr';const s=document.createElement('span');s.textContent=l;s.style.cssText='width:74px;color:#9aa0ad;text-align:right';
   r.append(s);const w=document.createElement('div');w.style.cssText='flex:1;display:flex;gap:6px;align-items:center;flex-wrap:wrap';if(el)w.appendChild(el);r.appendChild(w);body.appendChild(r);return w};
  const tog=(label,get,set)=>{const r=document.createElement('label');r.className='ro';const s=document.createElement('span');s.textContent=label;
-  const x=document.createElement('input');x.type='checkbox';x.checked=!!get();r.append(s,x);
+  const x=document.createElement('input');x.type='checkbox';x.checked=!!get();x.style.accentColor='#2962ff';r.append(s,x);
   x.onchange=()=>{set(x.checked);commit()};body.appendChild(r);return x};
  const seg=(opts,get,set)=>{const w=document.createElement('div');w.style.cssText='display:flex;gap:4px;flex-wrap:wrap';
   opts.forEach(([v,t])=>{const b=document.createElement('button');b.textContent=t;
@@ -130,8 +130,8 @@ function open(d){
   tog('إظهار التعبئة',()=>!d.nf,v=>{if(v)delete d.nf;else d.nf=1});
 
   sec('التمديد');
-  row('الاتجاه',seg([[0,'لأقصى اليمين ⟶'],[1,'لأقصى الشمال ⟵']],()=>d.xr?1:(d.xl?2:0),
-   v=>{if(v===0){delete d.xl}else if(v===1){d.xr=1;delete d.xl}else{d.xl=1;delete d.xr}}));
+  tog('تمديد لليمين ⟶',()=>!!d.xr,v=>{if(v)d.xr=1;else delete d.xr});
+  tog('تمديد للشمال ⟵',()=>!!d.xl,v=>{if(v)d.xl=1;else delete d.xl});
 
   sec('الأسعار');
   const p1=Math.max(d.pts[0].p,d.pts[1].p),p2=Math.min(d.pts[0].p,d.pts[1].p);
@@ -149,7 +149,7 @@ function open(d){
   row('حجم/لون',seg([10,12,14,16,20].map(n=>[n,n]),()=>d.tfs||12,v=>{if(v===12)delete d.tfs;else d.tfs=v}));
   const tc=colr(()=>d.tc||d.color,v=>{d.tc=v});row('لون النص',tc);
   const wb=row('النمط',null);
-  const mkT=(t,get,set)=>{const b=document.createElement('button');b.textContent=t;
+  const mkT=(t,get,set)=>{const b=document.createElement('button');b.innerHTML=t;
    b.style.cssText='padding:5px 9px;border-radius:6px;border:1px solid #2a2e39;background:'+(get()?'#2962ff':'#131722')+';color:#fff;font:inherit;cursor:pointer';
    b.onclick=()=>{set();commit();build()};wb.appendChild(b)};
   mkT('<b>B</b>',()=>d.tb!==0,()=>{if(d.tb===0)delete d.tb;else d.tb=0});
@@ -174,6 +174,7 @@ function open(d){
  ft.appendChild(dl);
 
  p.append(hd,body,ft);document.body.appendChild(p);
+ p.querySelectorAll('input[type=checkbox]').forEach(x=>x.style.accentColor='#2962ff');
  p.addEventListener('pointerdown',e=>e.stopPropagation());
  p.addEventListener('keydown',e=>e.stopPropagation());
  $('rcx').onclick=()=>p.remove();
