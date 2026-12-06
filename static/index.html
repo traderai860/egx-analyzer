@@ -845,6 +845,13 @@ window.addEventListener('keydown',e=>{modKeys(e);if(/INPUT|TEXTAREA|SELECT/.test
  const kl=e.key.toLowerCase();
  if((e.ctrlKey||e.metaKey)&&kl==='z'&&!e.shiftKey){undoDr();e.preventDefault();return}
  if((e.ctrlKey||e.metaKey)&&(kl==='y'||(e.shiftKey&&kl==='z'))){redoDr();e.preventDefault();return}
+ if((e.ctrlKey||e.metaKey)&&kl==='a'&&!e.shiftKey&&!e.altKey){
+  const t=e.target;if(t&&t.closest&&t.closest('#dset,.lvd,#tplmenu,#ind,#emo,#keyshelp,input,textarea,select,[contenteditable=true]'))return;
+  if(D.creating||D.hidden)return;
+  const ids=D.list.filter(d=>!d.temp&&!lyOff(d)).map(d=>d.id);if(!ids.length)return;
+  MS.clear();ids.slice(1).forEach(i=>MS.add(i));D.sel=ids[0];
+  if(D.tool!=='cursor'){D.tool='cursor';toolUI()}
+  selUI();dirty=true;toast&&toast('✅ اتحدد '+ids.length+' رسمة — Delete يمسحهم، والسحب من أي واحدة ينقلهم مع بعض');e.preventDefault();return}
  if((e.ctrlKey||e.metaKey)&&kl==='s'){if(window.EGXBackup)EGXBackup.saveNow();else exportDr();e.preventDefault();return}
  if((e.ctrlKey||e.metaKey)&&kl==='c'&&D.sel){const d=D.list.find(x=>x.id===D.sel);if(d){CLIP=JSON.parse(JSON.stringify(d));e.preventDefault()}return}
  if((e.ctrlKey||e.metaKey)&&kl==='v'&&CLIP){const n=JSON.parse(JSON.stringify(CLIP));n.id=uid();
