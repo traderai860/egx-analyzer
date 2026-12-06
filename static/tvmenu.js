@@ -122,9 +122,9 @@ $('twx').onclick=()=>{MENU.style.display='none'};
 /* ---- لازم البانل يفضل جوه الشاشة (خصوصًا على الموبايل) ---- */
 function clamp(){
  if(MENU.style.display!=='block')return;
- const w=MENU.offsetWidth,vw=window.innerWidth;
+ const w=MENU.offsetWidth,vw=document.documentElement.clientWidth||window.innerWidth;
  const l=Math.max(4,Math.min(parseFloat(MENU.style.left)||0,vw-w-6));
- MENU.style.left=l+'px';
+ MENU.style.left=l+'px';MENU.style.right='auto';
  MENU.style.top=Math.max(44,Math.min(44,window.innerHeight-MENU.offsetHeight-6))+'px'}
 const ib=$('indbtn'),orig=ib&&ib.onclick;
 if(ib)ib.onclick=function(e){if(orig)orig.call(this,e);clamp()};
