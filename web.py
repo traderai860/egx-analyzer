@@ -2182,7 +2182,9 @@ def _tg_handle(msg):
         return  # admin only: nobody else gets an answer
     if txt.startswith("/check"):
         if cid == _TG_ADMIN or _sub_active(cid):
-            _tg_check(cid, txt)
+            # a /check fetches live data: keep it off the poll thread like /alert,
+            # or one slow lookup holds up everybody else's messages
+            threading.Thread(target=_tg_check, args=(cid, txt), daemon=True).start()
         else:
             _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
         return
@@ -2399,6 +2401,10 @@ def _tg_poll():
             fails = 0
             for u in r.json().get("result", []):
                 offset = u["update_id"] + 1
+                m = u.get("message") or {}
+                cb = u.get("callback_query") or {}
+                who = (m.get("chat") or {}).get("id") or ((cb.get("message") or {}).get("chat") or {}).get("id") or ""
+                t0 = time.time()
                 try:
                     if u.get("message"):
                         _tg_handle(u["message"])
@@ -2406,6 +2412,9 @@ def _tg_poll():
                         _tg_callback(u["callback_query"])
                 except Exception as ex:
                     print(f"tg: handle error {type(ex).__name__}: {ex}", flush=True)
+                txt0 = (m.get("text") or "").strip()
+                what = (txt0.split()[0].split("@")[0][:20] if txt0.startswith("/") else ("text" if txt0 else "")) or ("cb:" + (cb.get("data") or "").split(":")[0][:16] if cb else "other")
+                print(f"tg: upd {what} chat={who} {int((time.time() - t0) * 1000)}ms", flush=True)
         except Exception as ex:
             fails += 1
             if fails <= 5 or fails % 20 == 0:
