@@ -791,7 +791,7 @@ const UIQ='#selbar,#tplmenu,#ind,#emo,#left,#flyout,#favbar,#panel,#wl,#stocks,#
 const inUI=e=>!!(e.target&&e.target.closest&&e.target.closest(UIQ));
 /* ---- كليك يمين / ضغط طويل: قائمة زي TradingView للرسومات (قص، نسخ، لصق، تكرار، قفل، إخفاء، إعدادات، حذف) ---- */
 (function(){
-let CLIP=null,MENU=null,MD=null,MP=null;
+let MENU=null,MD=null,MP=null;   // CLIP is the app's global clipboard (Ctrl+C/V) — shared, not duplicated
 const ic={cut:'✂',copy:'⧉',paste:'📋',clone:'📑',lock:'🔒',unlock:'🔓',hide:'🙈',show:'👁',set:'⚙️',del:'🗑'};
 const css=document.createElement('style');css.textContent=`#ctxmenu{position:fixed;z-index:90;min-width:198px;background:#1e222d;border:1px solid #2a2e39;border-radius:8px;padding:4px;box-shadow:0 8px 24px #000b;direction:rtl;color:#d1d4dc;font:13px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none}
 #ctxmenu .cx{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;border-radius:5px;padding:7px 8px;color:#d1d4dc;font:inherit;cursor:pointer;text-align:right}
@@ -808,7 +808,7 @@ function row(a,i,t,h,off){return `<button class="cx${off?' off':''}" data-a="${a
 function openMenu(x,y,d){closeMenu();MD=d||null;
  const pt=toT(x),pp=toP(y);MP=(pt==null||pp==null)?null:{t:pt,p:pp};
  const lk=!!(d&&d.lock);let h='';
- if(d){h=row('cut',ic.cut,'قص','Ctrl+X',lk)+row('copy',ic.copy,'نسخ','Ctrl+C')+row('paste',ic.paste,'لصق','Ctrl+V',!CLIP)+row('clone',ic.clone,'تكرار','Ctrl+D')
+ if(d){h=row('cut',ic.cut,'قص','',lk)+row('copy',ic.copy,'نسخ','Ctrl+C')+row('paste',ic.paste,'لصق','Ctrl+V',!CLIP)+row('clone',ic.clone,'تكرار','')
   +'<div class="cxs"></div>'+row('lock',lk?ic.unlock:ic.lock,lk?'فتح القفل':'قفل')+row('hide',d.hid?ic.show:ic.hide,d.hid?'إظهار':'إخفاء')+row('set',ic.set,'إعدادات')
   +'<div class="cxs"></div>'+row('del',ic.del,'حذف','Del',lk)}
  else h=row('paste',ic.paste,'لصق','Ctrl+V',!CLIP)+'<div class="cxs"></div>'+row('clear',ic.del,'إزالة كل الرسومات','',!D.list.filter(x=>!x.temp).length);
@@ -850,17 +850,6 @@ wrap.addEventListener('pointermove',e=>{if(LP&&Math.hypot(e.clientX-LP.cx,e.clie
 wrap.addEventListener('pointerup',lpOff,true);wrap.addEventListener('pointercancel',lpOff,true);
 document.addEventListener('pointerdown',e=>{if(MENU&&!MENU.contains(e.target))closeMenu()},true);
 addEventListener('keydown',e=>{if(MENU&&e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu()}},true);
-addEventListener('keydown',e=>{
- if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.altKey)return;
- const ae=document.activeElement;if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;
- const k=(e.key||'').toLowerCase();if(k!=='c'&&k!=='x'&&k!=='v'&&k!=='d')return;
- const d=D.list.find(x=>x.id===D.sel);
- if(k==='v'){if(CLIP){closeMenu();MP=(S.cx!=null&&S.cy!=null)?{t:toT(S.cx),p:toP(S.cy)}:null;doPaste();e.preventDefault()}return}
- if(!d)return;
- if(k==='c'){CLIP=JSON.parse(JSON.stringify(d));e.preventDefault();toast&&toast('📋 اتنسخت')}
- else if(k==='x'){if(d.lock)return;CLIP=JSON.parse(JSON.stringify(d));D.list=D.list.filter(x=>x.id!==d.id);D.sel=null;MS.clear();saveDr();selUI();dirty=true;e.preventDefault();toast&&toast('✂️ اتقصت')}
- else if(k==='d'){if(typeof cloneDr==='function')cloneDr(d);e.preventDefault();toast&&toast('📑 اتكررت')}
-},true);
 addEventListener('resize',()=>closeMenu());addEventListener('scroll',()=>closeMenu(),true);
 })();
 function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))return;const{x,y}=rel(e);if(e.button>0)return;
