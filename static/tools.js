@@ -180,10 +180,28 @@ reg('modschiff',{n:3,draw(P,d,q){fork(P,d,q,'mod')}});
 /* ---- batch 3: patterns, forecasting, measure, shapes, annotations ---- */
 XD.textTypes=['note','comment','signpost'];
 ['note','comment','signpost','arrowup','arrowdown','flag','pin','pricelabel'].forEach(t=>ONE.push(t));
+/* harmonic ratios of an XABCD, measured the way TradingView's tool measures them: B = AB/XA,
+   C = BC/AB, D = CD/BC, and the A-to-D swing against XA (the ratio that names the pattern).
+   Screen y is linear in price, so |dy| ratios are price ratios. */
+function harmRat(q){const dy=(a,b)=>Math.abs(q[b].y-q[a].y),xa=dy(0,1),ab=dy(1,2),bc=dy(2,3),cd=dy(3,4),ad=dy(1,4);
+ return (xa>1e-9&&ab>1e-9&&bc>1e-9)?{b:ab/xa,c:bc/ab,d:cd/bc,dxa:ad/xa}:null}
+function harmName(r){if(!r)return'';const near=(v,a,t)=>Math.abs(v-a)<=t;
+ if(near(r.b,.618,.05)&&r.c>=.382&&r.c<=.886&&near(r.dxa,.786,.06))return'Gartley';
+ if(r.b>=.382&&r.b<=.5&&r.c>=.382&&r.c<=.886&&near(r.dxa,.886,.06))return'Bat';
+ if(near(r.b,.786,.05)&&r.c>=.382&&r.c<=.886&&(near(r.dxa,1.272,.08)||near(r.dxa,1.618,.1)))return'Butterfly';
+ if(r.b>=.382&&r.b<=.618&&r.c>=.382&&r.c<=.886&&(near(r.dxa,1.618,.1)||near(r.dxa,2.618,.2)))return'Crab';
+ if(r.b>=1.13&&r.b<=1.618&&r.c>=1.618&&r.c<=2.24&&r.dxa>=.886&&r.dxa<=1.13)return'Shark';
+ return''}
 function pattern(P,d,q,letters,fills,dashes){const col=d.color||'#2962ff';
  fills.forEach(t=>P.poly(t.map(i=>q[i]),{fill:col,fa:.12,nostroke:true,close:true}));
  dashes.forEach(([i,j])=>P.line(q[i].x,q[i].y,q[j].x,q[j].y,{dash:[4,4],w:THIN}));
- P.poly(q,{});letters.forEach((l,i)=>{if(l)P.text(l,q[i].x+6,q[i].y-6,'#d1d4dc')})}
+ P.poly(q,{});
+ const r=letters.length===5&&letters[0]==='X'?harmRat(q):null,rt=r?[null,r.b,r.c,r.d]:null;
+ const cy=(q[0].y+q[2].y+q[4].y)/3;
+ letters.forEach((l,i)=>{if(!l)return;const s=rt&&rt[i]!=null?l+' '+fmtl(rt[i]):l,y=q[i].y+(q[i].y<cy?-16:16);
+  if(r)P.label(s,q[i].x+9,y,col,'#fff');else P.text(s,q[i].x+6,q[i].y-6,'#d1d4dc')});
+ if(r){P.label(fmtl(r.dxa),(q[0].x+q[4].x)/2+8,(q[0].y+q[4].y)/2,col,'#fff');
+  const nm=harmName(r);if(nm)P.text(nm,q[0].x,q[0].y+(q[0].y<cy?-30:40),'#d1d4dc')}}
 reg('xabcd',{n:5,draw(P,d,q){pattern(P,d,q,['X','A','B','C','D'],[[0,1,2],[2,3,4]],[[0,2],[1,3],[2,4],[0,4]])}});
 reg('cypher',{n:5,draw(P,d,q){pattern(P,d,q,['X','A','B','C','D'],[[0,1,2],[2,3,4]],[[0,2],[1,3],[2,4],[0,4]])}});
 reg('abcd',{n:4,draw(P,d,q){pattern(P,d,q,['A','B','C','D'],[],[[0,2],[1,3]])}});
