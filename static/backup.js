@@ -13,9 +13,20 @@ const hasUser=()=>{for(let i=0;i<localStorage.length;i++){const k=localStorage.k
 Storage.prototype.setItem=function(k,v){LSset.call(this,k,v);if(this===localStorage&&ok(k)){touch();sched()}};
 Storage.prototype.removeItem=function(k){LSrem.call(this,k);if(this===localStorage&&ok(k)){touch();sched()}};
 const T=()=>{const d=new Date();return d.toTimeString().slice(0,5)};
-function paint(){if(!pill){pill=document.createElement('div');pill.style.cssText='position:fixed;left:62px;bottom:6px;z-index:40;font-size:11px;background:#1e222d;border:1px solid #2a2e39;color:#9aa0ad;border-radius:12px;padding:2px 9px;cursor:pointer;direction:rtl';pill.onclick=dialog;document.body.appendChild(pill)}
+/* المؤشر قاعد في الفراغ تحت آخر زرار في شريط الأدوات الشمال (مش فوق محور الوقت) */
+function paint(){
+ if(!pill){pill=document.createElement('div');
+  pill.style.cssText='margin-top:auto;margin-bottom:2px;flex:none;width:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#1e222d;border:1px solid #2a2e39;color:#9aa0ad;border-radius:8px;padding:3px 1px;cursor:pointer;direction:rtl;text-align:center;line-height:1.1';
+  pill.onclick=dialog}
+ const host=document.getElementById('left');
+ if(host){if(pill.parentElement!==host)host.appendChild(pill)}
+ else{pill.style.position='fixed';pill.style.left='6px';pill.style.bottom='6px';pill.style.zIndex='40';if(pill.parentElement!==document.body)document.body.appendChild(pill)}
  const m={off:'💾 نسخ احتياطي: مش مفعّل',need:'💾 اضغط لتفعيل النسخ',ok:'💾 اتحفظ '+T(),err:'💾 فشل الحفظ',nofs:'💾 نسخ احتياطي'};
- pill.textContent=m[state]||m.off;pill.style.color=state==='ok'?'#26a69a':state==='err'||state==='need'?'#ef5350':'#9aa0ad'}
+ const full=m[state]||m.off;
+ pill.title=full;pill.style.color=state==='ok'?'#26a69a':state==='err'||state==='need'?'#ef5350':'#9aa0ad';
+ pill.innerHTML='';
+ const ic=document.createElement('span');ic.textContent=full.slice(0,2);ic.style.cssText='font-size:13px;line-height:1';pill.appendChild(ic);
+ if(state==='ok'){const tm=document.createElement('span');tm.textContent=T();tm.style.cssText='font-size:9px;line-height:1.2';pill.appendChild(tm)}}
 /* handle storage */
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('egxbk',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 async function hget(){try{const d=await idb();return await new Promise(r=>{const q=d.transaction('h').objectStore('h').get('handle');q.onsuccess=()=>r(q.result||null);q.onerror=()=>r(null)})}catch(e){return null}}
