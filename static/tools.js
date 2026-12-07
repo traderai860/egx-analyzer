@@ -196,7 +196,7 @@ function pattern(P,d,q,letters,fills,dashes){const col=d.color||'#2962ff';
  fills.forEach(t=>P.poly(t.map(i=>q[i]),{fill:col,fa:.12,nostroke:true,close:true}));
  dashes.forEach(([i,j])=>P.line(q[i].x,q[i].y,q[j].x,q[j].y,{dash:[4,4],w:THIN}));
  P.poly(q,{});
- const r=letters.length===5&&letters[0]==='X'?harmRat(q):null,rt=r?[null,r.b,r.c,r.d]:null;
+ const r=letters.length===5&&letters[0]==='X'?harmRat(q):null,rt=r?[null,null,r.b,r.c,r.d]:null;
  const cy=(q[0].y+q[2].y+q[4].y)/3;
  letters.forEach((l,i)=>{if(!l)return;const s=rt&&rt[i]!=null?l+' '+fmtl(rt[i]):l,y=q[i].y+(q[i].y<cy?-16:16);
   if(r)P.label(s,q[i].x+9,y,col,'#fff');else P.text(s,q[i].x+6,q[i].y-6,'#d1d4dc')});
