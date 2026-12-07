@@ -1,12 +1,10 @@
 name: daily-egx-scan
-# Fires the post-close daily pump scan on the live site, Sun-Thu ~15:00 Africa/Cairo (13:00 UTC,
-# EGX closes 14:30). The endpoint is protected by DAILY_SCAN_SECRET and is idempotent per day, so
-# GitHub cron jitter or a manual re-run never causes duplicate scans or messages.
+# Manual only: fires the post-close daily pump scan on the live site when someone runs this
+# workflow by hand (Actions -> daily-egx-scan -> Run workflow). The cron schedule was removed on
+# 2026-12-07: the admin now runs the daily scan himself from the bot with /dailyscan. The endpoint
+# is protected by DAILY_SCAN_SECRET and is idempotent per day, so a manual re-run never causes
+# duplicate scans or messages.
 on:
-  schedule:
-    - cron: '35,50 12 * * 0-4'
-    - cron: '0,10,20,30,40,50 13 * * 0-4'
-    - cron: '0,20,40 14 * * 0-4'
   workflow_dispatch: {}
 
 jobs:
