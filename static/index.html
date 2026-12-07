@@ -409,7 +409,7 @@ document.querySelectorAll('#left button').forEach(b=>b.onclick=()=>{const t=b.da
  else if(t==='zoomreset'){resetZoom()}
  else if(t==='lock')D.locked=!D.locked;
  else if(t==='eye'){D.hidden=!D.hidden}
- else if(t==='trash'){if(D.list.length&&confirm('حذف كل الرسومات على هذا السهم؟')){D.list=[];D.sel=null;saveDr();selUI()}}
+ else if(t==='trash'){clearDr()}
  else if(t==='savefile'){if(window.EGXBackup)EGXBackup.saveNow();else exportDr()}
  else if(t==='loadfile'){if(window.EGXBackup)EGXBackup.dialog();else $('drfile').click()}
  else{D.tool=t;D.creating=null;showEmo(t==='emoji');if(t!=='cursor'){D.sel=null;selUI();if(D.hidden)D.hidden=false}}
@@ -553,6 +553,7 @@ function tplMenu(d){let m=$('tplmenu');if(m){m.remove();return}
  m.querySelectorAll('button[data-del]').forEach(b=>b.onclick=()=>{TPL.splice(+b.dataset.del,1);SV('egx_tpl',TPL);dirty=true;m.remove();tplMenu(d)});
  setTimeout(()=>{const h=e=>{if(!m.contains(e.target)){m.remove();window.removeEventListener('pointerdown',h,true)}};window.addEventListener('pointerdown',h,true)},0)}
 $('drfile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)importDr(f);e.target.value=''};
+function clearDr(){if(D.list.length&&confirm('حذف كل الرسومات على هذا السهم؟')){D.list=[];D.sel=null;saveDr();selUI();dirty=true}}
 function delSel(){if(!D.sel)return;if(MS.size){const ids=new Set([D.sel,...MS]);D.list=D.list.filter(x=>!ids.has(x.id)||x.lock);D.sel=null;MS.clear();saveDr();selUI();dirty=true;return}{const _d=D.list.find(x=>x.id===D.sel);if(_d&&_d.lock){toast&&toast('🔒 الرسمة مقفولة');return}}D.list=D.list.filter(x=>x.id!==D.sel);D.sel=null;saveDr();selUI();dirty=true}
 
 const NEED={trend:2,ray:2,extended:2,arrow:2,fib:2,rect:2,ellipse:2,measure:2,zoom:2,channel:3,triangle:3};
@@ -810,7 +811,7 @@ function openMenu(x,y,d){closeMenu();MD=d||null;
  if(d){h=row('cut',ic.cut,'قص','Ctrl+X',lk)+row('copy',ic.copy,'نسخ','Ctrl+C')+row('paste',ic.paste,'لصق','Ctrl+V',!CLIP)+row('clone',ic.clone,'تكرار','Ctrl+D')
   +'<div class="cxs"></div>'+row('lock',lk?ic.unlock:ic.lock,lk?'فتح القفل':'قفل')+row('hide',d.hid?ic.show:ic.hide,d.hid?'إظهار':'إخفاء')+row('set',ic.set,'إعدادات')
   +'<div class="cxs"></div>'+row('del',ic.del,'حذف','Del',lk)}
- else h=row('paste',ic.paste,'لصق','Ctrl+V',!CLIP);
+ else h=row('paste',ic.paste,'لصق','Ctrl+V',!CLIP)+'<div class="cxs"></div>'+row('clear',ic.del,'إزالة كل الرسومات','',!D.list.filter(x=>!x.temp).length);
  const m=document.createElement('div');m.id='ctxmenu';m.innerHTML=h;document.body.appendChild(m);
  const r=m.getBoundingClientRect(),wr=wrap.getBoundingClientRect();
  let L=wr.left+x,T=wr.top+y;
@@ -820,7 +821,7 @@ function openMenu(x,y,d){closeMenu();MD=d||null;
  m.addEventListener('pointerdown',e=>{e.stopPropagation()});
  m.querySelectorAll('.cx').forEach(b=>b.onclick=e=>{e.stopPropagation();if(!b.disabled)act(b.dataset.a)});
 }
-function act(a){const d=MD;if(a==='paste'){doPaste();return}if(!d)return;
+function act(a){const d=MD;if(a==='paste'){doPaste();return}if(a==='clear'){closeMenu();clearDr();return}if(!d)return;
  if(a==='copy'){CLIP=JSON.parse(JSON.stringify(d));toast&&toast('📋 اتنسخت — كليك يمين واختار لصق')}
  else if(a==='cut'){CLIP=JSON.parse(JSON.stringify(d));D.list=D.list.filter(x=>x.id!==d.id);D.sel=null;MS.clear();saveDr();selUI();dirty=true;toast&&toast('✂️ اتقصت — الصقها في أي مكان')}
  else if(a==='clone'){if(typeof cloneDr==='function')cloneDr(d);toast&&toast('📑 اتكررت')}
