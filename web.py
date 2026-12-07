@@ -1759,6 +1759,27 @@ def _tg_callback(q):
     if frm_id != _TG_ADMIN:
         _tg_answer_cb(qid, "الأزرار دي للأدمن بس")
         return
+    if data in ("ds:ok", "ds:no"):
+        with _DS_LOCK:
+            job = _DS_PENDING.pop(frm_id, None)
+        m0 = q.get("message", {})
+        mid0 = m0.get("message_id")
+        base0 = (m0.get("text") or "").strip()
+        if not job:
+            _tg_answer_cb(qid, "مفيش سكان مستني تأكيد")
+            return
+        if data == "ds:no":
+            _tg_answer_cb(qid, "اتلغى ❌")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n❌ اتلغى — مفيش حاجة اتبعتت.")
+            return
+        if job["expires"] < time.time():
+            _tg_answer_cb(qid, "التأكيد انتهى، ابعت /dailyscan تاني")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n⌛ التأكيد انتهى — مفيش حاجة اتبعتت. ابعت /dailyscan تاني.")
+            return
+        _tg_answer_cb(qid, "جاري السكان…")
+        _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيشتغل…")
+        threading.Thread(target=_ds_run, args=(mid0, base0), daemon=True).start()
+        return
     if data in ("bs:ok", "bs:no"):
         with _BC_LOCK:
             job = _BC_PENDING.pop(frm_id, None)
@@ -2113,6 +2134,75 @@ def _tg_send_cmd(cid, txt, msg):
                   f"مفيش حاجة هتتبعت غير لما تدوس تأكيد. التأكيد بيقف بعد 10 دقايق.", kb=kb)
 
 
+# ---- manual daily scan from the bot: /dailyscan ----
+_DS_PENDING = {}   # admin chat id -> {"expires": float}: a /dailyscan preview waiting for the تأكيد tap
+_DS_LOCK = threading.Lock()
+_DS_WHY_AR = {
+    "signals paused": "⏸ الإشارات موقوفة دلوقتي، والسكان اليومي ماشي على نفس القاعدة — شغّلها من /signals وبعدها ابعت /dailyscan.",
+    "no EGX bar today (holiday or data unavailable)": "📅 مفيش شمعة يومية لـ EGX30 النهارده — السوق مقفول أو البيانات لسه مجتش. مش هشغل السكان دلوقتي؛ جرب تاني بعد الإغلاق بشوية.",
+    "already ran today": "✅ السكان اليومي اشتغل خلاص النهارده — مش هبعت نفس الحاجة تاني. لو محتاج تجبره، قولي.",
+    "daily scan already running": "⏳ السكان شغال دلوقتي — استنى يخلص الأول.",
+}
+
+
+def _tg_dailyscan(cid):
+    """Admin only: /dailyscan runs the daily (1D) batch by hand. Same gates, same job and same
+    delivery as the 15:00 trigger (_daily_scan_start), behind a preview + تأكيد like /send, so
+    nothing reaches a subscriber until the tap. Off the poll thread: the holiday gate fetches a
+    live daily bar."""
+    why = _daily_scan_block()
+    if why:
+        _tg_send(cid, _DS_WHY_AR.get(why, f"⚠️ مش هشغل السكان: {why}"))
+        print(f"tg: /dailyscan blocked {why}", flush=True)
+        return
+    n = len(_bc_targets())
+    with _DS_LOCK:
+        _DS_PENDING[cid] = {"expires": time.time() + _BC_TTL}
+    kb = [[{"text": "✅ تأكيد", "callback_data": "ds:ok"},
+           {"text": "❌ إلغاء", "callback_data": "ds:no"}]]
+    _tg_send(cid, f"🕘 السكان اليومي — {_tg_today()}\n\n"
+                  f"هيوصل لـ {n} مشترك مفعّل + نسخة ليك.\n"
+                  "سكان الإغلاق اليومي (1D)، بياخد دقيقة–دقيقتين. لو مفيش إشارات قوية جديدة، مش هيتبعت حاجة لحد.\n\n"
+                  "مفيش حاجة هتتبعت غير لما تدوس تأكيد. التأكيد بيقف بعد 10 دقايق.", kb=kb)
+    print(f"tg: /dailyscan preview subs={n}", flush=True)
+
+
+def _ds_run(mid, base):
+    """After the تأكيد tap: start the same daily batch the cron starts, wait for it to finish and
+    report the same result the batch produces (picks + recipients), or the honest quiet/blocked case."""
+    try:
+        r = _daily_scan_start()
+        if not r.get("started"):
+            why = r.get("reason")
+            _tg_edit_admin_msg(mid, f"{base}\n\n{_DS_WHY_AR.get(why, f'⚠️ مش هشغل السكان: {why}')}")
+            print(f"tg: /dailyscan refused {why}", flush=True)
+            return
+        st = _pscan_state("1D")
+        t0 = time.time()
+        while st["state"] in ("prep", "running") and time.time() - t0 < 1200:
+            time.sleep(5)
+        b = st.get("batch") or {}
+        picks = b.get("picks") or []
+        if st["state"] in ("prep", "running"):
+            msg = "⏳ السكان لسه شغال بعد 20 دقيقة. مش هقفل حاجة — النتيجة هتوصلك زي العادي لما يخلص."
+        elif st["state"] == "error":
+            msg = f"⚠️ السكان وقف بخطأ: {str(st.get('error') or '')[:160]}\nمفيش رسالة اتبعتت للمشتركين."
+        elif not picks:
+            msg = (f"✅ السكان اليومي خلص ({_tg_today()}) — مفيش إشارات قوية جديدة النهارده، "
+                   "فمفيش رسالة اتبعتت لحد، والنهارده اتسجل إنه اشتغل.")
+        elif not b.get("admin_ok"):
+            msg = "⚠️ السكان خلص بس رسالة الأدمن مأوصلتش، فمفيش حاجة اتبعتت للمشتركين. جرب تاني."
+        else:
+            kind = "فرص شراء في سوق سلبي" if b.get("kind") == "fallback" else "إشارات قوية"
+            msg = (f"✅ السكان اليومي خلص ({_tg_today()}): {len(picks)} سهم {kind} — {', '.join(picks)}.\n"
+                   f"اتبعتوا ليك ولـ {b.get('subs', 0)} مشترك. نتيجة التسليم التفصيلية هتوصلك في رسالة لوحدها.")
+        _tg_send(_TG_ADMIN, msg)
+        print(f"tg: /dailyscan done state={st['state']} picks={len(picks)} subs={b.get('subs', 0)}", flush=True)
+    except Exception as ex:
+        print(f"tg: /dailyscan failed {type(ex).__name__}: {ex}", flush=True)
+        _tg_send(_TG_ADMIN, "⚠️ حصلت مشكلة وأنا بشغل السكان اليومي. جرب تاني.")
+
+
 def _tg_deal(cid, txt):
     """Admin only: /deal SYM entry near [mid [far]] stop. Replies to the ADMIN chat only with the exact subscriber-style manual message + chart. Sends nothing to subscribers."""
     use = ("الاستخدام: /deal الرمز الدخول القريب [المتوسط [البعيد]] الوقف\n"
@@ -2176,6 +2266,11 @@ def _tg_handle(msg):
     if txt.startswith("/contact"):
         _tg_send(cid, "للتواصل مع فريق SMC: @SMC_EGX\nابعت رسالتك على تليجرام وهنرد عليك في أقرب وقت.")
         return
+    if txt.startswith("/dailyscan"):
+        if cid == _TG_ADMIN:
+            # the holiday gate fetches a live daily bar: keep it off the poll thread
+            threading.Thread(target=_tg_dailyscan, args=(cid,), daemon=True).start()
+        return  # admin only: nobody else gets an answer
     if txt.startswith("/send"):
         if cid == _TG_ADMIN:
             _tg_send_cmd(cid, txt, msg)
@@ -2513,6 +2608,7 @@ _TG_CMDS_ALL = _TG_CMDS_USER + [
 ]
 _TG_CMDS_ADMIN = _TG_CMDS_ALL + [
     ("send", "رسالة لكل المشتركين المفعّلين، بمعاينة وتأكيد قبل الإرسال"),
+    ("dailyscan", "تشغيل السكان اليومي بإيدك، بمعاينة وتأكيد قبل الإرسال"),
     ("signals", "تشغيل أو إيقاف الإشارات"),
     ("deal", "رسالة صفقة بشكل المشتركين ليك انت بس، مثال: /deal ORHD 11.2 11.6 12.1 13 10.4"),
     ("users", "المشتركين وحالتهم"),
@@ -3005,6 +3101,38 @@ async def daily_scan_api(key: str = "", admin: int = 0, force: int = 0):
         return _ds_json({"started": False, "reason": "error"}, 500)
 
 
+def _daily_scan_block(admin=False, force=False):
+    """The daily (1D) batch's gates, as one reason string ('' = clear to run). Shared by the cron
+    endpoint and the admin /dailyscan command, so both obey exactly the same rules."""
+    if _SIG_PAUSED and not admin:
+        return "signals paused"
+    if not _egx_traded_today():
+        return "no EGX bar today (holiday or data unavailable)"
+    if not force:
+        try:
+            d = _json.loads(_TG_DAILY_FILE.read_text())
+            if d.get("batch_date") == _tg_today() and not d.get("admin_only") and not d.get("pending"):
+                return "already ran today"
+        except Exception:
+            pass
+    if _pscan_state("1D")["state"] in ("running", "prep"):
+        return "daily scan already running"
+    return ""
+
+
+def _daily_scan_start(admin=False, force=False):
+    """Start the daily batch after the gates pass: the same job, the same batch and the same dedupe
+    as the external trigger (_pump_scan_job with loop=True ends in _tg_auto_batch: admin copy plus
+    every active subscriber)."""
+    why = _daily_scan_block(admin, force)
+    if why:
+        return {"started": False, "reason": why}
+    _pscan = _pscan_state("1D")
+    _pscan.update(state="prep", done=0, total=0, error="", batch=None, loop=True, admin_only=bool(admin), dry=False)
+    threading.Thread(target=_pump_scan_job_safe, args=("1D",), daemon=True).start()
+    return {"started": True, "tf": "1D", "admin_only": bool(admin)}
+
+
 def _daily_scan_run(key, admin, force):
     import secrets as _sec
     secret = os.environ.get("DAILY_SCAN_SECRET", "")
@@ -3014,23 +3142,7 @@ def _daily_scan_run(key, admin, force):
     # external scheduler URL never has to carry the admin key
     if not secret or not key or not (_sec.compare_digest(key, secret) or _sec.compare_digest(key, scan_tok)):
         raise HTTPException(404)
-    if _SIG_PAUSED and not admin:
-        return _ds_json({"started": False, "reason": "signals paused"})
-    if not _egx_traded_today():
-        return _ds_json({"started": False, "reason": "no EGX bar today (holiday or data unavailable)"})
-    if not force:
-        try:
-            d = _json.loads(_TG_DAILY_FILE.read_text())
-            if d.get("batch_date") == _tg_today() and not d.get("admin_only") and not d.get("pending"):
-                return _ds_json({"started": False, "reason": "already ran today"})
-        except Exception:
-            pass
-    _pscan = _pscan_state("1D")
-    if _pscan["state"] in ("running", "prep"):
-        return _ds_json({"started": False, "reason": "daily scan already running"})
-    _pscan.update(state="prep", done=0, total=0, error="", batch=None, loop=True, admin_only=bool(admin), dry=False)
-    threading.Thread(target=_pump_scan_job_safe, args=("1D",), daemon=True).start()
-    return _ds_json({"started": True, "tf": "1D", "admin_only": bool(admin)})
+    return _ds_json(_daily_scan_start(bool(admin), bool(force)))
 
 
 def _pscan_vis(s):
