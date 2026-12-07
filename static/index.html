@@ -483,6 +483,8 @@ function importDr(file){const r=new FileReader();r.onload=()=>{try{const j=JSON.
   alert(`تم استعادة ${list.length} رسم على ${S.sym}`)}catch(e){alert('الملف مش صالح — لازم يكون ملف تحليل حفظناه من هنا')}};r.readAsText(file)}
 /* ---- لوحة إعدادات الرسمة (تتفتح من الزرار، بوتوم شيت على الموبايل) ---- */
 const FILLT=['rect','ellipse','triangle','channel','measure'];
+function cloneDr(d){const n=JSON.parse(JSON.stringify(d));n.id=uid();delete n.lock;const bt=S.bars.length>1?S.bars[S.bars.length-1].time-S.bars[S.bars.length-2].time:86400;
+ n.pts=n.pts.map(q=>({...q,p:d.type==='vline'?q.p:q.p*1.01,t:d.type==='vline'?q.t+bt:q.t}));D.list.push(n);D.sel=n.id;saveDr();selUI();dirty=true;return n}
 function dsOpen(d){if(window.RCT&&RCT.has(d.type)){RCT.open(d);return}if(window.LVD&&LVD.has(d.type)){LVD.open(d);return}const old=$('dset');if(old){old.remove();return}
  const p=document.createElement('div');p.id='dset';p.dataset.id=d.id;
  const mob=innerWidth<700;
@@ -523,8 +525,7 @@ function dsOpen(d){if(window.RCT&&RCT.has(d.type)){RCT.open(d);return}if(window.
   else if(k.startsWith('tp-')){const v=k.slice(3);if(v==='m')delete d.tp;else d.tp=v;delete d.tox;delete d.toy}
   else if(k.startsWith('tv-')){d.tv=k.slice(3);delete d.tox;delete d.toy}
   else if(k==='lock'){if(d.lock)delete d.lock;else d.lock=1}
-  else if(k==='clone'){const n=JSON.parse(JSON.stringify(d));n.id=uid();delete n.lock;const bt=S.bars.length>1?S.bars[S.bars.length-1].time-S.bars[S.bars.length-2].time:86400;
-   n.pts=n.pts.map(q=>({...q,p:d.type==='vline'?q.p:q.p*1.01,t:d.type==='vline'?q.t+bt:q.t}));D.list.push(n);D.sel=n.id;sv();p.remove();selUI();return}
+  else if(k==='clone'){cloneDr(d);sv();p.remove();selUI();return}
   else if(k==='del'){D.list=D.list.filter(x=>x.id!==d.id);D.sel=null;sv();p.remove();selUI();return}
   sv();p.remove();selUI();dsOpen(d)});
 }
@@ -787,6 +788,69 @@ function endPath(n){const c=D.creating;if(!c||!isPath(c.type))return false;
  return true}
 const UIQ='#selbar,#tplmenu,#ind,#emo,#left,#flyout,#favbar,#panel,#wl,#stocks,#topbar,#timebox';
 const inUI=e=>!!(e.target&&e.target.closest&&e.target.closest(UIQ));
+/* ---- كليك يمين / ضغط طويل: قائمة زي TradingView للرسومات (قص، نسخ، لصق، تكرار، قفل، إخفاء، إعدادات، حذف) ---- */
+(function(){
+let CLIP=null,MENU=null,MD=null,MP=null;
+const ic={cut:'✂',copy:'⧉',paste:'📋',clone:'📑',lock:'🔒',unlock:'🔓',hide:'🙈',show:'👁',set:'⚙️',del:'🗑'};
+const css=document.createElement('style');css.textContent=`#ctxmenu{position:fixed;z-index:90;min-width:198px;background:#1e222d;border:1px solid #2a2e39;border-radius:8px;padding:4px;box-shadow:0 8px 24px #000b;direction:rtl;color:#d1d4dc;font:13px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+#ctxmenu .cx{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;border-radius:5px;padding:7px 8px;color:#d1d4dc;font:inherit;cursor:pointer;text-align:right}
+#ctxmenu .cx:hover:not(.off){background:#2a2e39}
+#ctxmenu .cx.off{opacity:.38;cursor:default}
+#ctxmenu .cx i{font-style:normal;width:17px;text-align:center;font-size:12px;opacity:.95}
+#ctxmenu .cx b{flex:1;font-weight:400;white-space:nowrap}
+#ctxmenu .cx u{text-decoration:none;color:#787b86;font-size:11px;letter-spacing:.2px}
+#ctxmenu .cxs{height:1px;background:#2a2e39;margin:4px 2px}
+@media(max-width:430px){#ctxmenu{min-width:186px}#ctxmenu .cx{padding:9px 8px}}`;
+document.head.appendChild(css);
+function closeMenu(){if(MENU){MENU.remove();MENU=null;MD=null;MP=null}}
+function row(a,i,t,h,off){return `<button class="cx${off?' off':''}" data-a="${a}"${off?' disabled':''}><i>${i}</i><b>${t}</b><u>${h||''}</u></button>`}
+function openMenu(x,y,d){closeMenu();MD=d||null;
+ const pt=toT(x),pp=toP(y);MP=(pt==null||pp==null)?null:{t:pt,p:pp};
+ const lk=!!(d&&d.lock);let h='';
+ if(d){h=row('cut',ic.cut,'قص','Ctrl+X',lk)+row('copy',ic.copy,'نسخ','Ctrl+C')+row('paste',ic.paste,'لصق','Ctrl+V',!CLIP)+row('clone',ic.clone,'تكرار','Ctrl+D')
+  +'<div class="cxs"></div>'+row('lock',lk?ic.unlock:ic.lock,lk?'فتح القفل':'قفل')+row('hide',d.hid?ic.show:ic.hide,d.hid?'إظهار':'إخفاء')+row('set',ic.set,'إعدادات')
+  +'<div class="cxs"></div>'+row('del',ic.del,'حذف','Del',lk)}
+ else h=row('paste',ic.paste,'لصق','Ctrl+V',!CLIP);
+ const m=document.createElement('div');m.id='ctxmenu';m.innerHTML=h;document.body.appendChild(m);
+ const r=m.getBoundingClientRect(),wr=wrap.getBoundingClientRect();
+ let L=wr.left+x,T=wr.top+y;
+ if(L+r.width>innerWidth-8)L=Math.max(8,innerWidth-r.width-8);
+ if(T+r.height>innerHeight-8)T=Math.max(8,innerHeight-r.height-8);
+ m.style.left=L+'px';m.style.top=T+'px';MENU=m;
+ m.addEventListener('pointerdown',e=>{e.stopPropagation()});
+ m.querySelectorAll('.cx').forEach(b=>b.onclick=e=>{e.stopPropagation();if(!b.disabled)act(b.dataset.a)});
+}
+function act(a){const d=MD;if(a==='paste'){doPaste();return}if(!d)return;
+ if(a==='copy'){CLIP=JSON.parse(JSON.stringify(d));toast&&toast('📋 اتنسخت — كليك يمين واختار لصق')}
+ else if(a==='cut'){CLIP=JSON.parse(JSON.stringify(d));D.list=D.list.filter(x=>x.id!==d.id);D.sel=null;MS.clear();saveDr();selUI();dirty=true;toast&&toast('✂️ اتقصت — الصقها في أي مكان')}
+ else if(a==='clone'){if(typeof cloneDr==='function')cloneDr(d);toast&&toast('📑 اتكررت')}
+ else if(a==='lock'){if(d.lock)delete d.lock;else d.lock=1;saveDr();selUI();dirty=true;toast&&toast(d.lock?'🔒 الرسمة اتقفلت':'🔓 الرسمة اتفتحت')}
+ else if(a==='hide'){d.hid=d.hid?0:1;if(d.hid&&D.sel===d.id)D.sel=null;saveDr();selUI();dirty=true;toast&&toast(d.hid?'🙈 اتخفت — رجّعها من 🗂 الطبقات':'👁 ظهرت')}
+ else if(a==='set'){closeMenu();dsOpen(d);return}
+ else if(a==='del'){MS.clear();D.sel=d.id;delSel()}
+ closeMenu()}
+function doPaste(){if(!CLIP)return;const n=JSON.parse(JSON.stringify(CLIP));n.id=uid();delete n.lock;
+ const a=n.pts&&n.pts[0];
+ if(a&&MP){const dt=MP.t-a.t,dp=MP.p-a.p;n.pts=n.pts.map(q=>({...q,t:q.t==null?q.t:q.t+dt,p:q.p==null?q.p:q.p+dp}))}
+ const L=LY.list.find(l=>l.id===LY.act)||LY.list[0];if(L){n.ly=L.id;if(L.hide||L.lock){L.hide=0;L.lock=0;saveLy()}}
+ D.list.push(n);D.sel=n.id;saveDr();selUI();dirty=true;closeMenu();toast&&toast('📋 اتلصقت')}
+wrap.addEventListener('contextmenu',e=>{
+ if(D.creating||D.tool!=='cursor')return;if(inUI(e))return;
+ const{x,y}=rel(e);if(!inPane(x,y))return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const h=hitAll(x,y);if(h){D.sel=h.d.id;selUI();dirty=true}
+ openMenu(x,y,h?h.d:null)},true);
+let LP=null;const lpOff=()=>{if(LP){clearTimeout(LP.t);LP=null}};
+wrap.addEventListener('pointerdown',e=>{
+ if(e.pointerType!=='touch'||D.creating||D.tool!=='cursor'||inUI(e))return;
+ const{x,y}=rel(e);if(!inPane(x,y))return;lpOff();
+ LP={cx:e.clientX,cy:e.clientY,t:setTimeout(()=>{LP=null;D.drag=null;const h=hitAll(x,y);if(h){D.sel=h.d.id;selUI();dirty=true}openMenu(x,y,h?h.d:null)},450)}},true);
+wrap.addEventListener('pointermove',e=>{if(LP&&Math.hypot(e.clientX-LP.cx,e.clientY-LP.cy)>10)lpOff()},true);
+wrap.addEventListener('pointerup',lpOff,true);wrap.addEventListener('pointercancel',lpOff,true);
+document.addEventListener('pointerdown',e=>{if(MENU&&!MENU.contains(e.target))closeMenu()},true);
+addEventListener('keydown',e=>{if(MENU&&e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu()}},true);
+addEventListener('resize',()=>closeMenu());addEventListener('scroll',()=>closeMenu(),true);
+})();
 function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))return;const{x,y}=rel(e);if(e.button>0)return;
  if(shiftDown&&D.tool==='cursor'&&!D.locked&&!D.creating&&inPane(x,y)&&!hitAll(x,y)){const s=snap(x,y);if(s){D.list=D.list.filter(d=>!d.temp);const d={id:uid(),type:'measure',pts:[s,s],color:D.color,lw:2};d.downX=x;d.downY=y;D.creating=d;e.preventDefault();e.stopPropagation();dirty=true;return}}
  if(!shouldCapture(x,y)){ if(inPane(x,y)&&(D.sel||MS.size)){D.sel=null;MS.clear();D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
