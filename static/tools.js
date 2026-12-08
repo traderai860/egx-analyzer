@@ -314,11 +314,11 @@ const css=document.createElement('style');css.textContent=`
 #flyout .it .nm{flex:1;font-size:13px}#flyout .it .nm small{display:block;color:#787b86;font-size:11px;direction:rtl;text-align:left}
 #flyout .it .st{width:26px;height:26px;display:flex;align-items:center;justify-content:center;color:#787b86;font-size:16px;border-radius:5px}
 #flyout .it .st:hover{background:#363a45;color:#f0b90b}#flyout .it .st.f{color:#f0b90b}
-#favbar{position:absolute;z-index:8;display:flex;align-items:center;gap:1px;background:#1e222d;border:1px solid #2a2e39;border-radius:8px;padding:3px;box-shadow:0 2px 10px #0009;direction:ltr}
+#favbar{flex:none;z-index:8;display:flex;align-items:center;gap:1px;background:#1e222d;border-top:1px solid #2a2e39;padding:3px 6px;direction:ltr;overflow-x:auto;overflow-y:hidden;max-width:100%;box-sizing:border-box}
+#favbar button{flex:none}
 #favbar button{width:32px;height:30px;display:flex;align-items:center;justify-content:center;color:#b2b5be;border-radius:5px}
 #favbar button:hover{background:#2a2e39;color:#fff}#favbar button.on{background:#1b2a4d;color:#2962ff}
 #favbar svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-#favbar .grip{width:14px;cursor:grab;color:#787b86;font-size:12px;touch-action:none;display:flex;align-items:center;justify-content:center;height:30px}
 #favbar .x{width:22px;color:#787b86}`;document.head.appendChild(css);
 
 /* ---- toolbar ---- */
@@ -376,21 +376,14 @@ toolUI=function(){const uo=typeof UNDO!=='undefined'&&UNDO.length>0,re=typeof RE
 
 /* ---- favorites bar ---- */
 const fb=document.createElement('div');fb.id='favbar';$('mid').appendChild(fb);
-const FP=LS('egx_favpos',{x:70,y:56});
-function placeFav(){const m=$('mid'),mx=Math.max(0,m.clientWidth-fb.offsetWidth-4),my=Math.max(0,m.clientHeight-fb.offsetHeight-4);
- fb.style.left=Math.max(0,Math.min(FP.x,mx))+'px';fb.style.top=Math.max(0,Math.min(FP.y,my))+'px'}
+function placeFav(){if(typeof fit==='function')fit()}
 function buildFav(){const list=FAV.filter(t=>TL[t]);
- if(!FAVSHOW||!list.length){fb.style.display='none';toolUI();return}
+ if(!FAVSHOW||!list.length){fb.style.display='none';placeFav();toolUI();return}
  fb.style.display='flex';
- fb.innerHTML='<span class="grip" title="اسحب لتحريك المفضلة">⋮⋮</span>'+list.map(t=>`<button data-t="${t}" title="${TL[t].name}">${svg(TL[t].icon)}</button>`).join('')+'<button class="x" data-x="1" title="إخفاء">✕</button>';
+ fb.innerHTML=list.map(t=>`<button data-t="${t}" title="${TL[t].name}">${svg(TL[t].icon)}</button>`).join('')+'<button class="x" data-x="1" title="إخفاء">✕</button>';
  placeFav();toolUI()}
 fb.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.x){FAVSHOW=false;saveFav();buildFav();return}pick(b.dataset.t)});
 fb.addEventListener('pointerdown',e=>{e.stopPropagation()});
-fb.addEventListener('pointerdown',e=>{const g=e.target.closest('.grip');if(!g)return;e.preventDefault();
- const sx=e.clientX,sy=e.clientY,ox=fb.offsetLeft,oy=fb.offsetTop;g.setPointerCapture(e.pointerId);
- const mv=ev=>{FP.x=ox+ev.clientX-sx;FP.y=oy+ev.clientY-sy;placeFav()},up=()=>{g.removeEventListener('pointermove',mv);g.removeEventListener('pointerup',up);SV('egx_favpos',FP)};
- g.addEventListener('pointermove',mv);g.addEventListener('pointerup',up)});
-window.addEventListener('resize',placeFav);
 buildFav();toolUI();
 window.__tools={TL,GROUPS,pick,XD,get fav(){return FAV}};
 })();
