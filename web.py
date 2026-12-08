@@ -567,6 +567,12 @@ _tier_lock = threading.Lock()
 import json as _json
 _TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", os.environ.get("BOT_TOKEN", ""))
 _TG_ADMIN = os.environ.get("TG_CHAT_ID", "")  # owner/admin chat id
+# owner + co-admins. Co-admins come from the TG_ADMIN_IDS env var (comma-separated chat ids); only the owner can edit it (Render env).
+_TG_ADMINS = {a for a in ([_TG_ADMIN] + os.environ.get("TG_ADMIN_IDS", "").replace(" ", "").split(",")) if a.isdigit()}
+
+
+def _is_admin_chat(c):
+    return str(c) in _TG_ADMINS
 _GH_TOKEN = os.environ.get("GH_SYNC_TOKEN", "")
 _GIST_ID = os.environ.get("TG_GIST_ID", "")
 _SUBS_TOKEN = os.environ.get("GH_SUBS_TOKEN", "")
@@ -816,10 +822,10 @@ def _tg_answer_cb(qid, txt=""):
         pass
 
 
-def _tg_edit_admin_msg(mid, txt):
+def _tg_edit_admin_msg(mid, txt, cid=None):
     try:
         _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/editMessageText",
-                 json={"chat_id": _TG_ADMIN, "message_id": mid, "text": txt}, timeout=8)
+                 json={"chat_id": cid or _TG_ADMIN, "message_id": mid, "text": txt}, timeout=8)
     except Exception:
         pass
 
@@ -1756,7 +1762,7 @@ def _tg_callback(q):
         _tg_answer_cb(qid, "تمام 🔍")
         _tg_scan_press(frm_id, data[2:])
         return
-    if frm_id != _TG_ADMIN:
+    if not _is_admin_chat(frm_id):
         _tg_answer_cb(qid, "الأزرار دي للأدمن بس")
         return
     if data in ("ds:ok", "ds:no"):
@@ -1770,15 +1776,15 @@ def _tg_callback(q):
             return
         if data == "ds:no":
             _tg_answer_cb(qid, "اتلغى ❌")
-            _tg_edit_admin_msg(mid0, f"{base0}\n\n❌ اتلغى — مفيش حاجة اتبعتت.")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n❌ اتلغى — مفيش حاجة اتبعتت.", frm_id)
             return
         if job["expires"] < time.time():
             _tg_answer_cb(qid, "التأكيد انتهى، ابعت /dailyscan تاني")
-            _tg_edit_admin_msg(mid0, f"{base0}\n\n⌛ التأكيد انتهى — مفيش حاجة اتبعتت. ابعت /dailyscan تاني.")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n⌛ التأكيد انتهى — مفيش حاجة اتبعتت. ابعت /dailyscan تاني.", frm_id)
             return
         _tg_answer_cb(qid, "جاري السكان…")
-        _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيشتغل…")
-        threading.Thread(target=_ds_run, args=(mid0, base0), daemon=True).start()
+        _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيشتغل…", frm_id)
+        threading.Thread(target=_ds_run, args=(mid0, base0, frm_id), daemon=True).start()
         return
     if data == "bs:wno":
         with _BC_LOCK:
@@ -1786,7 +1792,7 @@ def _tg_callback(q):
         print("tg: /send wait cancelled by button", flush=True)
         _tg_answer_cb(qid, "اتلغى ❌")
         if was:
-            _tg_edit_admin_msg(q.get("message", {}).get("message_id"), "❌ اتلغى — مفيش حاجة اتبعتت.")
+            _tg_edit_admin_msg(q.get("message", {}).get("message_id"), "❌ اتلغى — مفيش حاجة اتبعتت.", frm_id)
         return
     if data in ("bs:ok", "bs:no"):
         with _BC_LOCK:
@@ -1799,23 +1805,23 @@ def _tg_callback(q):
             return
         if data == "bs:no":
             _tg_answer_cb(qid, "اتلغت ❌")
-            _tg_edit_admin_msg(mid0, f"{base0}\n\n❌ اتلغت — مفيش حاجة اتبعتت.")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n❌ اتلغت — مفيش حاجة اتبعتت.", frm_id)
             return
         if job["expires"] < time.time():
             _tg_answer_cb(qid, "التأكيد انتهى، ابعت /send تاني")
-            _tg_edit_admin_msg(mid0, f"{base0}\n\n⌛ التأكيد انتهى — مفيش حاجة اتبعتت. ابعت /send تاني.")
+            _tg_edit_admin_msg(mid0, f"{base0}\n\n⌛ التأكيد انتهى — مفيش حاجة اتبعتت. ابعت /send تاني.", frm_id)
             return
         _tg_answer_cb(qid, "جاري الإرسال…")
-        _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيتبعت…")
+        _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيتبعت…", frm_id)
         def _bc_run():
             n, ok, failed = _bc_send_all(job["text"])
-            _tg_send(_TG_ADMIN, f"✅ اتبعتت: {ok} من {n}" + (f" (فشل {failed})" if failed else ""))
+            _tg_send(frm_id, f"✅ اتبعتت: {ok} من {n}" + (f" (فشل {failed})" if failed else ""))
         threading.Thread(target=_bc_run, daemon=True).start()
         return
     if data in ("sg:on", "sg:off"):
         _sig_set(data == "sg:off")
         _tg_answer_cb(qid, "اتوقفت ⏸" if _SIG_PAUSED else "اشتغلت ▶️")
-        _tg_send(_TG_ADMIN, _sig_status_text(), kb=_sig_kb())
+        _tg_send(frm_id, _sig_status_text(), kb=_sig_kb())
         return
     msg = q.get("message", {})
     mid = msg.get("message_id")
@@ -1837,25 +1843,25 @@ def _tg_callback(q):
         _subs_save()
         _tg_send(cid, f"🎉 اشتراكك اتفعل حتى {exp}. إشارات البامب (شراء فقط) هتوصلك هنا، وابعت /scan تدوس مسح على أي فريم.")
         _tg_answer_cb(qid, "اتفعل ✅")
-        _tg_edit_admin_msg(mid, f"{base}\n✅ اتفعل {name} حتى {exp}")
+        _tg_edit_admin_msg(mid, f"{base}\n✅ اتفعل {name} حتى {exp}", frm_id)
     elif action == "r":
         s["status"] = "inactive"
         s["expires"] = None
         _subs_save()
         _tg_send(cid, "طلب الاشتراك اترفض.")
         _tg_answer_cb(qid, "اترفض ❌")
-        _tg_edit_admin_msg(mid, f"{base}\n❌ اترفض {name}")
+        _tg_edit_admin_msg(mid, f"{base}\n❌ اترفض {name}", frm_id)
     elif action == "d":
         s["status"] = "inactive"
         _subs_save()
         _tg_send(cid, "اتوقف اشتراكك ⛔ ابعت /start في أي وقت عشان ترجع.")
         _tg_answer_cb(qid, "اتوقف ⛔")
-        _tg_edit_admin_msg(mid, f"{base}\n⛔ اتوقف {name}")
+        _tg_edit_admin_msg(mid, f"{base}\n⛔ اتوقف {name}", frm_id)
     else:
         _tg_answer_cb(qid)
 
 
-def _tg_admin(cmd):
+def _tg_admin(cmd, caller=None):
     parts = cmd.split()
     if parts[0] == "/users":
         if not _TG_SUBS:
@@ -1897,6 +1903,8 @@ def _tg_admin(cmd):
         _tg_send(cid, "🎉 اشتراكك اتفعل" + (f" حتى {exp}." if exp else " بدون تاريخ انتهاء.") + " إشارات البامب (شراء فقط) هتوصلك هنا، وابعت /scan تدوس مسح على أي فريم.")
         return f"✅ اتفعل {s.get('name', '')} ({cid})" + (f" حتى {exp}" if exp else " بدون انتهاء")
     if parts[0] == "/site":
+        if caller is not None and str(caller) != _TG_ADMIN:
+            return "لينك الأدمن للمالك بس."
         secret = os.environ.get("DAILY_SCAN_SECRET", "")
         if not secret:
             return "مفيش مفتاح أدمن متظبط على السيرفر (DAILY_SCAN_SECRET)."
@@ -2100,7 +2108,7 @@ _BC_WAIT = {}      # admin chat id -> expiry: /send was sent alone, the next pla
 
 def _bc_targets():
     """Activated subscribers only, never the admin chat."""
-    return [cid for cid in _TG_SUBS if cid != _TG_ADMIN and _sub_active(cid)]
+    return [cid for cid in _TG_SUBS if not _is_admin_chat(cid) and _sub_active(cid)]
 
 
 def _bc_send_all(text):
@@ -2185,14 +2193,15 @@ def _tg_dailyscan(cid):
     print(f"tg: /dailyscan preview subs={n}", flush=True)
 
 
-def _ds_run(mid, base):
+def _ds_run(mid, base, cid=None):
     """After the تأكيد tap: start the same daily batch the cron starts, wait for it to finish and
     report the same result the batch produces (picks + recipients), or the honest quiet/blocked case."""
+    cid = cid or _TG_ADMIN
     try:
         r = _daily_scan_start()
         if not r.get("started"):
             why = r.get("reason")
-            _tg_edit_admin_msg(mid, f"{base}\n\n{_DS_WHY_AR.get(why, f'⚠️ مش هشغل السكان: {why}')}")
+            _tg_edit_admin_msg(mid, f"{base}\n\n{_DS_WHY_AR.get(why, f'⚠️ مش هشغل السكان: {why}')}", cid)
             print(f"tg: /dailyscan refused {why}", flush=True)
             return
         st = _pscan_state("1D")
@@ -2214,11 +2223,11 @@ def _ds_run(mid, base):
             kind = "فرص شراء في سوق سلبي" if b.get("kind") == "fallback" else "إشارات قوية"
             msg = (f"✅ السكان اليومي خلص ({_tg_today()}): {len(picks)} سهم {kind} — {', '.join(picks)}.\n"
                    f"اتبعتوا ليك ولـ {b.get('subs', 0)} مشترك. نتيجة التسليم التفصيلية هتوصلك في رسالة لوحدها.")
-        _tg_send(_TG_ADMIN, msg)
+        _tg_send(cid, msg)
         print(f"tg: /dailyscan done state={st['state']} picks={len(picks)} subs={b.get('subs', 0)}", flush=True)
     except Exception as ex:
         print(f"tg: /dailyscan failed {type(ex).__name__}: {ex}", flush=True)
-        _tg_send(_TG_ADMIN, "⚠️ حصلت مشكلة وأنا بشغل السكان اليومي. جرب تاني.")
+        _tg_send(cid, "⚠️ حصلت مشكلة وأنا بشغل السكان اليومي. جرب تاني.")
 
 
 def _tg_deal(cid, txt):
@@ -2269,7 +2278,7 @@ def _tg_handle(msg):
         return
     txt = (msg.get("text") or "").strip()
     frm = msg.get("from", {})
-    if cid == _TG_ADMIN and cid in _BC_WAIT:
+    if _is_admin_chat(cid) and cid in _BC_WAIT:
         # /send was sent alone: this message is the broadcast text, unless it is a command or not text
         with _BC_LOCK:
             exp = _BC_WAIT.pop(cid, 0)
@@ -2300,7 +2309,7 @@ def _tg_handle(msg):
             _tg_send(cid, "الأمر ده للمشتركين النشطين بس. ابعت /start للاشتراك.")
         return
     if txt.startswith("/deal"):
-        if cid == _TG_ADMIN:
+        if _is_admin_chat(cid):
             threading.Thread(target=_tg_deal, args=(cid, txt), daemon=True).start()
         else:
             _tg_send(cid, "الأمر ده للأدمن بس.")
@@ -2309,12 +2318,12 @@ def _tg_handle(msg):
         _tg_send(cid, "للتواصل مع فريق SMC: @SMC_EGX\nابعت رسالتك على تليجرام وهنرد عليك في أقرب وقت.")
         return
     if txt.startswith("/dailyscan"):
-        if cid == _TG_ADMIN:
+        if _is_admin_chat(cid):
             # the holiday gate fetches a live daily bar: keep it off the poll thread
             threading.Thread(target=_tg_dailyscan, args=(cid,), daemon=True).start()
         return  # admin only: nobody else gets an answer
     if txt.startswith("/send"):
-        if cid == _TG_ADMIN:
+        if _is_admin_chat(cid):
             _tg_send_cmd(cid, txt, msg)
         return  # admin only: nobody else gets an answer
     if txt.startswith("/check"):
@@ -2339,7 +2348,7 @@ def _tg_handle(msg):
         else:
             _tg_send(cid, "تنبيهات السعر للمشتركين النشطين بس. ابعت /start للاشتراك.")
         return
-    if cid == _TG_ADMIN and txt.startswith("/"):
+    if _is_admin_chat(cid) and txt.startswith("/"):
         if txt.startswith("/signals"):
             _a = txt.split()[1:2]
             if _a and _a[0] in ("on", "off"):
@@ -2348,7 +2357,7 @@ def _tg_handle(msg):
         elif txt.startswith("/users"):
             _tg_send(cid, _tg_admin(txt), kb=_users_kb())
         else:
-            _tg_send(cid, _tg_admin(txt))
+            _tg_send(cid, _tg_admin(txt, cid))
         return
     if txt.startswith("/start"):
         s = _TG_SUBS.get(cid)
@@ -2675,9 +2684,9 @@ def _tg_setup_menu():
     cm = lambda L: [{"command": c, "description": d} for c, d in L]
     out["set_default"] = _tg_call("setMyCommands", {"commands": cm(_TG_CMDS_USER), "scope": {"type": "default"}})
     out["set_private"] = _tg_call("setMyCommands", {"commands": cm(_TG_CMDS_USER), "scope": {"type": "all_private_chats"}})
-    if _TG_ADMIN:
-        out["set_admin"] = _tg_call("setMyCommands", {"commands": cm(_TG_CMDS_ADMIN), "scope": {"type": "chat", "chat_id": int(_TG_ADMIN)}})
-        out["menu_admin"] = _tg_call("setChatMenuButton", {"chat_id": int(_TG_ADMIN), "menu_button": {"type": "commands"}})
+    for _a in sorted(_TG_ADMINS):
+        out["set_admin_" + _a] = _tg_call("setMyCommands", {"commands": cm(_TG_CMDS_ADMIN), "scope": {"type": "chat", "chat_id": int(_a)}})
+        out["menu_admin_" + _a] = _tg_call("setChatMenuButton", {"chat_id": int(_a), "menu_button": {"type": "commands"}})
     out["menu_default"] = _tg_call("setChatMenuButton", {"menu_button": {"type": "commands"}})
     return out
 
