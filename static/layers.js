@@ -35,11 +35,21 @@ function openEdit(id){const p=document.getElementById('lypanel');if(!p)return;
  const inp=document.createElement('input');inp.className='lye';inp.value=l.name;inp.maxLength=30;inp.setAttribute('inputmode','text');inp.title='اكتب الاسم واضغط Enter';
  sp.replaceWith(inp);EDIT=id;r.classList.add('ed');
  const openedAt=Date.now();let done=false;
- const fin=ok=>{if(done||EDIT!==id)return;done=true;EDIT=null;const v=String(inp.value||'').trim().slice(0,30);
+ const fin=ok=>{if(done||EDIT!==id)return;done=true;EDIT=null;try{window.removeEventListener('keydown',onWin,true)}catch(x){}const v=String(inp.value||'').trim().slice(0,30);
   if(ok&&v&&v!==l.name){l.name=v;saveLy()}else render()};
  const keep=()=>{if(EDIT===id&&inp.isConnected&&document.activeElement!==inp){try{inp.focus()}catch(x){}}};
- inp.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();fin(true)}else if(e.key==='Escape'){e.preventDefault();fin(false)}};
+ const ins=ch=>{const a=inp.selectionStart==null?inp.value.length:inp.selectionStart,b=inp.selectionEnd==null?a:inp.selectionEnd;
+  inp.value=inp.value.slice(0,a)+ch+inp.value.slice(b);const c=a+ch.length;try{inp.setSelectionRange(c,c)}catch(x){}};
+ const printable=e=>typeof e.key==='string'&&e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey;
+ // some pages/containers eat the character key before the field ever sees it: if the value did not change, type it ourselves
+ inp.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();fin(true);return}
+  if(e.key==='Escape'){e.preventDefault();fin(false);return}
+  if(printable(e)){const k=e.key,before=inp.value;setTimeout(()=>{if(EDIT===id&&inp.isConnected&&inp.value===before)ins(k)},0)}};
  inp.onkeyup=e=>e.stopPropagation();inp.onkeypress=e=>e.stopPropagation();inp.onpointerdown=e=>e.stopPropagation();
+ // ... and if the field lost focus to the page, pull the keystroke back into it
+ const onWin=e=>{if(EDIT!==id||document.activeElement===inp)return;if(!printable(e))return;
+  e.preventDefault();e.stopPropagation();try{inp.focus()}catch(x){}ins(e.key)};
+ window.addEventListener('keydown',onWin,true);
  // a phone can pull focus back to the tapped button right after we focus the field: that blur is not the user leaving
  inp.onblur=()=>{if(Date.now()-openedAt<700){setTimeout(keep,0);return}fin(true)};
  try{inp.focus();inp.select()}catch(x){}
