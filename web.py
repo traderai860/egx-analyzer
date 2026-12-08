@@ -1780,6 +1780,14 @@ def _tg_callback(q):
         _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيشتغل…")
         threading.Thread(target=_ds_run, args=(mid0, base0), daemon=True).start()
         return
+    if data == "bs:wno":
+        with _BC_LOCK:
+            was = _BC_WAIT.pop(frm_id, None)
+        print("tg: /send wait cancelled by button", flush=True)
+        _tg_answer_cb(qid, "اتلغى ❌")
+        if was:
+            _tg_edit_admin_msg(q.get("message", {}).get("message_id"), "❌ اتلغى — مفيش حاجة اتبعتت.")
+        return
     if data in ("bs:ok", "bs:no"):
         with _BC_LOCK:
             job = _BC_PENDING.pop(frm_id, None)
@@ -2087,6 +2095,7 @@ async def admin_broadcast(request: Request, key: str = ""):
 _BC_PENDING = {}   # admin chat id -> {"text": str, "expires": float}: a preview waiting for the تأكيد tap
 _BC_TTL = 600      # the confirmation dies after 10 minutes
 _BC_LOCK = threading.Lock()
+_BC_WAIT = {}      # admin chat id -> expiry: /send was sent alone, the next plain text message becomes the broadcast text
 
 
 def _bc_targets():
@@ -2118,10 +2127,18 @@ def _tg_send_cmd(cid, txt, msg):
         rep = msg.get("reply_to_message") or {}
         body = (rep.get("text") or rep.get("caption") or "").strip()
     if not body:
-        _tg_send(cid, "ابعت الرسالة بعد الأمر، أو اعمل رد على أي رسالة واكتب /send.\n"
-                      "مثال: /send اجتماع المساهمين بكرة 11ص\n"
-                      "هيوريك معاينة وعدد المشتركين، ومش هيتبعت حاجة غير لما تدوس تأكيد.")
+        with _BC_LOCK:
+            _BC_WAIT[cid] = time.time() + _BC_TTL
+        print("tg: /send waiting for text", flush=True)
+        _tg_send(cid, "ابعت الرسالة اللي عايز تبعتها للمشتركين (في رسالة واحدة). هتشوف معاينة قبل ما يتبعت أي حاجة.",
+                 kb=[[{"text": "❌ إلغاء", "callback_data": "bs:wno"}]])
         return
+    with _BC_LOCK:
+        _BC_WAIT.pop(cid, None)
+    _bc_preview(cid, body)
+
+
+def _bc_preview(cid, body):
     if len(body) > 4000:
         _tg_send(cid, "الرسالة أطول من حد تليجرام (4000 حرف).")
         return
@@ -2130,6 +2147,7 @@ def _tg_send_cmd(cid, txt, msg):
         _BC_PENDING[cid] = {"text": body, "expires": time.time() + _BC_TTL}
     kb = [[{"text": "✅ تأكيد", "callback_data": "bs:ok"},
            {"text": "❌ إلغاء", "callback_data": "bs:no"}]]
+    print(f"tg: /send preview subs={n} chars={len(body)}", flush=True)
     _tg_send(cid, f"📣 هيوصل للمشتركين المفعّلين ({n}):\n\n{body}\n\n"
                   f"مفيش حاجة هتتبعت غير لما تدوس تأكيد. التأكيد بيقف بعد 10 دقايق.", kb=kb)
 
@@ -2251,6 +2269,30 @@ def _tg_handle(msg):
         return
     txt = (msg.get("text") or "").strip()
     frm = msg.get("from", {})
+    if cid == _TG_ADMIN and cid in _BC_WAIT:
+        # /send was sent alone: this message is the broadcast text, unless it is a command or not text
+        with _BC_LOCK:
+            exp = _BC_WAIT.pop(cid, 0)
+        if exp < time.time():
+            print("tg: /send wait expired", flush=True)
+            if not txt.startswith("/"):
+                _tg_send(cid, "⌛ الوقت خلص ومفيش حاجة اتبعتت. ابعت /send من الأول.")
+                return
+        elif txt.startswith("/cancel"):
+            print("tg: /send wait cancelled by /cancel", flush=True)
+            _tg_send(cid, "❌ اتلغى — مفيش حاجة اتبعتت.")
+            return
+        elif txt.startswith("/"):
+            print("tg: /send wait cancelled by another command", flush=True)
+        elif not txt:
+            with _BC_LOCK:
+                _BC_WAIT[cid] = exp
+            _tg_send(cid, "بس الرسائل النصية مدعومة. ابعت الرسالة كنص.")
+            return
+        else:
+            print("tg: /send text received", flush=True)
+            _bc_preview(cid, msg.get("text").strip())
+            return
     if txt.startswith("/mystop"):
         if cid == _TG_ADMIN or _sub_active(cid):
             _tg_mystop(cid, txt)
