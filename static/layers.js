@@ -5,6 +5,7 @@ const css=document.createElement('style');css.textContent=`#lypanel{position:abs
 #lypanel .lyr{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px 4px;border-radius:7px;border:1px solid transparent}
 #lypanel .lyr.act{background:#2a2e39;border-color:#2962ff}#lypanel .lyr.off .lyn{opacity:.45;text-decoration:line-through}
 #lypanel .lyn{flex:1 1 100%;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lypanel .lyr.ed{border-color:#2962ff;background:#2962ff22}
 #lypanel .lye{flex:1 1 100%;min-width:0;box-sizing:border-box;background:#131722;color:#d1d4dc;border:1px solid #2962ff;border-radius:6px;padding:4px 6px;font:inherit;font-size:16px;outline:none}
 #lypanel button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:6px;padding:5px 8px;cursor:pointer;font:inherit;min-width:34px}
 #lypanel button.on{background:#c62828;color:#fff}#lypanel button:disabled{opacity:.3}
@@ -15,7 +16,6 @@ const uidL=()=>'L'+Date.now().toString(36)+Math.floor(Math.random()*1e3).toStrin
 function after(){saveLy();saveDr();if(D.sel){const d=D.list.find(x=>x.id===D.sel);if(!d||lyOff(d)||lyLk(d)){D.sel=null}}try{selUI()}catch(e){}dirty=true;render()}
 const OPEN=new Set(),PICK=new Set();
 let EDIT=null; // id of the layer whose name is being edited inline
-let lastTap={id:null,t:0}; // double-tap detection on a layer name (works on touch too, unlike dblclick)
 const TN={trend:'خط اتجاه',hline:'أفقي',vline:'رأسي',rect:'مستطيل',ray:'شعاع',text:'نص',brush:'فرشاة',fib:'فيبو',emoji:'إيموجي',channel:'قناة',measure:'قياس'};
 const nmOf=d=>d.nm||((TN[d.type]||d.type)+(d.label?' · '+String(d.label).slice(0,14):''));
 function objs(id){return D.list.filter(d=>!d.temp&&(d.ly||'L0')===id).reverse()}
@@ -33,20 +33,25 @@ function openEdit(id){const p=document.getElementById('lypanel');if(!p)return;
  const l=LY.list.find(x=>x.id===id),r=p.querySelector('.lyr[data-id="'+id+'"]');if(!l||!r)return;
  const sp=r.querySelector('.lyn');if(!sp)return;
  const inp=document.createElement('input');inp.className='lye';inp.value=l.name;inp.maxLength=30;inp.setAttribute('inputmode','text');inp.title='اكتب الاسم واضغط Enter';
- sp.replaceWith(inp);EDIT=id;
- const fin=ok=>{if(EDIT!==id)return;EDIT=null;const v=String(inp.value||'').trim().slice(0,30);
+ sp.replaceWith(inp);EDIT=id;r.classList.add('ed');
+ const openedAt=Date.now();let done=false;
+ const fin=ok=>{if(done||EDIT!==id)return;done=true;EDIT=null;const v=String(inp.value||'').trim().slice(0,30);
   if(ok&&v&&v!==l.name){l.name=v;saveLy()}else render()};
+ const keep=()=>{if(EDIT===id&&inp.isConnected&&document.activeElement!==inp){try{inp.focus()}catch(x){}}};
  inp.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();fin(true)}else if(e.key==='Escape'){e.preventDefault();fin(false)}};
  inp.onkeyup=e=>e.stopPropagation();inp.onkeypress=e=>e.stopPropagation();inp.onpointerdown=e=>e.stopPropagation();
- inp.onblur=()=>fin(true);
- try{inp.focus();inp.select()}catch(x){}}
+ // a phone can pull focus back to the tapped button right after we focus the field: that blur is not the user leaving
+ inp.onblur=()=>{if(Date.now()-openedAt<700){setTimeout(keep,0);return}fin(true)};
+ try{inp.focus();inp.select()}catch(x){}
+ setTimeout(keep,120);setTimeout(keep,400);
+ try{r.scrollIntoView({block:'nearest'})}catch(x){}}
 function render(){const p=document.getElementById('lypanel');if(!p)return;
  const L=LY.list;
  p.innerHTML=`<div class="lyh"><b>🗂 الطبقات — ${esc(S.sym)}</b><button id="lyadd">＋ طبقة</button><button id="lyx">✕</button></div>`
  +`<div class="lybulk"><button id="lyhall">${L.every(l=>l.hide)?'👁 إظهار الكل':'🙈 إخفاء الكل'}</button><button id="lylall">${L.every(l=>l.lock)?'🔓 فك قفل الكل':'🔒 قفل الكل'}</button></div>`
  +(PICK.size?`<div class="lybulk"><b>${PICK.size} محدد</b><select id="lybmv">${L.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select><button id="lybgo">نقل</button><button id="lybh">إخفاء</button><button id="lybl">قفل</button><button id="lybd">حذف</button><button id="lybx">✕</button></div>`:'')
  +L.map((l,i)=>`<div class="lyr${LY.act===l.id?' act':''}${l.hide?' off':''}" data-id="${l.id}">
-  <span class="lyn" data-a="act" title="دوس مرتين عشان تغيّر الاسم، أو ضغطة عشان تخليها الطبقة النشطة (الرسومات الجديدة تتحط فيها)">${LY.act===l.id?'● ':'○ '}${esc(l.name)} <small style="display:inline;color:#787b86">(${cnt(l.id)})</small></span>
+  <span class="lyn" data-a="act" title="دوس عشان تخليها الطبقة النشطة، ودوس تاني على الاسم عشان تغيّره">${LY.act===l.id?'● ':'○ '}${esc(l.name)} <small style="display:inline;color:#787b86">(${cnt(l.id)})</small></span>
   <button data-a="exp" title="رسومات الطبقة">${OPEN.has(l.id)?'▾':'▸'}</button><button data-a="up" title="فوق" ${i===0?'disabled':''}>▲</button><button data-a="dn" title="تحت" ${i===L.length-1?'disabled':''}>▼</button>
   <button data-a="ren" title="تغيير الاسم">✏️</button>
   <button data-a="eye" title="${l.hide?'إظهار':'إخفاء'}" class="${l.hide?'on':''}">${l.hide?'🙈':'👁'}</button>
@@ -77,12 +82,10 @@ function render(){const p=document.getElementById('lypanel');if(!p)return;
  p.querySelectorAll('.lyr').forEach(r=>{const id=r.dataset.id,i=L.findIndex(l=>l.id===id),l=L[i];
   r.querySelectorAll('[data-a]').forEach(b=>b.onclick=e=>{e.stopPropagation();const a=b.dataset.a;
    if(a==='exp'){OPEN.has(id)?OPEN.delete(id):OPEN.add(id);render();return}
-   if(a==='act'){const now=Date.now();const dbl=lastTap.id===id&&now-lastTap.t<450;lastTap={id:id,t:now};
-    if(dbl){lastTap={id:null,t:0};openEdit(id);return}
-    LY.act=id;if(l.hide||l.lock){l.hide=0;l.lock=0}}
+   if(a==='act'){if(LY.act===id){openEdit(id);return}LY.act=id;if(l.hide||l.lock){l.hide=0;l.lock=0}}
    else if(a==='up'&&i>0){[L[i-1],L[i]]=[L[i],L[i-1]]}
    else if(a==='dn'&&i<L.length-1){[L[i+1],L[i]]=[L[i],L[i+1]]}
-   else if(a==='ren'){openEdit(id);return}
+   else if(a==='ren'){e.preventDefault();openEdit(id);return}
    else if(a==='eye'){l.hide=l.hide?0:1}
    else if(a==='lock'){l.lock=l.lock?0:1}
    else if(a==='del'&&id!=='L0'){const n=cnt(id);if(n&&!confirm(`الطبقة فيها ${n} رسمة. حذف الطبقة وكل رسوماتها؟ (ينفع تراجع بـ Ctrl+Z)`))return;
