@@ -1083,6 +1083,32 @@ _PICK_SENDING = set()
 _ADMIN_WAIT_TFS = set()
 
 
+def _tg_copy(chat_id, from_chat_id, message_id, kb=None, tries=4):
+    """copyMessage: send a message (text, photo, video, document, voice, sticker...) exactly as it is,
+    captions and formatting kept. Same 429 handling as _tg_send_retry. True when delivered."""
+    for _ in range(tries):
+        try:
+            payload = {"chat_id": chat_id, "from_chat_id": from_chat_id, "message_id": message_id}
+            if kb:
+                payload["reply_markup"] = {"inline_keyboard": kb}
+            r = _rq.post(f"https://api.telegram.org/bot{_TG_TOKEN}/copyMessage", json=payload, timeout=20)
+            if r.status_code == 200:
+                return True
+            if r.status_code == 429:
+                try:
+                    ra = int(r.json().get("parameters", {}).get("retry_after", 3))
+                except Exception:
+                    ra = 3
+                time.sleep(min(ra, 30))
+                continue
+            print(f"tg: copyMessage {r.status_code} {str(r.text)[:160]}", flush=True)
+            return False
+        except Exception as ex:
+            print(f"tg: copyMessage error {type(ex).__name__}", flush=True)
+            time.sleep(1)
+    return False
+
+
 def _tg_send_retry(cid, txt, kb=None, tries=4):
     """sendMessage that waits out a 429 (retry_after) and retries a few times. True when delivered."""
     for _ in range(tries):
@@ -1814,7 +1840,10 @@ def _tg_callback(q):
         _tg_answer_cb(qid, "جاري الإرسال…")
         _tg_edit_admin_msg(mid0, f"{base0}\n\n⏳ بيتبعت…", frm_id)
         def _bc_run():
-            n, ok, failed = _bc_send_all(job["text"])
+            if job.get("msgs"):
+                n, ok, failed = _bc_send_all_msgs(job["msgs"])
+            else:
+                n, ok, failed = _bc_send_all(job.get("text") or "")
             _tg_send(frm_id, f"✅ اتبعتت: {ok} من {n}" + (f" (فشل {failed})" if failed else ""))
         threading.Thread(target=_bc_run, daemon=True).start()
         return
@@ -2103,7 +2132,48 @@ async def admin_broadcast(request: Request, key: str = ""):
 _BC_PENDING = {}   # admin chat id -> {"text": str, "expires": float}: a preview waiting for the تأكيد tap
 _BC_TTL = 600      # the confirmation dies after 10 minutes
 _BC_LOCK = threading.Lock()
-_BC_WAIT = {}      # admin chat id -> expiry: /send was sent alone, the next plain text message becomes the broadcast text
+_BC_WAIT = {}      # admin chat id -> expiry: /send was sent alone, the next message (text or media) becomes the broadcast
+_BC_GROUP = {}     # admin chat id -> {"gid": str, "msgs": [message], "timer": Timer}: an album being collected
+_BC_KINDS = ("text", "photo", "video", "document", "audio", "voice", "animation", "sticker", "video_note")
+
+
+def _bc_kind(m):
+    """Which kind of message this is (photo, video, text...), or "" when the bot cannot copy it."""
+    for k in _BC_KINDS:
+        if m.get(k):
+            return k
+    return ""
+
+
+def _bc_src(m):
+    """(chat_id, message_id) of a source message, or None when it cannot be copied."""
+    if not _bc_kind(m):
+        return None
+    mid = m.get("message_id")
+    fc = (m.get("chat") or {}).get("id")
+    if not mid or not fc:
+        return None
+    return (str(fc), int(mid))
+
+
+def _bc_send_all_msgs(msgs):
+    """Copy the source message (or every item of an album) to each activated subscriber, paced."""
+    targets = _bc_targets()
+    ok = 0
+    failed = 0
+    for i, cid in enumerate(targets):
+        good = True
+        for fc, mid in msgs:
+            if not _tg_copy(cid, fc, mid):
+                good = False
+        if good:
+            ok += 1
+        else:
+            failed += 1
+        if i < len(targets) - 1:
+            time.sleep(0.08)  # ~12 recipients a second, well under Telegram's limit
+    print(f"admin media broadcast: {ok}/{len(targets)} ok, {failed} failed, items={len(msgs)}", flush=True)
+    return len(targets), ok, failed
 
 
 def _bc_targets():
@@ -2133,12 +2203,18 @@ def _tg_send_cmd(cid, txt, msg):
     body = txt[len("/send"):].strip()
     if not body:
         rep = msg.get("reply_to_message") or {}
+        if _bc_src(rep):
+            with _BC_LOCK:
+                _BC_WAIT.pop(cid, None)
+            print(f"tg: /send from a replied {_bc_kind(rep)}", flush=True)
+            _bc_preview_msgs(cid, [_bc_src(rep)])
+            return
         body = (rep.get("text") or rep.get("caption") or "").strip()
     if not body:
         with _BC_LOCK:
             _BC_WAIT[cid] = time.time() + _BC_TTL
         print("tg: /send waiting for text", flush=True)
-        _tg_send(cid, "ابعت الرسالة اللي عايز تبعتها للمشتركين (في رسالة واحدة). هتشوف معاينة قبل ما يتبعت أي حاجة.",
+        _tg_send(cid, "ابعت الرسالة أو الصورة أو الفيديو أو الملف اللي عايز تبعته للمشتركين (رسالة واحدة، أو ألبوم صور). هتشوف معاينة قبل ما يتبعت أي حاجة.",
                  kb=[[{"text": "❌ إلغاء", "callback_data": "bs:wno"}]])
         return
     with _BC_LOCK:
@@ -2158,6 +2234,38 @@ def _bc_preview(cid, body):
     print(f"tg: /send preview subs={n} chars={len(body)}", flush=True)
     _tg_send(cid, f"📣 هيوصل للمشتركين المفعّلين ({n}):\n\n{body}\n\n"
                   f"مفيش حاجة هتتبعت غير لما تدوس تأكيد. التأكيد بيقف بعد 10 دقايق.", kb=kb)
+
+
+def _bc_preview_msgs(cid, srcs):
+    """Preview a media (or copied text) broadcast: copy the item back to the admin chat, then a summary
+    with the recipient count and the تأكيد/إلغاء buttons. Nothing goes out until the tap."""
+    srcs = [s for s in srcs if s]
+    if not srcs:
+        _tg_send(cid, "مقدرتش أقرا الرسالة دي. ابعت تاني.")
+        return
+    n = len(_bc_targets())
+    with _BC_LOCK:
+        _BC_PENDING[cid] = {"msgs": srcs, "expires": time.time() + _BC_TTL}
+    for fc, mid in srcs:
+        _tg_copy(cid, fc, mid)
+    kb = [[{"text": "✅ تأكيد", "callback_data": "bs:ok"},
+           {"text": "❌ إلغاء", "callback_data": "bs:no"}]]
+    extra = f" ({len(srcs)} حاجات)" if len(srcs) > 1 else ""
+    print(f"tg: /send preview subs={n} items={len(srcs)}", flush=True)
+    _tg_send(cid, f"📣 ده اللي هيوصل للمشتركين المفعّلين ({n}){extra}. راجعه فوق ☝️\n\n"
+                  "مفيش حاجة هتتبعت غير لما تدوس تأكيد. التأكيد بيقف بعد 10 دقايق.", kb=kb)
+
+
+def _bc_group_done(cid, gid):
+    """The album stopped arriving: preview every item that came in."""
+    with _BC_LOCK:
+        g = _BC_GROUP.pop(cid, None)
+        _BC_WAIT.pop(cid, None)
+    if not g or g.get("gid") != gid:
+        return
+    srcs = [_bc_src(m) for m in g.get("msgs") or []]
+    print(f"tg: /send album done items={len(g.get('msgs') or [])}", flush=True)
+    _bc_preview_msgs(cid, srcs)
 
 
 # ---- manual daily scan from the bot: /dailyscan ----
@@ -2293,14 +2401,35 @@ def _tg_handle(msg):
             return
         elif txt.startswith("/"):
             print("tg: /send wait cancelled by another command", flush=True)
-        elif not txt:
+        elif not _bc_kind(msg):
             with _BC_LOCK:
                 _BC_WAIT[cid] = exp
-            _tg_send(cid, "بس الرسائل النصية مدعومة. ابعت الرسالة كنص.")
+            _tg_send(cid, "النوع ده مش مدعوم في الإرسال. ابعت نص أو صورة أو فيديو أو ملف أو صوت أو ستيكر.")
+            return
+        elif msg.get("media_group_id"):
+            gid = msg.get("media_group_id")
+            with _BC_LOCK:
+                g = _BC_GROUP.get(cid)
+                if g and g.get("gid") == gid:
+                    g["msgs"].append(msg)
+                else:
+                    g = {"gid": gid, "msgs": [msg]}
+                    _BC_GROUP[cid] = g
+                _BC_WAIT[cid] = exp  # keep waiting: the rest of the album is on its way
+                try:
+                    if g.get("timer"):
+                        g["timer"].cancel()
+                except Exception:
+                    pass
+                t = threading.Timer(1.5, _bc_group_done, args=(cid, gid))
+                t.daemon = True
+                g["timer"] = t
+                t.start()
+            print(f"tg: /send album item n={len(g['msgs'])}", flush=True)
             return
         else:
-            print("tg: /send text received", flush=True)
-            _bc_preview(cid, msg.get("text").strip())
+            print(f"tg: /send {_bc_kind(msg)} received", flush=True)
+            _bc_preview_msgs(cid, [_bc_src(msg)])
             return
     if txt.startswith("/mystop"):
         if cid == _TG_ADMIN or _sub_active(cid):
