@@ -773,14 +773,13 @@ function snap(x,y){let t=toT(x),p=toP(y);if(t==null||p==null)return null;
  if(D.magnet||ctrlDown){const l=Math.round(ts().coordinateToLogical(x));const b=S.bars[l];if(b){t=b.time;const o=[b.open,b.high,b.low,b.close];let bp=o[0],bd=1e18;o.forEach(v=>{const dd=Math.abs(Y(v)-y);if(dd<bd){bd=dd;bp=v}});if(bd<40)p=bp}}
  return{t,p}}
 let LASTPT=null;
-const STR8=['trend','ray','extended','arrow'];
-function straightFrom(d,x,y,s){if(!shiftDown||!d||!STR8.includes(d.type)||d.pts.length<2)return s;const q=px(d),a=q.length>2?q[q.length-2]:q[0];if(!a||a.x==null)return s;
+function straightFrom(d,x,y,s){if(!shiftDown||!d||d.pts.length<2)return s;const q=px(d),a=q.length>2?q[q.length-2]:q[0];if(!a||a.x==null)return s;
  const dx=x-a.x,dy=y-a.y,len=Math.hypot(dx,dy);if(len<1)return s;
  const ang=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4);
  const t=toT(a.x+Math.cos(ang)*len),p=toP(a.y+Math.sin(ang)*len);if(t==null||p==null)return s;return{t,p}}
 /* Shift pressed/released without moving the pointer: re-snap the live line right away so the
    preview follows the modifier immediately (not only on the next mouse move) */
-function reShift(){const c=D.creating;if(!c||!LASTPT||!STR8.includes(c.type))return;const s=snap(LASTPT.x,LASTPT.y);if(!s)return;c.pts[c.pts.length-1]=straightFrom(c,LASTPT.x,LASTPT.y,s);dirty=true}
+function reShift(){const c=D.creating;if(!c||!LASTPT||c.type==='brush'||c.type==='measure')return;const s=snap(LASTPT.x,LASTPT.y);if(!s)return;c.pts[c.pts.length-1]=straightFrom(c,LASTPT.x,LASTPT.y,s);dirty=true}
 const ONE=['hline','vline','text','emoji','hray'];
 function shouldCapture(x,y){if(!inPane(x,y))return false;if(D.creating||D.tool!=='cursor')return true;if(D.locked)return false;return !!hitAll(x,y)}
 function finish(d){D.creating=null;if(d.type==='zoom'){doZoom(d);D.tool='cursor';toolUI();dirty=true;return}if(d.type==='measure'){d.temp=true;D.list=D.list.filter(x=>!x.temp);}
@@ -861,7 +860,7 @@ function onDown(e){if(e.target&&e.target.tagName==='INPUT')return;if(inUI(e))ret
  if(shiftDown&&D.tool==='cursor'&&!D.locked&&!D.creating&&inPane(x,y)&&!hitAll(x,y)){const s=snap(x,y);if(s){D.list=D.list.filter(d=>!d.temp);const d={id:uid(),type:'measure',pts:[s,s],color:D.color,lw:2};d.downX=x;d.downY=y;D.creating=d;e.preventDefault();e.stopPropagation();dirty=true;return}}
  if(!shouldCapture(x,y)){ if(inPane(x,y)&&(D.sel||MS.size)){D.sel=null;MS.clear();D.list=D.list.filter(d=>!d.temp);selUI();dirty=true} return}
  e.preventDefault();e.stopPropagation();
- if(D.creating){let s=snap(x,y);if(s){const c=D.creating;s=straightFrom(c,x,y,s);c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(isPath(c.type)){c.pts.push(s);const nd=(ELL[c.type]||[]).length;if(nd&&c.pts.length>nd){c.pts.pop();finish(c)}dirty=true;return}if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
+ if(D.creating){let s=snap(x,y);if(s){const c=D.creating;if(c.type!=='brush'&&c.type!=='measure')s=straightFrom(c,x,y,s);c.pts[c.pts.length-1]=s;if(c.type==='brush')return;if(isPath(c.type)){c.pts.push(s);const nd=(ELL[c.type]||[]).length;if(nd&&c.pts.length>nd){c.pts.pop();finish(c)}dirty=true;return}if(c.pts.length<(NEED[c.type]||2))c.pts.push(s);else finish(c)}return}
  if(D.tool!=='cursor'){const s=snap(x,y);if(!s)return;D.list=D.list.filter(d=>!d.temp);
   const d={id:uid(),type:D.tool,pts:[s],color:D.color,lw:D.lw||2};const cfg=cfgFor(D.tool);if(cfg){d.color=cfg.color||d.color;d.lw=cfg.lw||d.lw}if(window.RCT&&RCT.has(d.type))RCT.def(d);if(TPLA)tplInto(d,TPLA,false)
   if(ONE.includes(d.type)){
