@@ -234,11 +234,66 @@ def _bar_time(ts, tf):
     return int(ts.timestamp())
 
 
+# --- USD/LYD parallel-market rate (unofficial). A third-party page is the only source; it is cached hard so
+# the site never polls someone else's server on every page load, and the last good set is served if it is down.
+LYD_SYM = "USDLYD-P"
+LYD_TF = {"5": 300, "15": 900, "30": 1800, "60": 3600, "240": 14400, "D": 86400, "W": 604800}
+LYD_URL = "https://158.220.74.168.nip.io/prochart/api/candles?tf={}"
+LYD_TTL = 900  # 15 minutes between refreshes from the source
+_lyd_cache = {}  # tf -> (fetched_at, bars)
+
+
+def _lyd_fetch(tf):
+    """One timeframe from the parallel-market source. Returns (bars, error)."""
+    secs = LYD_TF.get(tf)
+    if not secs:
+        return None, "الفريم ده مش متاح للدولار/الدينار الليبي"
+    try:
+        r = _rq.get(LYD_URL.format(secs), timeout=12,
+                    headers={"User-Agent": "Mozilla/5.0 (EGX Analyzer site)"})
+        r.raise_for_status()
+        raw = r.json()
+    except Exception as ex:
+        return None, "مصدر سعر السوق الموازي مش بيرد دلوقتي (" + type(ex).__name__ + ")"
+    bars = []
+    for x in (raw if isinstance(raw, list) else []):
+        try:
+            t = int(x["time"])
+            o, h, l, c = (float(x[k]) for k in ("open", "high", "low", "close"))
+        except Exception:
+            continue
+        if not all(math.isfinite(v) for v in (o, h, l, c)):
+            continue
+        bars.append({"time": t, "open": o, "high": h, "low": l, "close": c, "value": 0})
+    bars.sort(key=lambda b: b["time"])
+    if not bars:
+        return None, "مصدر سعر السوق الموازي رجع بيانات فاضية"
+    return bars, ""
+
+
+def _lyd_bars(tf):
+    """Served from cache for LYD_TTL; a failed refresh falls back to the last good set, and only a
+    request with no cache at all raises, so the page can say plainly that the source is unreachable."""
+    now = time.time()
+    hit = _lyd_cache.get(tf)
+    if hit and now - hit[0] < LYD_TTL:
+        return {"symbol": LYD_SYM, "tf": tf, "bars": hit[1]}
+    bars, err = _lyd_fetch(tf)
+    if bars:
+        _lyd_cache[tf] = (now, bars)
+        return {"symbol": LYD_SYM, "tf": tf, "bars": bars}
+    if hit:
+        return {"symbol": LYD_SYM, "tf": tf, "bars": hit[1], "stale": True, "note": err}
+    raise HTTPException(404, err or "سعر السوق الموازي مش متاح دلوقتي")
+
+
 @app.get("/api/bars/{symbol}")
 async def bars(symbol: str, tf: str = "D"):
     if tf not in TF_MAP:
         raise HTTPException(400, "إطار غير مدعوم")
     sym = symbol.upper().replace(".CA", "")
+    if sym == LYD_SYM:
+        return await asyncio.to_thread(_lyd_bars, tf)
     key = (sym, tf)
     hit = _bars_cache.get(key)
     if hit and time.time() - hit[0] < 45:
