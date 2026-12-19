@@ -146,6 +146,8 @@ const S={sym:LS('egx_sym','COMI'),tf:LS('egx_tf','D'),tgl:Object.assign({sma20:t
 const TFL={'5':'5m','15':'15m','30':'30m','60':'1h','240':'4h','D':'1D','W':'1W'};
 const INTRA=tf=>tf!=='D'&&tf!=='W';
 const TZ='Africa/Cairo';
+/* سعر السوق الموازي للدولار/الدينار الليبي — سلسلة من مصدر خارجي، مش سعر البنك المركزي */
+const LYD='USDLYD-P';
 const fmtT=(ts,o)=>new Intl.DateTimeFormat('ar-EG-u-nu-latn',Object.assign({timeZone:TZ},o)).format(new Date(ts*1000));
 
 /* ---------- الشارت ---------- */
@@ -235,7 +237,7 @@ function volLine(b){const c=window.__VOLC||{lbl:true,ma:true,n:20,mc:'#ff9800'};
 function updLegend(b){const last=S.bars[S.bars.length-1];b=b||last;if(!b){$('legend').innerHTML='';return}
  const i=S.bars.indexOf(b),prev=i>0?S.bars[i-1]:null,ch=prev?b.close-prev.close:0,pc=prev?ch/prev.close*100:0,cl=ch>=0?'up':'dn';
  const nm=(S.stocks.find(s=>s.symbol===S.sym)||{}).name||'';
- $('legend').innerHTML=`<div class="t">${nm} · ${TFL[S.tf]} · EGX <span style="color:${S.live?'#26a69a':'#787b86'}">●</span></div>
+ $('legend').innerHTML=`<div class="t">${nm} · ${TFL[S.tf]} · ${S.sym===LYD?'سوق موازي — غير رسمي':'EGX'} <span style="color:${S.live?'#26a69a':'#787b86'}">●</span></div>
  <div class="o">O <span class="${cl}">${f(b.open)}</span> H <span class="${cl}">${f(b.high)}</span> L <span class="${cl}">${f(b.low)}</span> C <span class="${cl}">${f(b.close)}</span> <span class="${cl}">${ch>=0?'+':''}${f(ch)} (${pc>=0?'+':''}${pc.toFixed(2)}%)</span></div>`+volLine(b)}
 chart.subscribeCrosshairMove(p=>{S.cx=(p&&p.point)?p.point.x:null;S.cy=(p&&p.point)?p.point.y:null;S.notime=!!(p&&p.point&&!p.time);dirty=true;if(!p||!p.time){updLegend(null);return}const d=p.seriesData.get(cs);if(d){const b=S.bars.find(x=>x.time===p.time);if(b)updLegend(b)}});
 
@@ -260,6 +262,7 @@ async function loadBars(keep){
    if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='البيانات مش متاحة دلوقتي — معروض آخر تحديث';return}
    $('status').textContent=d;if(!S.bars.length)cs.setData([]);return}
   const j=await r.json();S.bars=j.bars;barsCacheSet(key,j.bars);applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة';S.live=true;
+  if(sym===LYD)$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي';
  }catch(e){
   const old=barsCache.get(key);
   if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='تعذر التحديث — معروض آخر بيانات';return}
@@ -978,7 +981,7 @@ $('panelbtn').onclick=()=>{ // desktop: collapse the list sideways so the chart 
  if(matchMedia('(max-width:900px)').matches)$('right').classList.toggle('show');
  else setPanelHidden(!$('right').classList.contains('hide'))}
 if(LS('egx_panel_hidden',false))setPanelHidden(true);
-fetch('/api/stocks').then(r=>r.json()).then(l=>{S.stocks=l;$('stocks').innerHTML=l.map(s=>`<option value="${s.symbol}">${s.name}</option>`).join('');renderWL();updLegend(null)});
+fetch('/api/stocks').then(r=>r.json()).then(l=>{S.stocks=[{symbol:LYD,name:'دولار/دينار ليبي — موازي (غير رسمي)'}].concat(l);$('stocks').innerHTML=S.stocks.map(s=>`<option value="${s.symbol}">${s.name}</option>`).join('');renderWL();updLegend(null)});
 let secOpen=null;
 function renderHeat(){const box=$('secmap');if(!box)return;
  const IDX=['EGX30','EGX70','EGX100'],bySec={};
@@ -1009,6 +1012,9 @@ async function go(s){s=(s||'').trim().toUpperCase().replace('.CA','');if(!s)retu
  S.sym=s;SV('egx_sym',s);$('symbox').value=s;S.rec=null;S.time=null;setPriceLines();loadDr();renderWL();
  const el=document.querySelector('.wl.cur');if(el)el.scrollIntoView({block:'nearest'});
  loadBars(false);
+ if(s===LYD){++analysisToken;analyzeInFlight=null;
+  $('title').textContent='دولار/دينار ليبي — سعر السوق الموازي (غير رسمي)';$('grid').innerHTML='';$('reasons').innerHTML='';
+  $('timebox').textContent='التحليل الزمني مش متاح على سعر السوق الموازي.';showAI(s,'التحليل بالـ AI مش متاح على سعر السوق الموازي.');return}
  const tok=++analysisToken;analyzeInFlight=s;
  $('title').textContent='جاري التحليل... (أول مرة ممكن ياخد دقيقة)';$('grid').innerHTML='';$('reasons').innerHTML='';$('timebox').textContent='...';showAI(s);
  const warm=setTimeout(()=>{if(analyzeInFlight===s)$('status').textContent='السيرفر بيصحى من النوم — أول تحليل بعد خمول ممكن ياخد ~40 ثانية...'},3000);
