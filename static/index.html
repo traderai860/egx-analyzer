@@ -77,6 +77,7 @@ button{background:none;border:0;cursor:pointer;border-radius:6px}
 .wl .s{flex:1;min-width:0;font-weight:600}.wl .s small{display:block;color:var(--dim);font-weight:400;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
 .wl .p,.wl .c{max-width:70px;flex:0 0 62px;text-align:right}
 .wlh{padding:5px 12px;font-size:11px;font-weight:700;color:#9aa4b2;background:#161a24;border-bottom:1px solid #1b1f2b;direction:rtl;text-align:right}
+.wlx{cursor:pointer}.wlx .s{color:#f0b90b}.wlh.wlx{display:flex;justify-content:space-between;align-items:center;cursor:pointer}.wlh.wlx .bk{color:#2962ff;font-weight:600}
 .up{color:var(--up)}.dn{color:var(--dn)}
 .card{padding:12px;border-bottom:1px solid var(--line)}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
@@ -249,11 +250,12 @@ chart.subscribeCrosshairMove(p=>{S.cx=(p&&p.point)?p.point.x:null;S.cy=(p&&p.poi
 let barsInFlight=null,warmTimer=null;
 /* short client-side cache (mirrors the server's 45s cache): instant symbol/timeframe switching */
 const barsCache=new Map();
-function barsCacheSet(k,v){if(barsCache.size>=30)barsCache.delete(barsCache.keys().next().value);barsCache.set(k,{t:Date.now(),bars:v})}
+function barsCacheSet(k,v,from){if(barsCache.size>=30)barsCache.delete(barsCache.keys().next().value);barsCache.set(k,{t:Date.now(),bars:v,from:from})}
+const fromTxt=f=>f?' · من '+new Date(f*1000).toISOString().slice(0,10):'';
 async function loadBars(keep){
  const sym=S.sym,tf=S.tf,key=sym+'|'+tf;
  const hit=barsCache.get(key);
- if(hit&&Date.now()-hit.t<45000){S.bars=hit.bars;applyBars(keep);$('status').textContent=(S.crypto&&S.crypto.has(sym))?'Binance — كريبتو، بيانات لحظية':(sym===LYD?'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي':'البيانات متأخرة حوالي 15 دقيقة');S.live=true;return}
+ if(hit&&Date.now()-hit.t<45000){S.bars=hit.bars;applyBars(keep);$('status').textContent=(S.crypto&&S.crypto.has(sym))?('Binance — كريبتو، بيانات لحظية'+fromTxt(hit.from)):(sym===LYD?'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي':'البيانات متأخرة حوالي 15 دقيقة');S.live=true;return}
  if(barsInFlight===key)return;barsInFlight=key;
  $('status').textContent='جاري تحميل الشموع...';
  clearTimeout(warmTimer);warmTimer=setTimeout(()=>{if(barsInFlight===key)$('status').textContent='السيرفر بيصحى من النوم — أول طلب بعد خمول ممكن ياخد ~40 ثانية...'},3000);
@@ -266,9 +268,9 @@ async function loadBars(keep){
    const old=barsCache.get(key);
    if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='البيانات مش متاحة دلوقتي — معروض آخر تحديث';return}
    $('status').textContent=d;if(!S.bars.length)cs.setData([]);return}
-  const j=await r.json();S.bars=j.bars;barsCacheSet(key,j.bars);applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة';S.live=true;
+  const j=await r.json();S.bars=j.bars;barsCacheSet(key,j.bars,j.from);applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة';S.live=true;
   if(sym===LYD)$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي';
-  else if(S.crypto&&S.crypto.has(sym))$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):'Binance — كريبتو، بيانات لحظية';
+  else if(S.crypto&&S.crypto.has(sym))$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):('Binance — كريبتو، بيانات لحظية'+fromTxt(j.from));
  }catch(e){
   const old=barsCache.get(key);
   if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='تعذر التحديث — معروض آخر بيانات';return}
@@ -974,24 +976,34 @@ const secOf=s=>SECTORS[s]||'أخرى';
 S.sector=LS('egx_sector','');
 const IDXM={};
 const fillSec=()=>{const nm=k=>IDXM[k]?` (${IDXM[k].size})`:'';
- $('wsector').innerHTML='<option value="">كل القطاعات</option>'+['EGX30','EGX70','EGX100'].map(k=>`<option value="idx:${k}">📈 أسهم مؤشر ${k}${nm(k)}</option>`).join('')+[...new Set([...Object.values(SECTORS),'أخرى'])].sort().map(n=>`<option value="${n}">${n}</option>`).join('');
+ $('wsector').innerHTML='<option value="">كل القطاعات</option>'+['EGX30','EGX70','EGX100'].map(k=>`<option value="idx:${k}">📈 أسهم مؤشر ${k}${nm(k)}</option>`).join('')+'<option value="crypto">🪙 كريبتو'+(S.crypto?' ('+S.crypto.size+')':'')+'</option>'+[...new Set([...Object.values(SECTORS),'أخرى'])].sort().map(n=>`<option value="${n}">${n}</option>`).join('');
  $('wsector').value=S.sector};
 fillSec();
 fetch('/static/indexes.json').then(r=>r.json()).then(j=>{for(const k of['EGX30','EGX70','EGX100'])IDXM[k]=new Set(j[k]||[]);fillSec();renderWL()}).catch(()=>{});
-const inSec=sym=>!S.sector||(S.sector.startsWith('idx:')?!!(IDXM[S.sector.slice(4)]&&IDXM[S.sector.slice(4)].has(sym)):secOf(sym)===S.sector);
+const inSec=sym=>!S.sector||(S.sector==='crypto'?!!(S.crypto&&S.crypto.has(sym)):(S.sector.startsWith('idx:')?!!(IDXM[S.sector.slice(4)]&&IDXM[S.sector.slice(4)].has(sym)):secOf(sym)===S.sector));
 $('wsector').onchange=e=>{S.sector=e.target.value;SV('egx_sector',S.sector);renderWL()};
 function renderWL(){const q=$('wfilter').value.trim().toUpperCase();
- const l=S.stocks.filter(s=>(inSec(s.symbol)||['EGX30','EGX70','EGX100'].includes(s.symbol))&&(!q||s.symbol.includes(q)||(s.name||'').toUpperCase().includes(q)||(s.name||'').includes(q)));
- const idx=['EGX30','EGX70','EGX100'].map(x=>l.find(s=>s.symbol===x)).filter(Boolean);
+ const cview=S.sector==='crypto';
+ const hit=s=>!q||s.symbol.includes(q)||(s.name||'').toUpperCase().includes(q)||(s.name||'').includes(q);
+ const l=S.stocks.filter(s=>(cview?s.crypto:(inSec(s.symbol)||['EGX30','EGX70','EGX100'].includes(s.symbol)))&&hit(s));
+ const idx=cview?[]:['EGX30','EGX70','EGX100'].map(x=>l.find(s=>s.symbol===x)).filter(Boolean);
  const rest=l.filter(s=>!['EGX30','EGX70','EGX100'].includes(s.symbol));
  if(S.wsort==='ch')rest.sort((a,b)=>{const x=(S.quotes[a.symbol]||{}).ch,y=(S.quotes[b.symbol]||{}).ch;return(y==null?-1e9:y)-(x==null?-1e9:x)});
  else rest.sort((a,b)=>((a.crypto?1:0)-(b.crypto?1:0))||a.symbol.localeCompare(b.symbol));
- $('wlist').innerHTML=[...idx,...rest.filter(s=>!s.crypto)].map(wlRow).join('')
-  +(rest.some(s=>s.crypto)?'<div class="wlh">كريبتو</div>'+rest.filter(s=>s.crypto).map(wlRow).join(''):'');
+ const egxRows=rest.filter(s=>!s.crypto),cRows=rest.filter(s=>s.crypto);
+ let html;
+ if(cview)html='<div class="wlh wlx" data-list=""><span>🪙 كريبتو · '+(cRows.length||0)+' زوج</span><span class="bk">← رجوع للأسهم</span></div>'
+  +(cRows.length?cRows.map(wlRow).join(''):'<div class="rep">لسه بيحمّل أزواج بينانس… استنى ثانية.</div>');
+ else html=[...idx].map(wlRow).join('')
+  +(q?'':'<div class="wl wlx" data-list="crypto"><div class="s">🪙 كريبتو<small>'+(S.crypto?S.crypto.size+' زوج سبوت من بينانس':'اضغط للعرض')+'</small></div><div class="p"></div><div class="c"></div></div>')
+  +egxRows.map(wlRow).join('')+(q?cRows.map(wlRow).join(''):'');
+ $('wlist').innerHTML=html;
  const cur=document.querySelector('.wl.cur');}
 function wlRow(s){const k=S.quotes[s.symbol]||{},cl=k.ch>0?'up':k.ch<0?'dn':'';
  return `<div class="wl${s.symbol===S.sym?' cur':''}" data-s="${s.symbol}"><div class="s">${s.symbol}<small>${s.name||''}</small></div><div class="p">${k.c!=null?f(k.c):''}</div><div class="c ${cl}">${k.ch!=null?(k.ch>0?'+':'')+k.ch.toFixed(2)+'%':''}</div></div>`}
-$('wlist').addEventListener('click',e=>{const el=e.target.closest('.wl');if(el)go(el.dataset.s)});
+$('wlist').addEventListener('click',e=>{const lk=e.target.closest('[data-list]');
+ if(lk){S.sector=lk.dataset.list;SV('egx_sector',S.sector);$('wsector').value=S.sector;renderWL();return}
+ const el=e.target.closest('.wl');if(el&&el.dataset.s)go(el.dataset.s)});
 S.wsort=LS('egx_wsort','az');
 $('wsort').value=S.wsort;
 $('wsort').onchange=e=>{S.wsort=e.target.value;SV('egx_wsort',S.wsort);renderWL()};

@@ -358,28 +358,62 @@ def _bn_symbols():
     return c
 
 
+BN_2020 = 1577836800000  # 2020-01-01 00:00 UTC in ms: how far back the daily/weekly history goes
+# pages of 1000 candles to pull per interval: daily reaches 2020, weekly too, intraday takes
+# as much as is sensible to hold in a browser (about two pages).
+BN_PAGES = {"5m": 2, "15m": 2, "30m": 2, "1h": 2, "4h": 2, "1d": 4, "1w": 2}
+
+
 def _bn_bars(sym, tf):
     iv = BN_TF.get(tf)
     if not iv:
         raise HTTPException(400, "الفريم ده مش متاح للكريبتو")
     key = (sym, tf)
     now = time.time()
+    ttl = 300 if iv in ("1d", "1w") else 60
     hit = _bn_bars_cache.get(key)
-    if hit and now - hit[0] < 60:
-        return {"symbol": sym, "tf": tf, "bars": hit[1]}
-    raw, err = _bn_get("/api/v3/klines?symbol=" + sym + "&interval=" + iv + "&limit=1000")
-    bars = []
-    for k in (raw or []):
-        try:
-            bars.append({"time": int(k[0]) // 1000, "open": float(k[1]), "high": float(k[2]),
-                         "low": float(k[3]), "close": float(k[4]), "value": float(k[5])})
-        except Exception:
+    if hit and now - hit[0] < ttl:
+        return {"symbol": sym, "tf": tf, "bars": hit[1], "from": hit[1][0]["time"] if hit[1] else None}
+    want_2020 = iv in ("1d", "1w")
+    pages = BN_PAGES.get(iv, 2)
+    got, end, err = [], None, ""
+    for _ in range(pages):
+        q = "/api/v3/klines?symbol=" + sym + "&interval=" + iv + "&limit=1000"
+        if end:
+            q += "&endTime=" + str(end)
+        raw, e = _bn_get(q)
+        if not raw:
+            err = e or err
+            break
+        chunk = []
+        for k in raw:
+            try:
+                chunk.append({"time": int(k[0]) // 1000, "open": float(k[1]), "high": float(k[2]),
+                              "low": float(k[3]), "close": float(k[4]), "value": float(k[5])})
+            except Exception:
+                continue
+        if not chunk:
+            break
+        got = chunk + got
+        first = int(raw[0][0])
+        if want_2020 and first <= BN_2020:
+            break
+        if len(chunk) < 1000:
+            break
+        end = first - 1
+    bars, seen = [], set()
+    for b in got:
+        if b["time"] in seen:
             continue
+        seen.add(b["time"])
+        bars.append(b)
+    bars.sort(key=lambda b: b["time"])
     if bars:
         _bn_bars_cache[key] = (now, bars)
-        return {"symbol": sym, "tf": tf, "bars": bars}
+        return {"symbol": sym, "tf": tf, "bars": bars, "from": bars[0]["time"]}
     if hit:
-        return {"symbol": sym, "tf": tf, "bars": hit[1], "stale": True, "note": err or "بيانات فاضية"}
+        return {"symbol": sym, "tf": tf, "bars": hit[1], "stale": True,
+                "note": err or "بيانات فاضية", "from": hit[1][0]["time"] if hit[1] else None}
     raise HTTPException(404, err or ("مفيش بيانات لـ " + sym))
 
 
