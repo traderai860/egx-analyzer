@@ -287,6 +287,113 @@ def _lyd_bars(tf):
     raise HTTPException(404, err or "سعر السوق الموازي مش متاح دلوقتي")
 
 
+# --- Binance crypto pairs (public market data, no key). api.binance.com answers 451 from cloud/US
+# locations, so Binance's public data host is tried first and the API hosts are only fallbacks.
+BN_TF = {"5": "5m", "15": "15m", "30": "30m", "60": "1h", "240": "4h", "D": "1d", "W": "1w"}
+BN_BASES = ["https://data-api.binance.vision", "https://api.binance.com", "https://api1.binance.com",
+            "https://api2.binance.com", "https://api3.binance.com"]
+BN_TTL = 600  # 10 minutes for the pair list
+_bn_base = [None]  # the host that answered last, tried first next time
+_bn_bars_cache = {}  # (symbol, tf) -> (fetched_at, bars)
+_bn_sym_cache = {"t": 0, "listed": [], "all": [], "err": ""}
+_BN_STABLE = {"USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "EUR", "AEUR", "XUSD", "USD1"}
+
+
+def _bn_get(path, timeout=12):
+    """GET on the first Binance host that answers; remembers it for the next call."""
+    order = ([_bn_base[0]] if _bn_base[0] else []) + [b for b in BN_BASES if b != _bn_base[0]]
+    err = ""
+    for base in order:
+        try:
+            r = _rq.get(base + path, timeout=timeout,
+                        headers={"User-Agent": "Mozilla/5.0 (EGX Analyzer site)"})
+            if r.status_code == 200:
+                _bn_base[0] = base
+                return r.json(), ""
+            if r.status_code == 400:
+                # a real answer from the API (bad symbol, bad interval): stop hopping hosts
+                msg = ""
+                try:
+                    msg = (r.json() or {}).get("msg") or ""
+                except Exception:
+                    pass
+                return None, "بينانس رفضت الطلب: " + (msg or "رمز غير صحيح")
+            err = "HTTP " + str(r.status_code)
+        except Exception as ex:
+            err = type(ex).__name__
+    return None, "مصدر بينانس مش بيرد دلوقتي (" + err + ")"
+
+
+def _bn_symbols():
+    """USDT pairs ranked by 24h quote volume: the top ones get listed, the rest stay searchable."""
+    now = time.time()
+    c = _bn_sym_cache
+    if c["all"] and now - c["t"] < BN_TTL:
+        return c
+    info, err = _bn_get("/api/v3/exchangeInfo")
+    if not info:
+        if c["all"]:
+            return c
+        c["err"] = err
+        return c
+    tick, _e = _bn_get("/api/v3/ticker/24hr")
+    vol = {}
+    for t in (tick or []):
+        try:
+            vol[t["symbol"]] = float(t.get("quoteVolume") or 0)
+        except Exception:
+            pass
+    rows = []
+    for s in info.get("symbols", []):
+        if s.get("quoteAsset") != "USDT" or s.get("status") != "TRADING":
+            continue
+        if not s.get("isSpotTradingAllowed"):
+            continue
+        if s.get("baseAsset") in _BN_STABLE:
+            continue
+        rows.append({"symbol": s["symbol"], "name": s["baseAsset"] + "/USDT",
+                     "v": vol.get(s["symbol"], 0.0)})
+    rows.sort(key=lambda r: -r["v"])
+    c.update({"t": now, "listed": rows[:48], "all": rows, "err": ""})
+    return c
+
+
+def _bn_bars(sym, tf):
+    iv = BN_TF.get(tf)
+    if not iv:
+        raise HTTPException(400, "الفريم ده مش متاح للكريبتو")
+    key = (sym, tf)
+    now = time.time()
+    hit = _bn_bars_cache.get(key)
+    if hit and now - hit[0] < 60:
+        return {"symbol": sym, "tf": tf, "bars": hit[1]}
+    raw, err = _bn_get("/api/v3/klines?symbol=" + sym + "&interval=" + iv + "&limit=1000")
+    bars = []
+    for k in (raw or []):
+        try:
+            bars.append({"time": int(k[0]) // 1000, "open": float(k[1]), "high": float(k[2]),
+                         "low": float(k[3]), "close": float(k[4]), "value": float(k[5])})
+        except Exception:
+            continue
+    if bars:
+        _bn_bars_cache[key] = (now, bars)
+        return {"symbol": sym, "tf": tf, "bars": bars}
+    if hit:
+        return {"symbol": sym, "tf": tf, "bars": hit[1], "stale": True, "note": err or "بيانات فاضية"}
+    raise HTTPException(404, err or ("مفيش بيانات لـ " + sym))
+
+
+@app.get("/api/crypto")
+async def crypto_pairs():
+    """The crypto group for the symbol list: top pairs by volume, plus every USDT pair for search."""
+    c = await asyncio.to_thread(_bn_symbols)
+    if not c.get("all"):
+        raise HTTPException(404, c.get("err") or "قائمة الكريبتو مش متاحة دلوقتي")
+    return {"listed": [{"symbol": r["symbol"], "name": r["name"]} for r in c["listed"]],
+            "all": [{"symbol": r["symbol"], "name": r["name"]} for r in c["all"]],
+            "src": _bn_base[0] or ""}
+
+
 @app.get("/api/bars/{symbol}")
 async def bars(symbol: str, tf: str = "D"):
     if tf not in TF_MAP:
@@ -294,6 +401,8 @@ async def bars(symbol: str, tf: str = "D"):
     sym = symbol.upper().replace(".CA", "")
     if sym == LYD_SYM:
         return await asyncio.to_thread(_lyd_bars, tf)
+    if sym.endswith("USDT") and len(sym) > 6:
+        return await asyncio.to_thread(_bn_bars, sym, tf)
     key = (sym, tf)
     hit = _bars_cache.get(key)
     if hit and time.time() - hit[0] < 45:
