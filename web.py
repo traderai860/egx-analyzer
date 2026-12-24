@@ -11,6 +11,9 @@ except ImportError:
 import bot, tv_data, time_analysis
 
 app = FastAPI(title="EGX Analyzer")
+
+from fastapi.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 import screener
 app.include_router(screener.router)
 import investors
@@ -217,8 +220,11 @@ async def time_api(symbol: str):
 
 
 _bars_cache: dict = {}
-TF_MAP = {"5": ("5", 2500), "15": ("15", 2500), "30": ("30", 2500), "60": ("60", 2500),
-          "240": ("240", 2000), "D": ("1D", 1500), "W": ("1W", 800)}
+# how many candles to ask TradingView for, per timeframe. These sit just above what the source
+# actually holds, so the chart gets the whole history it can: ~5.1k bars of 5m (about two months),
+# ~5.9k of 1h (back to 2022), ~6.2k daily (back to 2001) and ~1.3k weekly.
+TF_MAP = {"5": ("5", 6000), "15": ("15", 6000), "30": ("30", 6000), "60": ("60", 7000),
+          "240": ("240", 7000), "D": ("1D", 8000), "W": ("1W", 2000), "M": ("1M", 400)}
 
 
 def _bar_time(ts, tf):
@@ -289,7 +295,7 @@ def _lyd_bars(tf):
 
 # --- Binance crypto pairs (public market data, no key). api.binance.com answers 451 from cloud/US
 # locations, so Binance's public data host is tried first and the API hosts are only fallbacks.
-BN_TF = {"5": "5m", "15": "15m", "30": "30m", "60": "1h", "240": "4h", "D": "1d", "W": "1w"}
+BN_TF = {"5": "5m", "15": "15m", "30": "30m", "60": "1h", "240": "4h", "D": "1d", "W": "1w", "M": "1M"}
 BN_BASES = ["https://data-api.binance.vision", "https://api.binance.com", "https://api1.binance.com",
             "https://api2.binance.com", "https://api3.binance.com"]
 BN_TTL = 600  # 10 minutes for the pair list
@@ -361,7 +367,7 @@ def _bn_symbols():
 BN_2020 = 1577836800000  # 2020-01-01 00:00 UTC in ms: how far back the daily/weekly history goes
 # pages of 1000 candles to pull per interval: daily reaches 2020, weekly too, intraday takes
 # as much as is sensible to hold in a browser (about two pages).
-BN_PAGES = {"5m": 2, "15m": 2, "30m": 2, "1h": 2, "4h": 2, "1d": 4, "1w": 2}
+BN_PAGES = {"5m": 2, "15m": 2, "30m": 2, "1h": 2, "4h": 2, "1d": 4, "1w": 2, "1M": 1}
 
 
 def _bn_bars(sym, tf):
@@ -428,6 +434,30 @@ async def crypto_pairs():
             "src": _bn_base[0] or ""}
 
 
+def _to_months(daily):
+    """A month candle built from the daily ones: open of the first day, high/low of the month,
+    close of the last day, volumes added up. TradingView's monthly series is not always there."""
+    out, cur = [], None
+    for b in daily:
+        t = time.gmtime(b["time"])
+        k = (t.tm_year, t.tm_mon)
+        if cur is None or cur["_k"] != k:
+            if cur:
+                out.append(cur)
+            cur = {"_k": k, "time": b["time"], "open": b["open"], "high": b["high"],
+                   "low": b["low"], "close": b["close"], "value": b.get("value") or 0}
+        else:
+            cur["high"] = max(cur["high"], b["high"])
+            cur["low"] = min(cur["low"], b["low"])
+            cur["close"] = b["close"]
+            cur["value"] = (cur["value"] or 0) + (b.get("value") or 0)
+    if cur:
+        out.append(cur)
+    for x in out:
+        x.pop("_k", None)
+    return out
+
+
 @app.get("/api/bars/{symbol}")
 async def bars(symbol: str, tf: str = "D"):
     if tf not in TF_MAP:
@@ -441,13 +471,14 @@ async def bars(symbol: str, tf: str = "D"):
     hit = _bars_cache.get(key)
     if hit and time.time() - hit[0] < 45:
         return hit[1]
-    iv, n = TF_MAP[tf]
+    mon = tf == "M"
+    iv, n = TF_MAP["D"] if mon else TF_MAP[tf]
     data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
     if not data:
         # one retry: a single throttled poll should not leave a fresh page with an empty chart
         await asyncio.sleep(0.8)
         data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
-    if not data and tf in ("D", "W"):
+    if not data and (mon or tf in ("D", "W")):
         # TradingView rejected us from this host: reuse the daily data the analysis path already gets.
         df = await asyncio.to_thread(bot.fetch_data, sym)
         if df is not None and len(df):
@@ -456,7 +487,9 @@ async def bars(symbol: str, tf: str = "D"):
                     for ts, r in df.iterrows()]
     if not data:
         raise HTTPException(404, f"لا توجد بيانات لـ {sym} على إطار {tf}")
-    out = {"symbol": sym, "tf": tf, "bars": data}
+    if mon:
+        data = _to_months(data)
+    out = {"symbol": sym, "tf": tf, "bars": data, "from": data[0]["time"] if data else None}
     _bars_cache[key] = (time.time(), out)
     return out
 
