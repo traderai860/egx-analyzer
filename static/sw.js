@@ -1,8 +1,8 @@
 // EGX Analyzer service worker: offline app shell. API data is always live (network only).
-const CACHE = 'egx-shell-v128';
+const CACHE = 'egx-shell-v129';
+/* الصفحة نفسها مش بتتحفظ هنا: بتتحفظ من الشبكة مع كل فتحة (network-first)،
+   عشان العامل الجديد ما ياخدش نسخة قديمة من كاش العامل القديم. */
 const SHELL = [
-  '/',
-  '/static/index.html',
   '/static/gann.js',
   '/static/planetlevels.js',
   '/static/fvg.js',
@@ -31,7 +31,7 @@ const SHELL = [
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' }))
+      .then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u + '?sw=' + CACHE, { cache: 'reload' }))
         .then((res) => (res && res.ok ? c.put(u, res) : null)).catch(() => null))))
       .then(() => self.skipWaiting())
   );
