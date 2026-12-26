@@ -252,10 +252,14 @@ let barsInFlight=null,warmTimer=null;
 const barsCache=new Map();
 function barsCacheSet(k,v,from){if(barsCache.size>=30)barsCache.delete(barsCache.keys().next().value);barsCache.set(k,{t:Date.now(),bars:v,from:from})}
 const fromTxt=f=>f?' · من '+new Date(f*1000).toISOString().slice(0,10):'';
+/* نص حالة الكريبتو: آخر سعر وتغير 24 ساعة زي ما بينانس بتعرضهم، مش تغير الشمعة */
+const cqTxt=sym=>{const q=S.cq&&S.cq[sym];if(!q)return'';
+ return ' · آخر سعر '+fmtPx(q.c)+' · 24 ساعة '+(q.ch>0?'+':'')+q.ch.toFixed(2)+'%'};
+const cryptoStatus=sym=>'Binance — كريبتو'+cqTxt(sym);
 async function loadBars(keep){
  const sym=S.sym,tf=S.tf,key=sym+'|'+tf;
  const hit=barsCache.get(key);
- if(hit&&Date.now()-hit.t<45000){S.bars=hit.bars;applyBars(keep);$('status').textContent=(S.crypto&&S.crypto.has(sym))?('Binance — كريبتو، بيانات لحظية'+fromTxt(hit.from)):(sym===LYD?'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي':'البيانات متأخرة حوالي 15 دقيقة'+fromTxt(hit.from));S.live=true;return}
+ if(hit&&Date.now()-hit.t<45000){S.bars=hit.bars;applyBars(keep);$('status').textContent=(S.crypto&&S.crypto.has(sym))?(cryptoStatus(sym)+fromTxt(hit.from)):(sym===LYD?'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي':'البيانات متأخرة حوالي 15 دقيقة'+fromTxt(hit.from));S.live=true;return}
  if(barsInFlight===key)return;barsInFlight=key;
  $('status').textContent='جاري تحميل الشموع...';
  clearTimeout(warmTimer);warmTimer=setTimeout(()=>{if(barsInFlight===key)$('status').textContent='السيرفر بيصحى من النوم — أول طلب بعد خمول ممكن ياخد ~40 ثانية...'},3000);
@@ -270,7 +274,7 @@ async function loadBars(keep){
    $('status').textContent=d;if(!S.bars.length)cs.setData([]);return}
   const j=await r.json();S.bars=j.bars;barsCacheSet(key,j.bars,j.from);applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة'+fromTxt(j.from);S.live=true;
   if(sym===LYD)$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي';
-  else if(S.crypto&&S.crypto.has(sym))$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):('Binance — كريبتو، بيانات لحظية'+fromTxt(j.from));
+  else if(S.crypto&&S.crypto.has(sym))$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):(cryptoStatus(sym)+fromTxt(j.from));
  }catch(e){
   const old=barsCache.get(key);
   if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='تعذر التحديث — معروض آخر بيانات';return}
@@ -999,7 +1003,7 @@ function renderWL(){const q=$('wfilter').value.trim().toUpperCase();
   +egxRows.map(wlRow).join('')+(q?cRows.map(wlRow).join(''):'');
  $('wlist').innerHTML=html;
  const cur=document.querySelector('.wl.cur');}
-const fmtPx=v=>{if(v==null||!isFinite(v))return'';const a=Math.abs(v);const d=a>=1?2:(a>=0.01?4:(a>=0.0001?6:8));return v.toFixed(d)};
+const fmtPx=v=>{if(v==null||!isFinite(v))return'';if(v===0)return'0';return v.toFixed(8).replace(/0+$/,'').replace(/\.$/,'')};
 function wlRow(s){const k=S.quotes[s.symbol]||((S.cq&&S.cq[s.symbol])||{}),cl=k.ch>0?'up':k.ch<0?'dn':'';
  return `<div class="wl${s.symbol===S.sym?' cur':''}" data-s="${s.symbol}"><div class="s">${s.symbol}<small>${s.name||''}</small></div><div class="p">${k.c!=null?(s.crypto?fmtPx(k.c):f(k.c)):''}</div><div class="c ${cl}">${k.ch!=null?(k.ch>0?'+':'')+k.ch.toFixed(2)+'%':''}</div></div>`}
 $('wlist').addEventListener('click',e=>{const lk=e.target.closest('[data-list]');
@@ -1038,7 +1042,8 @@ function renderHeat(){const box=$('secmap');if(!box)return;
  box.querySelectorAll('.sectile').forEach(t=>t.onclick=()=>{secOpen=t.dataset.s===secOpen?null:t.dataset.s;renderHeat()});
  box.querySelectorAll('.secchip').forEach(c=>c.onclick=()=>go(c.dataset.s))}
 const loadQuotes=()=>fetch('/api/quotes').then(r=>r.json()).then(q=>{S.quotes=q;renderWL();renderHeat()}).catch(()=>{});
-const loadCQ=()=>fetch('/api/crypto/quotes').then(r=>r.ok?r.json():null).then(q=>{if(!q)return;S.cq=q;renderWL()}).catch(()=>{});
+const loadCQ=()=>fetch('/api/crypto/quotes').then(r=>r.ok?r.json():null).then(q=>{if(!q)return;S.cq=q;renderWL();
+ if(S.crypto&&S.crypto.has(S.sym)&&S.bars.length)$('status').textContent=cryptoStatus(S.sym)+fromTxt(S.bars[0].time)}).catch(()=>{});
 loadQuotes();loadCQ();setInterval(loadQuotes,60000);setInterval(loadCQ,60000);
 $('symbox').addEventListener('keydown',e=>{if(e.key==='Enter'){go($('symbox').value);$('symbox').blur()}});
 $('symbox').addEventListener('change',()=>{const v=$('symbox').value.trim().toUpperCase().replace('.CA','');if(v&&v!==S.sym)go(v)});
