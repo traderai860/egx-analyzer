@@ -99,7 +99,7 @@ h3,h4{margin:10px 0 6px}
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
  <button class="tbtn" id="undobtn" title="تراجع (Ctrl+Z)" disabled>↶</button><button class="tbtn" id="redobtn" title="إعادة (Ctrl+Y)" disabled>↷</button><button class="tbtn" id="reload" title="تحديث">⟳</button>
- <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=130;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
+ <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=131;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
  <a class="tbtn" id="dlapp" href="https://github.com/traderai860/egx-analyzer/releases/latest/download/EGX.Analyzer.Setup.1.0.0.exe" title="تحميل برنامج ويندوز (EGX Analyzer Setup)" style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center">⬇ برنامج ويندوز</a>
  <button class="tbtn" id="panelbtn" style="margin-left:auto">☰ القائمة</button>
 </div>
@@ -271,6 +271,8 @@ async function loadBars(keep){
       drawn instead of blanking the chart. The no-data line only shows when there is nothing at all. */
    const old=barsCache.get(key);
    if(old&&old.bars&&old.bars.length){S.bars=old.bars;applyBars(keep);$('status').textContent='البيانات مش متاحة دلوقتي — معروض آخر تحديث';return}
+   /* الكريبتو: لو الزوج مش موجود منعرضش شموع عملة تانية تحت اسمه */
+   if(S.crypto&&S.crypto.has(sym)){S.bars=[];cs.setData([])}
    $('status').textContent=d;if(!S.bars.length)cs.setData([]);return}
   const j=await r.json();S.bars=j.bars;barsCacheSet(key,j.bars,j.from);applyBars(keep);$('status').textContent='البيانات متأخرة حوالي 15 دقيقة'+fromTxt(j.from);S.live=true;
   if(sym===LYD)$('status').textContent=j.stale?'المصدر مش متاح دلوقتي — معروض آخر تحديث'+(j.note?' · '+j.note:''):'سعر السوق الموازي — غير رسمي، مش سعر البنك المركزي';

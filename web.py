@@ -301,7 +301,7 @@ BN_BASES = ["https://data-api.binance.vision", "https://api.binance.com", "https
 BN_TTL = 600  # 10 minutes for the pair list
 _bn_base = [None]  # the host that answered last, tried first next time
 _bn_bars_cache = {}  # (symbol, tf) -> (fetched_at, bars)
-_bn_sym_cache = {"t": 0, "listed": [], "all": [], "err": ""}
+_bn_sym_cache = {"t": 0, "listed": [], "all": [], "err": "", "set": set()}
 _BN_STABLE = {"USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "EUR", "AEUR", "XUSD", "USD1"}
 
 
@@ -358,11 +358,14 @@ def _bn_symbols():
             continue
         if s.get("baseAsset") in _BN_STABLE:
             continue
+        if not s["symbol"].isascii() or not s["symbol"].isalnum():
+            continue  # رموز غريبة مش بتشتغل على endpoint الشموع
         last_px, chg = px.get(s["symbol"], (0.0, 0.0))
         rows.append({"symbol": s["symbol"], "name": s["baseAsset"] + "/USDT",
                      "v": vol.get(s["symbol"], 0.0), "c": last_px, "ch": chg})
     rows.sort(key=lambda r: -r["v"])
-    c.update({"t": now, "listed": rows[:48], "all": rows, "err": ""})
+    c.update({"t": now, "listed": rows[:48], "all": rows, "err": "",
+               "set": {r["symbol"] for r in rows}})
     return c
 
 
@@ -495,8 +498,14 @@ async def bars(symbol: str, tf: str = "D"):
     sym = symbol.upper().replace(".CA", "")
     if sym == LYD_SYM:
         return await asyncio.to_thread(_lyd_bars, tf)
-    if sym.endswith("USDT") and len(sym) > 6:
-        return await asyncio.to_thread(_bn_bars, sym, tf)
+    if sym.endswith("USDT"):
+        if not _bn_sym_cache.get("set"):
+            try:  # أول طلب قبل ما حد يفتح القايمة: نجيب قائمة الأزواج عشان نعرف ده كريبتو ولا لأ
+                await asyncio.to_thread(_bn_symbols)
+            except Exception:
+                pass
+        if sym in _bn_sym_cache.get("set", ()) or (not _bn_sym_cache.get("set") and len(sym) > 6):
+            return await asyncio.to_thread(_bn_bars, sym, tf)
     key = (sym, tf)
     hit = _bars_cache.get(key)
     if hit and time.time() - hit[0] < 45:
