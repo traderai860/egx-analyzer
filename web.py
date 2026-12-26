@@ -305,7 +305,7 @@ _bn_sym_cache = {"t": 0, "listed": [], "all": [], "err": "", "set": set()}
 _BN_STABLE = {"USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "EUR", "AEUR", "XUSD", "USD1"}
 
 
-def _bn_get(path, timeout=12):
+def _bn_get(path, timeout=6):
     """GET on the first Binance host that answers; remembers it for the next call."""
     order = ([_bn_base[0]] if _bn_base[0] else []) + [b for b in BN_BASES if b != _bn_base[0]]
     err = ""
@@ -426,6 +426,18 @@ def _bn_bars(sym, tf):
         return {"symbol": sym, "tf": tf, "bars": hit[1], "stale": True,
                 "note": err or "بيانات فاضية", "from": hit[1][0]["time"] if hit[1] else None}
     raise HTTPException(404, err or ("مفيش بيانات لـ " + sym))
+
+
+@app.on_event("startup")
+def _warm_crypto():
+    """قائمة الأزواج بتتجاب مرة عند التشغيل عشان أول زائر ما يستناش بينانس."""
+    import threading
+    def _go():
+        try:
+            _bn_symbols()
+        except Exception:
+            pass
+    threading.Thread(target=_go, daemon=True).start()
 
 
 @app.get("/api/crypto")
