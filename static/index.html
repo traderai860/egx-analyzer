@@ -999,8 +999,9 @@ function renderWL(){const q=$('wfilter').value.trim().toUpperCase();
   +egxRows.map(wlRow).join('')+(q?cRows.map(wlRow).join(''):'');
  $('wlist').innerHTML=html;
  const cur=document.querySelector('.wl.cur');}
-function wlRow(s){const k=S.quotes[s.symbol]||{},cl=k.ch>0?'up':k.ch<0?'dn':'';
- return `<div class="wl${s.symbol===S.sym?' cur':''}" data-s="${s.symbol}"><div class="s">${s.symbol}<small>${s.name||''}</small></div><div class="p">${k.c!=null?f(k.c):''}</div><div class="c ${cl}">${k.ch!=null?(k.ch>0?'+':'')+k.ch.toFixed(2)+'%':''}</div></div>`}
+const fmtPx=v=>{if(v==null||!isFinite(v))return'';const a=Math.abs(v);const d=a>=1?2:(a>=0.01?4:(a>=0.0001?6:8));return v.toFixed(d)};
+function wlRow(s){const k=S.quotes[s.symbol]||((S.cq&&S.cq[s.symbol])||{}),cl=k.ch>0?'up':k.ch<0?'dn':'';
+ return `<div class="wl${s.symbol===S.sym?' cur':''}" data-s="${s.symbol}"><div class="s">${s.symbol}<small>${s.name||''}</small></div><div class="p">${k.c!=null?(s.crypto?fmtPx(k.c):f(k.c)):''}</div><div class="c ${cl}">${k.ch!=null?(k.ch>0?'+':'')+k.ch.toFixed(2)+'%':''}</div></div>`}
 $('wlist').addEventListener('click',e=>{const lk=e.target.closest('[data-list]');
  if(lk){S.sector=lk.dataset.list;SV('egx_sector',S.sector);$('wsector').value=S.sector;renderWL();return}
  const el=e.target.closest('.wl');if(el&&el.dataset.s)go(el.dataset.s)});
@@ -1015,10 +1016,11 @@ $('panelbtn').onclick=()=>{ // desktop: collapse the list sideways so the chart 
  if(matchMedia('(max-width:900px)').matches)$('right').classList.toggle('show');
  else setPanelHidden(!$('right').classList.contains('hide'))}
 if(LS('egx_panel_hidden',false))setPanelHidden(true);
-fetch('/api/stocks').then(r=>r.json()).then(l=>{S.stocks=[{symbol:LYD,name:'دولار/دينار ليبي — موازي (غير رسمي)'}].concat(l);$('stocks').innerHTML=S.stocks.map(s=>`<option value="${s.symbol}">${s.name}</option>`).join('');renderWL();updLegend(null)});
+fetch('/api/stocks').then(r=>r.json()).then(l=>{const cr=(S.stocks||[]).filter(x=>x.crypto);S.stocks=[{symbol:LYD,name:'دولار/دينار ليبي — موازي (غير رسمي)'}].concat(l,cr);$('stocks').innerHTML=S.stocks.map(s=>`<option value="${s.symbol}">${s.name}</option>`).join('');renderWL();updLegend(null)});
 /* الكريبتو: الأزواج اللي عليها حجم تتحط في القايمة، وكل أزواج USDT بتتاح بالبحث */
 fetch('/api/crypto').then(r=>r.ok?r.json():null).then(c=>{if(!c||!c.all)return;
- S.crypto=new Set(c.all.map(x=>x.symbol));const have=new Set(S.stocks.map(s=>s.symbol));
+ S.crypto=new Set(c.all.map(x=>x.symbol));S.cq={};c.all.forEach(x=>{if(x.c)S.cq[x.symbol]={c:x.c,ch:x.ch}});
+ S.stocks=S.stocks.filter(x=>!x.crypto);const have=new Set(S.stocks.map(s=>s.symbol));
  S.stocks=S.stocks.concat(c.listed.filter(x=>!have.has(x.symbol)).map(x=>({symbol:x.symbol,name:x.name,crypto:1})));
  $('stocks').insertAdjacentHTML('beforeend',c.all.filter(x=>!have.has(x.symbol)).map(x=>`<option value="${x.symbol}">${x.name}</option>`).join(''));
  renderWL();if(S.crypto.has(S.sym)&&S.sym!==LYD){analyzeInFlight=null;++analysisToken;go(S.sym)}}).catch(()=>{});
@@ -1036,7 +1038,8 @@ function renderHeat(){const box=$('secmap');if(!box)return;
  box.querySelectorAll('.sectile').forEach(t=>t.onclick=()=>{secOpen=t.dataset.s===secOpen?null:t.dataset.s;renderHeat()});
  box.querySelectorAll('.secchip').forEach(c=>c.onclick=()=>go(c.dataset.s))}
 const loadQuotes=()=>fetch('/api/quotes').then(r=>r.json()).then(q=>{S.quotes=q;renderWL();renderHeat()}).catch(()=>{});
-loadQuotes();setInterval(loadQuotes,60000);
+const loadCQ=()=>fetch('/api/crypto/quotes').then(r=>r.ok?r.json():null).then(q=>{if(!q)return;S.cq=q;renderWL()}).catch(()=>{});
+loadQuotes();loadCQ();setInterval(loadQuotes,60000);setInterval(loadCQ,60000);
 $('symbox').addEventListener('keydown',e=>{if(e.key==='Enter'){go($('symbox').value);$('symbox').blur()}});
 $('symbox').addEventListener('change',()=>{const v=$('symbox').value.trim().toUpperCase().replace('.CA','');if(v&&v!==S.sym)go(v)});
 $('symbox').addEventListener('focus',e=>e.target.select());

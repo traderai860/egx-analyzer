@@ -343,10 +343,11 @@ def _bn_symbols():
         c["err"] = err
         return c
     tick, _e = _bn_get("/api/v3/ticker/24hr")
-    vol = {}
+    vol, px = {}, {}
     for t in (tick or []):
         try:
             vol[t["symbol"]] = float(t.get("quoteVolume") or 0)
+            px[t["symbol"]] = (float(t.get("lastPrice") or 0), float(t.get("priceChangePercent") or 0))
         except Exception:
             pass
     rows = []
@@ -357,8 +358,9 @@ def _bn_symbols():
             continue
         if s.get("baseAsset") in _BN_STABLE:
             continue
+        last_px, chg = px.get(s["symbol"], (0.0, 0.0))
         rows.append({"symbol": s["symbol"], "name": s["baseAsset"] + "/USDT",
-                     "v": vol.get(s["symbol"], 0.0)})
+                     "v": vol.get(s["symbol"], 0.0), "c": last_px, "ch": chg})
     rows.sort(key=lambda r: -r["v"])
     c.update({"t": now, "listed": rows[:48], "all": rows, "err": ""})
     return c
@@ -429,9 +431,37 @@ async def crypto_pairs():
     c = await asyncio.to_thread(_bn_symbols)
     if not c.get("all"):
         raise HTTPException(404, c.get("err") or "قائمة الكريبتو مش متاحة دلوقتي")
-    return {"listed": [{"symbol": r["symbol"], "name": r["name"]} for r in c["listed"]],
-            "all": [{"symbol": r["symbol"], "name": r["name"]} for r in c["all"]],
+    return {"listed": [{"symbol": r["symbol"], "name": r["name"], "c": r.get("c"), "ch": r.get("ch")}
+                       for r in c["listed"]],
+            "all": [{"symbol": r["symbol"], "name": r["name"], "c": r.get("c"), "ch": r.get("ch")}
+                    for r in c["all"]],
             "src": _bn_base[0] or ""}
+
+
+_bn_q_cache = {"t": 0, "q": {}}
+
+
+@app.get("/api/crypto/quotes")
+async def crypto_quotes():
+    """آخر سعر وتغير 24 ساعة لكل أزواج USDT — بيتحدث كل دقيقة، عشان اللستة تعرض أرقام بينانس نفسها."""
+    if _bn_q_cache["q"] and time.time() - _bn_q_cache["t"] < 60:
+        return _bn_q_cache["q"]
+    tick, err = await asyncio.to_thread(_bn_get, "/api/v3/ticker/24hr")
+    if not tick:
+        if _bn_q_cache["q"]:
+            return _bn_q_cache["q"]
+        raise HTTPException(503, err or "أسعار بينانس مش متاحة دلوقتي")
+    out = {}
+    for t in tick:
+        try:
+            sym = t.get("symbol") or ""
+            if not sym.endswith("USDT"):
+                continue
+            out[sym] = {"c": float(t.get("lastPrice") or 0), "ch": float(t.get("priceChangePercent") or 0)}
+        except Exception:
+            continue
+    _bn_q_cache["t"], _bn_q_cache["q"] = time.time(), out
+    return out
 
 
 def _to_months(daily):
