@@ -3644,12 +3644,30 @@ async def pump_scan_api(refresh: int = 0, tf: str = "1D", auto: int = 0, loop: i
 
 _tiers_ready(wait=0)  # warm the liquidity tiers in the background at boot, so the first analysis after a deploy is not slow
 
+@app.middleware("http")
+async def _fresh_shell(request: Request, call_next):
+    """الصفحة نفسها وsw.js لازم يتأكدوا من السيرفر كل مرة، والـAPI ميتخزنش خالص.
+    من غير الهيدرز دي المتصفح بيخدم نسخة قديمة من غير ما يسأل، وده اللي بيخلي التحديث مش باين."""
+    resp = await call_next(request)
+    p = request.url.path
+    if p.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    elif p in ("/", "/sw.js", "/static/index.html"):
+        resp.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return resp
+
+
+@app.get("/static/index.html")
+def index_static():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache, must-revalidate"})
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/manifest.webmanifest")
@@ -3668,4 +3686,5 @@ def app_icon(name: str):
 
 @app.get("/sw.js")
 def service_worker():
-    return FileResponse(STATIC / "sw.js", media_type="application/javascript")
+    return FileResponse(STATIC / "sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache, must-revalidate"})
