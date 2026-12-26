@@ -4,7 +4,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#131722">
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
-<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="/static/lwc.js?v=1"></script>
 <style>
 :root{--bg:#131722;--panel:#1e222d;--line:#2a2e39;--txt:#d1d4dc;--dim:#787b86;--up:#26a69a;--dn:#ef5350;--acc:#2962ff;--hov:#2a2e39}
 *{box-sizing:border-box}
@@ -99,7 +99,7 @@ h3,h4{margin:10px 0 6px}
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
  <button class="tbtn" id="undobtn" title="تراجع (Ctrl+Z)" disabled>↶</button><button class="tbtn" id="redobtn" title="إعادة (Ctrl+Y)" disabled>↷</button><button class="tbtn" id="reload" title="تحديث">⟳</button>
- <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=133;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
+ <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=134;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";var u=document.getElementById("forceupd");if(u&&stale){u.style.background="#c62828";u.style.color="#fff"}}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
  <a class="tbtn" id="dlapp" href="https://github.com/traderai860/egx-analyzer/releases/latest/download/EGX.Analyzer.Setup.1.0.0.exe" title="تحميل برنامج ويندوز (EGX Analyzer Setup)" style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center">⬇ برنامج ويندوز</a>
  <button class="tbtn" id="panelbtn" style="margin-left:auto">☰ القائمة</button>
 </div>
@@ -237,6 +237,11 @@ function applyBars(keep){
   const ps=chart.priceScale('right');
   ps.applyOptions({autoScale:false});ps.applyOptions({autoScale:true});
   if(S.free)setTimeout(()=>{ps.applyOptions({autoScale:false});dirty=true},100)}
+ /* الأرقام على المحور اليمين لازم تتبني من بيانات الشمعة الجديدة: بعد نقلة سعرية كبيرة (تبديل عملة)
+    كاش تيكات المحور بيفضل بأرقام العملة اللي قبلها. تغيير الـpriceFormat مرتين بيرجّع بناءه. */
+ const bump=FP>=8?7:FP+1;
+ cs.applyOptions({priceFormat:{type:'price',precision:bump,minMove:Math.pow(10,-bump)}});
+ setTimeout(()=>cs.applyOptions({priceFormat:{type:'price',precision:FP,minMove:Math.pow(10,-FP)}}),0);
  updLegend(null);dirty=true}
 const fV=v=>v==null||isNaN(v)?'-':v>=1e9?(v/1e9).toFixed(2)+'B':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'K':String(Math.round(v));
 function volLine(b){const c=window.__VOLC||{lbl:true,ma:true,n:20,mc:'#ff9800'};if(!S.tgl.vol||!c.lbl)return '';const i=S.bars.indexOf(b);let ma='';if(c.ma&&i>=c.n-1){let t=0;for(let k=i-c.n+1;k<=i;k++)t+=S.bars[k].value||0;ma=` <span style="color:${c.mc}">MA ${c.n} ${fV(t/c.n)}</span>`}const up=b.close>=b.open;return `<div class="o">Vol <span class="${up?'up':'dn'}">${fV(b.value||0)}</span>${ma}</div>`}
