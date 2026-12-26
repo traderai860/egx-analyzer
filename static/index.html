@@ -99,7 +99,7 @@ h3,h4{margin:10px 0 6px}
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
  <button class="tbtn" id="undobtn" title="تراجع (Ctrl+Z)" disabled>↶</button><button class="tbtn" id="redobtn" title="إعادة (Ctrl+Y)" disabled>↷</button><button class="tbtn" id="reload" title="تحديث">⟳</button>
- <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=129;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
+ <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=130;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
  <a class="tbtn" id="dlapp" href="https://github.com/traderai860/egx-analyzer/releases/latest/download/EGX.Analyzer.Setup.1.0.0.exe" title="تحميل برنامج ويندوز (EGX Analyzer Setup)" style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center">⬇ برنامج ويندوز</a>
  <button class="tbtn" id="panelbtn" style="margin-left:auto">☰ القائمة</button>
 </div>
@@ -1005,7 +1005,7 @@ function renderWL(){const q=$('wfilter').value.trim().toUpperCase();
  const cur=document.querySelector('.wl.cur');}
 const fmtPx=v=>{if(v==null||!isFinite(v))return'';if(v===0)return'0';return v.toFixed(8).replace(/0+$/,'').replace(/\.$/,'')};
 function wlRow(s){const k=S.quotes[s.symbol]||((S.cq&&S.cq[s.symbol])||{}),cl=k.ch>0?'up':k.ch<0?'dn':'';
- return `<div class="wl${s.symbol===S.sym?' cur':''}" data-s="${s.symbol}"><div class="s">${s.symbol}<small>${s.name||''}</small></div><div class="p">${k.c!=null?(s.crypto?fmtPx(k.c):f(k.c)):''}</div><div class="c ${cl}">${k.ch!=null?(k.ch>0?'+':'')+k.ch.toFixed(2)+'%':''}</div></div>`}
+ return `<div class="wl${s.symbol===S.sym?' cur':''}" data-s="${s.symbol}"><div class="s">${s.symbol}<small>${s.name||''}</small></div><div class="p">${k.c!=null?(s.crypto?fmtPx(k.c):k.c.toFixed(2)):''}</div><div class="c ${cl}">${k.ch!=null?(k.ch>0?'+':'')+k.ch.toFixed(2)+'%':''}</div></div>`}
 $('wlist').addEventListener('click',e=>{const lk=e.target.closest('[data-list]');
  if(lk){S.sector=lk.dataset.list;SV('egx_sector',S.sector);$('wsector').value=S.sector;renderWL();return}
  const el=e.target.closest('.wl');if(el&&el.dataset.s)go(el.dataset.s)});
