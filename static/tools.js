@@ -287,6 +287,7 @@ const GROUPS=[
  {id:'lines',tip:'Trend Line Tools',secs:[['LINES',['trend','ray','infoline','extended','trendangle','path','polyline','hline','hray','vline','crossline']],['CHANNELS',['channel','regtrend','flatchannel','disjoint']],['PITCHFORKS',['pitchfork','schiff','modschiff']]]},
  {id:'fib',tip:'Gann and Fibonacci Tools',secs:[['FIBONACCI',['fib','fibext','fibchannel','fibtime','fibfan','fibtimeext','fibcircles','fibspiral','fibarcs','fibwedge','pitchfan']],['GANN',['gannbox','gannsq','gannsqfix','gannfan','sq9']]]},
  {id:'pat',tip:'Patterns',secs:[['PATTERNS',['xabcd','cypher','headshoulders','abcd','trianglepattern','threedrives']],['ELLIOTT WAVE',['elliott5','elliott3','elliotttri','elliottdbl','elliotttpl']]]},
+ {id:'ell',tip:'Elliott Wave — أسماء فقط بدون خطوط','icon':'elliott5',secs:[['ELLIOTT WAVE',['elliott5','elliott3','elliotttri','elliottdbl']]]},
  {id:'proj',tip:'Forecasting and Measurement Tools',secs:[['PROJECTION',['longpos','shortpos','forecast']],['MEASURER',['measure','pricerange','daterange','datepricerange','zoom']]]},
  {id:'shapes',tip:'Brushes and Shapes',secs:[['BRUSHES',['brush']],['SHAPES',['rect','rotrect','circle','ellipse','triangle','arc','curve']]]},
  {id:'text',tip:'Annotation Tools',secs:[['ANNOTATION',['text','note','comment','signpost','pricelabel']],['ICONS',['arrow','arrowup','arrowdown','flag','pin','emoji']]]}];
