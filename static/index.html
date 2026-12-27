@@ -99,7 +99,7 @@ h3,h4{margin:10px 0 6px}
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
  <button class="tbtn" id="undobtn" title="تراجع (Ctrl+Z)" disabled>↶</button><button class="tbtn" id="redobtn" title="إعادة (Ctrl+Y)" disabled>↷</button><button class="tbtn" id="reload" title="تحديث">⟳</button>
- <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=136;window.__PVER=PVER;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";var u=document.getElementById("forceupd");if(u&&stale){u.style.background="#c62828";u.style.color="#fff"}}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
+ <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=137;window.__PVER=PVER;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";var u=document.getElementById("forceupd");if(u&&stale){u.style.background="#c62828";u.style.color="#fff"}}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
  <a class="tbtn" id="dlapp" href="https://github.com/traderai860/egx-analyzer/releases/latest/download/EGX.Analyzer.Setup.1.0.0.exe" title="تحميل برنامج ويندوز (EGX Analyzer Setup)" style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center">⬇ برنامج ويندوز</a>
  <button class="tbtn" id="panelbtn" style="margin-left:auto">☰ القائمة</button>
 </div>
@@ -545,9 +545,9 @@ function dsOpen(d){if(window.RCT&&RCT.has(d.type)){RCT.open(d);return}if(window.
  if($('dstf'))$('dstf').oninput=e=>{d.tfs=+e.target.value;if(d.tfs===12)delete d.tfs;$('dstfv').textContent=e.target.value;sv()};
  if($('dstc'))$('dstc').oninput=e=>{d.tc=e.target.value;sv()};
  if($('dsk'))$('dsk').oninput=e=>{const v=+e.target.value;if(v>0)d.k=v;else delete d.k;sv()};
- if($('el-ln'))$('el-ln').onclick=()=>{d.ln=d.ln?0:1;sv();dsOpen(d)};
  p.querySelectorAll('button[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;
-  if(/^w\d$/.test(k)){d.lw=+k.slice(1);D.lw=d.lw;SV('egx_lw',D.lw)}
+  if(k==='el-ln'){d.ln=d.ln?0:1}
+  else if(/^w\d$/.test(k)){d.lw=+k.slice(1);D.lw=d.lw;SV('egx_lw',D.lw)}
   else if(k.startsWith('ls-')){const v=k.slice(3);if(v==='s')delete d.ls;else d.ls=v}
   else if(k==='xl'||k==='xr'){if(d[k])delete d[k];else d[k]=1}
   else if(k==='tb'){if(d.tb===0)delete d.tb;else d.tb=0}
