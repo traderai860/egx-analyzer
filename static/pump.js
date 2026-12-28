@@ -73,7 +73,7 @@ mc.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(lk||!r)return;lk=true;t
 const fitM=()=>{if(mw.style.display!=='none')mc.resize(mw.clientWidth,mw.clientHeight)};
 new ResizeObserver(fitM).observe(document.getElementById('mid'));
 /* keep both panes' price scales exactly as wide as the main chart's, so the same logical range maps to the same x on every pane */
-let lastPW=0;const syncPW=()=>{try{const w=chart.priceScale('right').width();if(w>0&&w!==lastPW){lastPW=w;oc.applyOptions({rightPriceScale:{minimumWidth:w}});mc.applyOptions({rightPriceScale:{minimumWidth:w}})}}catch(e){}};
+let lastPW=0;const syncPW=()=>{try{const w=chart.priceScale('right').width();if(w>0&&w!==lastPW){lastPW=w;oc.applyOptions({rightPriceScale:{minimumWidth:w}});mc.applyOptions({rightPriceScale:{minimumWidth:w}});try{rsiChart.applyOptions({rightPriceScale:{minimumWidth:w}})}catch(e){}}}catch(e){}};
 chart.timeScale().subscribeVisibleLogicalRangeChange(syncPW);
 /* ---- chart indicators ---- */
 const sdev=(a,n)=>a.map((_,i)=>{if(i<n-1)return null;let m=0;for(let j=i-n+1;j<=i;j++)m+=a[j];m/=n;let v=0;for(let j=i-n+1;j<=i;j++)v+=(a[j]-m)**2;return Math.sqrt(v/(n-1))});
@@ -295,5 +295,31 @@ setInterval(()=>{if(!pane.classList.contains('on'))return;
  if(lastSym&&lastSym!==S.sym)run();
  if(scanTF&&scanTF!==apiTF()&&!autoTF)scan(0,null,1)},1000); /* auto loop owns the scan box: no chart-tf hijack while it runs */
 window.__PI={get bbS(){return bbS},ml,ms,mh,oa,mw,ow};
+/* ---- crosshair sync: one vertical line, one time coordinate, across the price chart and the indicator panes ----
+   The pointer is the single source of truth: wherever it moves, its time is painted on every open pane, and it is
+   cleared everywhere at once when the pointer leaves. The panes keep their own horizontal line hidden, so only the
+   vertical line travels; drawing, zoom and pan are untouched (this only reads crosshair events). */
+(function(){
+ const rw=document.getElementById('rsiwrap');
+ const P=[{c:rsiChart,s:rsiS,vis:()=>!!S.tgl.rsi&&!!rw&&rw.style.display!=='none'},
+          {c:mc,s:mh,vis:()=>!!S.tgl.macd&&mw.style.display!=='none'},
+          {c:oc,s:oa,vis:()=>!!S.tgl.obv&&ow.style.display!=='none'}];
+ P.forEach(p=>{try{p.c.applyOptions({crosshair:{horzLine:{visible:false,labelVisible:false}}})}catch(e){}});
+ let syncing=false,lastT=null;
+ const closeAt=t=>{const B=S.bars||[];for(let i=B.length-1;i>=0&&i>B.length-600;i--)if(B[i].time===t)return B[i].close;return null};
+ function clearAll(){lastT=null;P.forEach(p=>{try{p.c.clearCrosshairPosition()}catch(e){}})}
+ function paint(t,src){
+  if(t==null){clearAll();return}
+  if(t===lastT)return;
+  lastT=t;syncing=true;
+  P.forEach(p=>{
+   if(!p.vis()){try{p.c.clearCrosshairPosition()}catch(e){}return}
+   try{p.c.setCrosshairPosition(0,t,p.s)}catch(e){}});
+  if(src!=='main'){const c=closeAt(t);if(c!=null){try{chart.setCrosshairPosition(c,t,cs)}catch(e){}}}
+  syncing=false}
+ chart.subscribeCrosshairMove(pr=>{if(syncing)return;paint(pr&&pr.point&&pr.time!=null?pr.time:null,'main')});
+ P.forEach(p=>{try{p.c.subscribeCrosshairMove(pr=>{if(syncing)return;paint(pr&&pr.point&&pr.time!=null?pr.time:null,'pane')})}catch(e){}});
+ window.__xhair={paint:paint,clear:clearAll};
+})();
 setLines();
 })();
