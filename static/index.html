@@ -99,7 +99,7 @@ h3,h4{margin:10px 0 6px}
  <span class="sep"></span>
  <button class="tbtn" id="indbtn">📊 مؤشرات</button>
  <button class="tbtn" id="undobtn" title="تراجع (Ctrl+Z)" disabled>↶</button><button class="tbtn" id="redobtn" title="إعادة (Ctrl+Y)" disabled>↷</button><button class="tbtn" id="reload" title="تحديث">⟳</button>
- <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=139;window.__PVER=PVER;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";var u=document.getElementById("forceupd");if(u&&stale){u.style.background="#c62828";u.style.color="#fff"}}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
+ <span id="appver" title="نسخة التطبيق" style="color:var(--dim);font-size:11px;padding:0 4px;white-space:nowrap">v…</span><button class="tbtn" id="forceupd" title="تحديث إجباري: مسح الكاش وإعادة تحميل التطبيق">⬇ تحديث التطبيق</button><script>(function(){var PVER=140;window.__PVER=PVER;function setVer(v,stale){var b=document.getElementById("appver");if(!b)return;b.textContent="v"+v+(stale?" ⬆":"");b.title=stale?"فيه نسخة أحدث على السيرفر — اضغط زر تحديث التطبيق":"نسخة الصفحة اللي مفتوحة عندك";var u=document.getElementById("forceupd");if(u&&stale){u.style.background="#c62828";u.style.color="#fff"}}setVer(PVER,false);fetch("/static/sw.js",{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){var m=t.match(/egx-shell-v(\d+)/);if(m&&+m[1]>PVER)setVer(PVER,true);}).catch(function(){});})();</script>
  <a class="tbtn" id="dlapp" href="https://github.com/traderai860/egx-analyzer/releases/latest/download/EGX.Analyzer.Setup.1.0.0.exe" title="تحميل برنامج ويندوز (EGX Analyzer Setup)" style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center">⬇ برنامج ويندوز</a>
  <button class="tbtn" id="panelbtn" style="margin-left:auto">☰ القائمة</button>
 </div>
@@ -222,7 +222,14 @@ function applyBars(keep){
  S.T=S.bars.map(b=>b.time);computeStep();
  /* كريبتو: الأسعار بتتحسب بكسر من الدولار، فالسيريز بياخد عدد الكسور اللي السعر محتاجها */
  if(S.crypto&&S.crypto.has(S.sym)){const lp=S.bars.length?S.bars[S.bars.length-1].close:1;FP=lp<0.01?8:(lp<1?5:2)}else FP=2;
- cs.applyOptions({priceFormat:{type:'price',precision:FP,minMove:Math.pow(10,-FP)}});
+ /* المحور بس (مش التولتيب ولا الليجند): لو مدى الأسعار المعروضة أضيق من 0.02، كسور المحور تتحدد من المدى
+    نفسه مش من جهة الواحد. عملات قريبة من 1 بمدى ضيق كانت بتطبع "1.00" مكرر أو رقم واحد للمحور كله. */
+ let AP=FP;
+ if(S.crypto&&S.crypto.has(S.sym)&&S.bars.length){const vw=Math.min(S.bars.length,INTRA(S.tf)?140:160);
+  let hi=-Infinity,lo=Infinity;for(let i=S.bars.length-vw;i<S.bars.length;i++){const b=S.bars[i];if(b.high>hi)hi=b.high;if(b.low<lo)lo=b.low}
+  const rng=(hi>-Infinity&&lo<Infinity)?hi-lo:0;
+  if(rng>0&&rng<0.0002)AP=8;else if(rng>0&&rng<0.02&&AP<5)AP=5}
+ cs.applyOptions({priceFormat:{type:'price',precision:AP,minMove:Math.pow(10,-AP)}});
  /* candles: full OHLC with wicks, in the two colours set in the indicator panel */
  const BCOL=S.bcol||{up:'#d4af37',dn:'#8b1a1a'};
  cs.applyOptions({upColor:BCOL.up,downColor:BCOL.dn,wickUpColor:BCOL.up,wickDownColor:BCOL.dn,borderVisible:false,wickVisible:true});
@@ -242,9 +249,9 @@ function applyBars(keep){
   try{ps.applyOptions({visible:false});requestAnimationFrame(()=>{ps.applyOptions({visible:true});dirty=true})}catch(e){}
  /* الأرقام على المحور اليمين لازم تتبني من بيانات الشمعة الجديدة: بعد نقلة سعرية كبيرة (تبديل عملة)
     كاش تيكات المحور بيفضل بأرقام العملة اللي قبلها. تغيير الـpriceFormat مرتين بيرجّع بناءه. */
- const bump=FP>=8?7:FP+1;
+ const bump=AP>=8?7:AP+1;
  cs.applyOptions({priceFormat:{type:'price',precision:bump,minMove:Math.pow(10,-bump)}});
- setTimeout(()=>cs.applyOptions({priceFormat:{type:'price',precision:FP,minMove:Math.pow(10,-FP)}}),0);
+ setTimeout(()=>cs.applyOptions({priceFormat:{type:'price',precision:AP,minMove:Math.pow(10,-AP)}}),0);
  updLegend(null);dirty=true}
 const fV=v=>v==null||isNaN(v)?'-':v>=1e9?(v/1e9).toFixed(2)+'B':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'K':String(Math.round(v));
 function volLine(b){const c=window.__VOLC||{lbl:true,ma:true,n:20,mc:'#ff9800'};if(!S.tgl.vol||!c.lbl)return '';const i=S.bars.indexOf(b);let ma='';if(c.ma&&i>=c.n-1){let t=0;for(let k=i-c.n+1;k<=i;k++)t+=S.bars[k].value||0;ma=` <span style="color:${c.mc}">MA ${c.n} ${fV(t/c.n)}</span>`}const up=b.close>=b.open;return `<div class="o">Vol <span class="${up?'up':'dn'}">${fV(b.value||0)}</span>${ma}</div>`}
