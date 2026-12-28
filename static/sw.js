@@ -1,5 +1,5 @@
 // EGX Analyzer service worker: offline app shell. API data is always live (network only).
-const CACHE = 'egx-shell-v138';
+const CACHE = 'egx-shell-v139';
 /* الصفحة نفسها مش بتتحفظ هنا: بتتحفظ من الشبكة مع كل فتحة (network-first)،
    عشان العامل الجديد ما ياخدش نسخة قديمة من كاش العامل القديم. */
 const SHELL = [
