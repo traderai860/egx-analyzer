@@ -616,3 +616,71 @@
 </body>
 </html>
 
+2026-12-28 12:29:44,787 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:29:44,945 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:29:44,946 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:29:44,946 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:29:46,566 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:29:46,700 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:29:46,709 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:29:46,709 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:29:48,335 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:29:48,337 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:29:48,337 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:29:49,841 - bot - WARNING - ⚠️ المصدر الأساسي مش كفاية لـ ADAUSDT.CA — بجرب Investing.com
+2026-12-28 12:29:49,841 - bot - WARNING - Investing: مفيش slug للسهم ADAUSDT.CA — ضيفه في INVESTING_SLUGS
+2026-12-28 12:29:49,841 - bot - WARNING - ❌ فشل جلب ADAUSDT.CA من كل المصادر
+2026-12-28 12:31:12,137 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:31:12,308 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:31:12,310 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:31:12,310 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:31:13,940 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:31:14,064 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:31:14,066 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:31:14,066 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:31:15,704 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:31:15,706 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:31:15,706 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:31:17,208 - bot - WARNING - ⚠️ المصدر الأساسي مش كفاية لـ ADAUSDT.CA — بجرب Investing.com
+2026-12-28 12:31:17,208 - bot - WARNING - Investing: مفيش slug للسهم ADAUSDT.CA — ضيفه في INVESTING_SLUGS
+2026-12-28 12:31:17,208 - bot - WARNING - ❌ فشل جلب ADAUSDT.CA من كل المصادر
+2026-12-28 12:37:05,353 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:37:05,529 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:37:05,530 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:37:05,530 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:37:07,187 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:37:07,325 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:37:07,333 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:37:07,333 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:37:08,962 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:37:08,964 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:37:08,964 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:37:10,467 - bot - WARNING - ⚠️ المصدر الأساسي مش كفاية لـ ADAUSDT.CA — بجرب Investing.com
+2026-12-28 12:37:10,468 - bot - WARNING - Investing: مفيش slug للسهم ADAUSDT.CA — ضيفه في INVESTING_SLUGS
+2026-12-28 12:37:10,468 - bot - WARNING - ❌ فشل جلب ADAUSDT.CA من كل المصادر
+2026-12-28 12:38:04,196 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:38:04,359 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:38:04,360 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:38:04,361 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:38:06,007 - yfinance - ERROR - HTTP Error 404: {"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found for symbol: ADAUSDT.CA"}}}
+2026-12-28 12:38:06,131 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:38:06,138 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:38:06,138 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:38:07,772 - yfinance - ERROR - $ADAUSDT.CA: No data found, symbol may be delisted
+2026-12-28 12:38:07,774 - yfinance - ERROR - 
+1 Failed download:
+2026-12-28 12:38:07,774 - yfinance - ERROR - ['ADAUSDT.CA']: No data found, symbol may be delisted
+2026-12-28 12:38:09,276 - bot - WARNING - ⚠️ المصدر الأساسي مش كفاية لـ ADAUSDT.CA — بجرب Investing.com
+2026-12-28 12:38:09,276 - bot - WARNING - Investing: مفيش slug للسهم ADAUSDT.CA — ضيفه في INVESTING_SLUGS
+2026-12-28 12:38:09,276 - bot - WARNING - ❌ فشل جلب ADAUSDT.CA من كل المصادر
