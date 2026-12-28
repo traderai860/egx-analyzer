@@ -302,7 +302,6 @@ BN_TTL = 600  # 10 minutes for the pair list
 _bn_base = [None]  # the host that answered last, tried first next time
 _bn_bars_cache = {}  # (symbol, tf) -> (fetched_at, bars)
 _bn_sym_cache = {"t": 0, "listed": [], "all": [], "err": "", "set": set()}
-_BN_STABLE = {"USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "EUR", "AEUR", "XUSD", "USD1"}
 
 
 def _bn_get(path, timeout=6):
@@ -356,10 +355,8 @@ def _bn_symbols():
             continue
         if not s.get("isSpotTradingAllowed"):
             continue
-        if s.get("baseAsset") in _BN_STABLE:
-            continue
-        if not s["symbol"].isascii() or not s["symbol"].isalnum():
-            continue  # رموز غريبة مش بتشتغل على endpoint الشموع
+        # كل أزواج USDT المتاحة للتداول بتتضمن: أزواج الستيبل والرموز غير اللاتينية
+        # الاتنين بيشتغلوا على endpoint الشموع (اتأكدنا من كل واحد فيهم واحد واحد).
         last_px, chg = px.get(s["symbol"], (0.0, 0.0))
         rows.append({"symbol": s["symbol"], "name": s["baseAsset"] + "/USDT",
                      "v": vol.get(s["symbol"], 0.0), "c": last_px, "ch": chg})
@@ -516,7 +513,16 @@ async def bars(symbol: str, tf: str = "D"):
                 await asyncio.to_thread(_bn_symbols)
             except Exception:
                 pass
-        if sym in _bn_sym_cache.get("set", ()) or (not _bn_sym_cache.get("set") and len(sym) > 6):
+        st = _bn_sym_cache.get("set", ())
+        if st and sym not in st:
+            # ممكن يكون زوج جديد اتضاف على بينانس بعد آخر تحديث للقايمة: نحدّثها مرة ونجرب تاني
+            _bn_sym_cache["t"] = 0
+            try:
+                await asyncio.to_thread(_bn_symbols)
+            except Exception:
+                pass
+            st = _bn_sym_cache.get("set", ())
+        if sym in st or (not st and len(sym) > 6):
             return await asyncio.to_thread(_bn_bars, sym, tf)
     key = (sym, tf)
     hit = _bars_cache.get(key)
