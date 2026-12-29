@@ -1,5 +1,5 @@
 """موقع ويب لتحليل البورصة المصرية. يستخدم نفس منطق التحليل بتاع البوت وبيانات TradingView."""
-import asyncio, time, math
+import asyncio, time, math, json
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
@@ -201,13 +201,38 @@ async def ai(symbol: str):
     return {"text": text}
 
 
-@app.get("/api/snapshot")
-async def snapshot():
+_snap_cache = {"t": 0.0, "data": {}, "err": ""}
+
+
+async def _snapshot_data():
+    """لقطة TradingView مع محاولة إعادة محدودة وكاش لآخر لقطة ناجحة: انقطاع المصدر مايكسرش الماسح."""
     syms = [k.replace(".CA", "") for k in bot.EGYPTIAN_STOCKS]
     out = {}
+    err = ""
     for i in range(0, len(syms), 100):
-        out.update(await asyncio.to_thread(tv_data.fetch_tv_snapshot, syms[i:i + 100]))
-    return _clean(out)
+        try:
+            part = await asyncio.to_thread(tv_data.fetch_tv_snapshot, syms[i:i + 100])
+            if part:
+                out.update(part)
+        except Exception as e:
+            err = f"{type(e).__name__}: {str(e)[:160]}"
+            break
+    now = time.time()
+    if out:
+        _snap_cache.update(t=now, data=out, err=err)
+        return out
+    if _snap_cache["data"] and now - _snap_cache["t"] < 600:  # آخر لقطة ناجحة (10 دقايق)
+        _snap_cache["err"] = err or _snap_cache["err"]
+        return _snap_cache["data"]
+    _snap_cache["err"] = err or _snap_cache["err"]
+    return {}
+
+
+@app.get("/api/snapshot")
+async def snapshot():
+    data = await _snapshot_data()
+    return Response(content=json.dumps(_clean(data)), media_type="application/json",
+                    headers={"x-tv-err": ((_snap_cache["err"] or "none")[:180])})
 
 
 @app.get("/api/time/{symbol}")
@@ -572,7 +597,7 @@ async def quotes():
 
 @app.get("/api/scan")
 async def scan(direction: str = "long", limit: int = 10):
-    snap = await snapshot()
+    snap = await _snapshot_data()
     ranked = sorted(snap.items(), key=lambda kv: (kv[1].get("Recommend.All") or 0),
                     reverse=(direction == "long"))[:max(limit * 2, 10)]
     res = []
