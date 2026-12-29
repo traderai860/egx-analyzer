@@ -1,8 +1,9 @@
 // EGX Analyzer service worker: offline app shell. API data is always live (network only).
-const CACHE = 'egx-shell-v141';
+const CACHE = 'egx-shell-v142';
 /* الصفحة نفسها مش بتتحفظ هنا: بتتحفظ من الشبكة مع كل فتحة (network-first)،
    عشان العامل الجديد ما ياخدش نسخة قديمة من كاش العامل القديم. */
 const SHELL = [
+  '/static/index.html',
   '/static/lwc.js',
   '/static/gann.js',
   '/static/planetlevels.js',
@@ -58,12 +59,19 @@ self.addEventListener('fetch', (e) => {
   // Page navigations: network first, so a new deploy's HTML is used as soon as it is online.
   // The cached copy is only a fallback for offline or a sleeping server.
   if (e.request.mode === 'navigate') {
-    e.respondWith(
-      fetch(e.request).then((res) => {
-        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('/static/index.html', copy)); }
-        return res;
-      }).catch(() => caches.match('/static/index.html').then((hit) => hit || Response.error()))
-    );
+    e.respondWith((async () => {
+      const shell = () => caches.match('/static/index.html');
+      try {
+        const res = await fetch(e.request);
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('/static/index.html', copy)); return res; }
+        // 502/503 while the server restarts or wakes: the installed app must still open, so serve the cached shell
+        const hit = await shell();
+        return hit || res;
+      } catch (err) {
+        const hit = await shell();
+        return hit || Response.error();
+      }
+    })());
     return;
   }
   // Assets: stale-while-revalidate, but matched on the FULL url including ?v=, so a bumped
