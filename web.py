@@ -553,27 +553,65 @@ async def bars(symbol: str, tf: str = "D"):
     hit = _bars_cache.get(key)
     if hit and time.time() - hit[0] < 45:
         return hit[1]
+    if hit:
+        # نسخة قديمة موجودة: بنرجّعها فوراً والتحميل الجديد بيكمل في الخلفية، فالصفحة ماتستناش المصدر
+        if key not in _bars_refreshing:
+            _bars_refreshing.add(key)
+            asyncio.create_task(_bars_refresh(key, sym, tf))
+        return hit[1]
+    out = await _bars_fetch(sym, tf, key)
+    if out is None:
+        raise HTTPException(404, f"لا توجد بيانات لـ {sym} على إطار {tf}")
+    return out
+
+
+_bars_refreshing = set()
+BARS_TV_TIMEOUT = 8.0    # حد أقصى لنداء TradingView
+BARS_FB_TIMEOUT = 12.0   # حد أقصى للبديل (yfinance)
+
+
+async def _bars_fetch(sym, tf, key=None):
+    """جلب شموع من المصدر بحدود زمنية صريحة: مفيش طلب بيفضل معلّق لحد ما المصدر يرد."""
     mon = tf == "M"
     iv, n = TF_MAP["D"] if mon else TF_MAP[tf]
-    data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
-    if not data:
-        # one retry: a single throttled poll should not leave a fresh page with an empty chart
-        await asyncio.sleep(0.8)
-        data = await asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n)
+    data = None
+    for attempt in range(2):
+        try:
+            data = await asyncio.wait_for(asyncio.to_thread(tv_data.fetch_tv_bars, sym, iv, n), timeout=BARS_TV_TIMEOUT)
+        except Exception:
+            data = None
+        if data:
+            break
     if not data and (mon or tf in ("D", "W")):
-        # TradingView rejected us from this host: reuse the daily data the analysis path already gets.
-        df = await asyncio.to_thread(bot.fetch_data, sym)
+        # TradingView رفض الطلب من السيرفر ده: نستخدم نفس بيانات التحليل اليومية
+        df = None
+        try:
+            df = await asyncio.wait_for(asyncio.to_thread(bot.fetch_data, sym), timeout=BARS_FB_TIMEOUT)
+        except Exception:
+            df = None
         if df is not None and len(df):
             data = [{"time": _bar_time(ts, tf), "open": float(r["Open"]), "high": float(r["High"]),
                      "low": float(r["Low"]), "close": float(r["Close"]), "value": float(r["Volume"] or 0)}
                     for ts, r in df.iterrows()]
     if not data:
-        raise HTTPException(404, f"لا توجد بيانات لـ {sym} على إطار {tf}")
+        return None
     if mon:
         data = _to_months(data)
     out = {"symbol": sym, "tf": tf, "bars": data, "from": data[0]["time"] if data else None}
-    _bars_cache[key] = (time.time(), out)
+    if key is not None:
+        _bars_cache[key] = (time.time(), out)
     return out
+
+
+async def _bars_refresh(key, sym, tf):
+    try:
+        out = await _bars_fetch(sym, tf, key)
+        if out is not None:
+            _bars_cache[key] = (time.time(), out)
+    except Exception:
+        pass
+    finally:
+        _bars_refreshing.discard(key)
 
 
 _quotes_cache = [0, {}]
