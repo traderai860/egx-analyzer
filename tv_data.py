@@ -74,27 +74,14 @@ def fetch_tv_history(symbol: str, bars: int = 250, interval: str = "1D") -> Opti
             except Exception: pass
 
 
-_TV_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-          "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
-
-
 def fetch_tv_snapshot(symbols: list) -> dict:
-    """لقطة لحظية: سعر، حجم، RSI، MACD، توصية TradingView.
-    بترسل UA بتاع متصفح (الافتراضي بتاع requests بيترفض من بعض السيرفرات) وبتعيد محاولة واحدة بس."""
+    """لقطة لحظية: سعر، حجم، RSI، MACD، توصية TradingView."""
     cols = ["close", "volume", "change", "RSI", "MACD.macd", "MACD.signal",
             "SMA20", "SMA50", "SMA200", "Recommend.All"]
-    body = {"symbols": {"tickers": [tv_symbol(s) for s in symbols]}, "columns": cols}
-    hdr = {"User-Agent": _TV_UA, "Referer": "https://www.tradingview.com/", "Origin": "https://www.tradingview.com"}
-    last = None
-    for _ in range(2):
-        try:
-            r = requests.post(SCAN_URL, json=body, timeout=15, headers=hdr)
-            r.raise_for_status()
-            return {d["s"].split(":")[1]: dict(zip(cols, d["d"])) for d in r.json().get("data", [])}
-        except Exception as e:
-            last = e
-            time.sleep(0.6)
-    raise last
+    r = requests.post(SCAN_URL, json={
+        "symbols": {"tickers": [tv_symbol(s) for s in symbols]}, "columns": cols}, timeout=15)
+    r.raise_for_status()
+    return {d["s"].split(":")[1]: dict(zip(cols, d["d"])) for d in r.json().get("data", [])}
 
 
 def fetch_tv_all_stocks() -> list:
