@@ -1,5 +1,6 @@
 """جلب بيانات من TradingView (واجهة غير رسمية) + fallback على yfinance."""
 import json
+import os
 import time, random, re, string, logging
 from typing import Optional
 import pandas as pd
@@ -10,6 +11,8 @@ WS_URL = "wss://data.tradingview.com/socket.io/websocket"
 SCAN_URL = "https://scanner.tradingview.com/egypt/scan"
 # TradingView بيرفض IP بتاع Render على الماسح (403)، فبنعدي على الـ Worker بتاعنا على كلاودفلير كخط تاني.
 SCAN_PROXY_URL = "https://egx-proxy.traderai860.workers.dev/tvscan"
+# المفتاح اللي بيقفل مسار الماسح على الـ Worker: بيتقرأ من إعدادات السيرفر، ومش موجود في الكود.
+SCAN_PROXY_KEY = os.environ.get("TV_PROXY_KEY", "").strip()
 
 
 def _sid(prefix):
@@ -86,7 +89,10 @@ def _tv_scan_post(body: dict, timeout: int = 15):
     last = None
     for url in (SCAN_URL, SCAN_PROXY_URL):
         try:
-            r = requests.post(url, json=body, timeout=timeout, headers=hdr)
+            h = dict(hdr)
+            if url == SCAN_PROXY_URL and SCAN_PROXY_KEY:
+                h["x-egx-tv"] = SCAN_PROXY_KEY
+            r = requests.post(url, json=body, timeout=timeout, headers=h)
             r.raise_for_status()
             return r
         except Exception as e:
