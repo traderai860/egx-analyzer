@@ -2288,8 +2288,18 @@ def _tg_admin(cmd, caller=None):
         secret = os.environ.get("DAILY_SCAN_SECRET", "")
         if not secret:
             return "مفيش مفتاح أدمن متظبط على السيرفر (DAILY_SCAN_SECRET)."
+        # اللينك لازم يتبني على العنوان اللي الموقع شغال عليه فعلاً: المفتاح بيتخزن لكل أصل (origin) لوحده
+        bases = []
+        _b = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
+        if _b:
+            bases.append(_b)
+        for _x in ("https://egx-proxy.traderai860.workers.dev", "https://egx-analyzer-eyma.onrender.com"):
+            if _x not in bases:
+                bases.append(_x)
+        links = "\n".join(f"{b}/?adm={secret}" for b in bases)
         return ("🔗 لينك الموقع كأدمن — افتحه مرة على جهازك والمتصفح هيفتكرك:\n"
-                f"https://egx-analyzer-eyma.onrender.com/?adm={secret}\n\n"
+                f"{links}\n\n"
+                "أول لينك هو العنوان الجديد، والتاني القديم. افتح اللي بتستخدمه — المفتاح بيتحفظ على العنوان اللي فتحته بس.\n"
                 "باللينك ده: مسحك على الموقع يظهر للكل وتوصل إشاراته للمشتركين، والسكان التلقائي يشتغل. من غيره هتبقى زائر: مسحك خاص بيك بس. متبعت اللينك ده لحد ⚠️")
     return "أوامر الأدمن: /users • /activate <id> [أيام] • /deactivate <id> • /site"
 
@@ -3763,6 +3773,12 @@ def index():
 @app.get("/manifest.webmanifest")
 def webmanifest():
     return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    import icons
+    return Response(icons.png("icon-192"), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/icons/{name}.png")

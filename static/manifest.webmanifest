@@ -4,6 +4,7 @@
   "description": "تحليل لحظي وتوصيات وسكان للبورصة المصرية",
   "lang": "ar",
   "dir": "rtl",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
