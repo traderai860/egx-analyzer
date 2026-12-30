@@ -8,6 +8,8 @@ import requests
 log = logging.getLogger(__name__)
 WS_URL = "wss://data.tradingview.com/socket.io/websocket"
 SCAN_URL = "https://scanner.tradingview.com/egypt/scan"
+# TradingView بيرفض IP بتاع Render على الماسح (403)، فبنعدي على الـ Worker بتاعنا على كلاودفلير كخط تاني.
+SCAN_PROXY_URL = "https://egx-proxy.traderai860.workers.dev/tvscan"
 
 
 def _sid(prefix):
@@ -78,31 +80,33 @@ _TV_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
           "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
 
 
+def _tv_scan_post(body: dict, timeout: int = 15):
+    """POST على ماسح TradingView: مباشر الأول، ولو اترفض (403) بنعيد على الـ Worker بتاعنا."""
+    hdr = {"User-Agent": _TV_UA, "Referer": "https://www.tradingview.com/", "Origin": "https://www.tradingview.com"}
+    last = None
+    for url in (SCAN_URL, SCAN_PROXY_URL):
+        try:
+            r = requests.post(url, json=body, timeout=timeout, headers=hdr)
+            r.raise_for_status()
+            return r
+        except Exception as e:
+            last = e
+    raise last
+
+
 def fetch_tv_snapshot(symbols: list) -> dict:
     """لقطة لحظية: سعر، حجم، RSI، MACD، توصية TradingView.
     بترسل UA بتاع متصفح (الافتراضي بتاع requests بيترفض من بعض السيرفرات) وبتعيد محاولة واحدة بس."""
     cols = ["close", "volume", "change", "RSI", "MACD.macd", "MACD.signal",
             "SMA20", "SMA50", "SMA200", "Recommend.All"]
     body = {"symbols": {"tickers": [tv_symbol(s) for s in symbols]}, "columns": cols}
-    hdr = {"User-Agent": _TV_UA, "Referer": "https://www.tradingview.com/", "Origin": "https://www.tradingview.com"}
-    last = None
-    for _ in range(2):
-        try:
-            r = requests.post(SCAN_URL, json=body, timeout=15, headers=hdr)
-            r.raise_for_status()
-            return {d["s"].split(":")[1]: dict(zip(cols, d["d"])) for d in r.json().get("data", [])}
-        except Exception as e:
-            last = e
-            time.sleep(0.6)
-    raise last
+    r = _tv_scan_post(body, timeout=15)
+    return {d["s"].split(":")[1]: dict(zip(cols, d["d"])) for d in r.json().get("data", [])}
 
 
 def fetch_tv_all_stocks() -> list:
     """كل أسهم البورصة المصرية من ماسح TradingView (حوالي 300 سهم)."""
-    r = requests.post(SCAN_URL, json={
-        "columns": ["name", "description", "type"], "range": [0, 1000]}, timeout=20,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"})
-    r.raise_for_status()
+    r = _tv_scan_post({"columns": ["name", "description", "type"], "range": [0, 1000]}, timeout=20)
     out = []
     for d in r.json().get("data", []):
         name, desc, typ = d["d"]
