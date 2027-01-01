@@ -291,6 +291,12 @@
   function cutTime() { var b = S.bars[S.bars.length - 1]; return b ? b.time : 0; }
 
   /* بعد ما شموع الفريم الجديد توصل: نقصّها على نفس اللحظة اللي كنا واقفين عليها */
+  /* هل الشموع اللي في S.bars بقت شموع الفريم الجديد؟ (مقارنة بالفريم القديم) */
+  function barsChanged() {
+    if (!S.bars.length) return false;
+    return S.bars.length !== RP.oldLen || S.bars[S.bars.length - 1].time !== RP.oldLast;
+  }
+
   function applyCut(cut) {
     RP.switching = false; RP.allowLoad = false;
     if (!RP.on || !S.bars.length) return;
@@ -316,7 +322,7 @@
       if (RP.on && RP.switching) {
         var cut = RP.cutT, tf = RP.tfPending;
         return Promise.resolve(p).then(function () {
-          if (RP.on && RP.switching && S.tf === tf) applyCut(cut);
+          if (RP.on && RP.switching && S.tf === tf && barsChanged()) applyCut(cut);
         });
       }
       return p;
@@ -332,17 +338,22 @@
     window.setTF = function (tf) {
       if (RP.on && !RP.switching) {
         RP.cutT = cutTime();
+        RP.oldLen = S.bars.length;
+        RP.oldLast = S.bars.length ? S.bars[S.bars.length - 1].time : 0;
         RP.tfPending = tf;
         RP.switching = true;
         RP.allowLoad = true;
         var out = _setTF.apply(this, arguments);
-        /* شبكة أمان: لو الرد ما جاش (طلب متكرر مثلاً) نطبّق القص على اللي موجود */
-        setTimeout(function () {
-          if (RP.on && RP.switching) {
-            if (S.tf === tf) applyCut(RP.cutT);
-            else { RP.switching = false; RP.allowLoad = false }
-          }
-        }, 2500);
+        /* شبكة أمان: جلب شموع الفريم الجديد ممكن ياخد ثواني — نستنى لحد ما توصل فعلاً
+           (مش نطبّق القص على شموع الفريم القديم) */
+        var tries = 0;
+        var t = setInterval(function () {
+          tries++;
+          if (!RP.on || !RP.switching) { clearInterval(t); return }
+          if (S.tf !== tf) { clearInterval(t); RP.switching = false; RP.allowLoad = false; return }
+          if (barsChanged()) { clearInterval(t); applyCut(RP.cutT); return }
+          if (tries > 20) { clearInterval(t); RP.switching = false; RP.allowLoad = false }
+        }, 600);
         return out;
       }
       if (RP.pick) rpExit();
