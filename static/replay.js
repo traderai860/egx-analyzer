@@ -8,7 +8,8 @@
   if (window.__RP) return;
 
   var RP = {on: false, pick: false, playing: false, full: null, idx: 0, speed: 1, timer: 0,
-            stash: null, inflight: false, pending: false, tok: 0, ms: 0, min: 40};
+            stash: null, inflight: false, pending: false, tok: 0, ms: 0, min: 40,
+            switching: false, allowLoad: false, cutT: 0, tfPending: '', switched: false};
   window.__RP = RP;
 
   function el(id) { return document.getElementById(id); }
@@ -42,7 +43,10 @@
     'body.rp-pick #chartwrap{cursor:crosshair}' +
     /* وضع الإعادة: قائمة المتابعة بالرموز بس — السعر والتغير% بيكشفوا اللي جاي */
     'body.rp-mode #wh span:nth-child(2),body.rp-mode #wh span:nth-child(3),' +
-    'body.rp-mode .wl .p,body.rp-mode .wl .c{visibility:hidden}';
+    'body.rp-mode .wl .p,body.rp-mode .wl .c{visibility:hidden}' +
+    /* نفس الحكاية في تبويب القطاعات: أسماء بس، من غير نسبة تغير ولا لون بيدل على الاتجاه */
+    'body.rp-mode .sectile{background:#22262f !important}' +
+    'body.rp-mode .sectile .av,body.rp-mode .sectile .ct,body.rp-mode .secchip b{visibility:hidden}';
   document.head.appendChild(style);
 
   var bar = document.createElement('div');
@@ -109,6 +113,7 @@
     };
     RP.full = S.bars.slice();
     RP.idx = 0; RP.ms = 0; RP.speed = 1;
+    RP.switched = false; RP.switching = false; RP.allowLoad = false;
     bar.querySelectorAll('.rps').forEach(function (x) { x.classList.toggle('on', x.dataset.sp === '1'); });
     RP.pick = true;
     document.body.classList.add('rp-pick');
@@ -145,6 +150,7 @@
     if (st.reasons != null) el('reasons').innerHTML = st.reasons;
     if (st.timebox != null) el('timebox').innerHTML = st.timebox;
     if (st.ai != null) el('ai').innerHTML = st.ai;
+
     el('status').textContent = st.status || '';
     bar.style.display = 'none';
     hint.style.display = 'none';
@@ -153,6 +159,9 @@
     btn.classList.remove('on');
     RP.stash = null;
     dirty = true;
+    /* لو الفريم اتغير والوضع شغال، اللوحة المحفوظة بقت لفريم تاني:
+       نعيد بناء التحليل العادي للفريم الحالي بدل ما نرجّع أرقام الفريم القديم */
+    if (RP.switched && typeof _go === 'function') { RP.switched = false; setTimeout(function () { _go(S.sym); }, 0) }
   }
 
   /* ---------- التقديم شمعة شمعة ---------- */
@@ -276,25 +285,67 @@
     rpExit();
   }, true);
 
-  /* ---------- حماية الوضع من تحديث الشموع ----------
-     التحديث الدوري كل دقيقة أو زرار ⟳ بيجيب كل الشموع من جديد ويمسح القص،
-     فبنسدّه وهو شغال. وتبديل السهم/الفريم بيخرج من الوضع الأول. */
+  /* ---------- حماية الوضع من تحديث الشموع + تبديل الفريم من غير خروج ---------- */
   var _loadBars = window.loadBars, _go = window.go, _setTF = window.setTF;
+
+  function cutTime() { var b = S.bars[S.bars.length - 1]; return b ? b.time : 0; }
+
+  /* بعد ما شموع الفريم الجديد توصل: نقصّها على نفس اللحظة اللي كنا واقفين عليها */
+  function applyCut(cut) {
+    RP.switching = false; RP.allowLoad = false;
+    if (!RP.on || !S.bars.length) return;
+    var full = S.bars.slice(), k = -1, i;
+    for (i = full.length - 1; i >= 0; i--) { if (full[i].time <= cut) { k = i; break } }
+    var clamped = false;
+    if (k < 0) { k = 0; clamped = true }
+    if (k < RP.min) { k = Math.min(RP.min, full.length - 1); clamped = true }
+    RP.full = full; RP.idx = k; RP.switched = true;
+    S.bars = full.slice(0, k + 1);
+    applyBars(true);
+    var show = Math.min(k + 1, 120);
+    try { chart.timeScale().setVisibleLogicalRange({from: k + 1 - show, to: k + 14}); } catch (e) {}
+    meta(); dirty = true;
+    if (clamped) toast('الفريم ده مالوش شموع كفاية قبل اللحظة دي — وقفت عند أقرب نقطة متاحة: ' + fmtT(S.bars[S.bars.length - 1].time, {day: '2-digit', month: 'short', year: 'numeric'}));
+    analyze();
+  }
+
   if (typeof _loadBars === 'function') {
     window.loadBars = function () {
-      if (RP.on || RP.pick) return Promise.resolve();
-      return _loadBars.apply(this, arguments);
+      if ((RP.on || RP.pick) && !RP.allowLoad) return Promise.resolve();
+      var p = _loadBars.apply(this, arguments);
+      if (RP.on && RP.switching) {
+        var cut = RP.cutT, tf = RP.tfPending;
+        return Promise.resolve(p).then(function () {
+          if (RP.on && RP.switching && S.tf === tf) applyCut(cut);
+        });
+      }
+      return p;
     };
   }
   if (typeof _go === 'function') {
     window.go = function () {
-      if (RP.on || RP.pick) rpExit();
+      if (RP.on || RP.pick) { RP.switched = false; rpExit(); }
       return _go.apply(this, arguments);
     };
   }
   if (typeof _setTF === 'function') {
-    window.setTF = function () {
-      if (RP.on || RP.pick) rpExit();
+    window.setTF = function (tf) {
+      if (RP.on && !RP.switching) {
+        RP.cutT = cutTime();
+        RP.tfPending = tf;
+        RP.switching = true;
+        RP.allowLoad = true;
+        var out = _setTF.apply(this, arguments);
+        /* شبكة أمان: لو الرد ما جاش (طلب متكرر مثلاً) نطبّق القص على اللي موجود */
+        setTimeout(function () {
+          if (RP.on && RP.switching) {
+            if (S.tf === tf) applyCut(RP.cutT);
+            else { RP.switching = false; RP.allowLoad = false }
+          }
+        }, 2500);
+        return out;
+      }
+      if (RP.pick) rpExit();
       return _setTF.apply(this, arguments);
     };
   }
