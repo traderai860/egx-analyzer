@@ -1,0 +1,544 @@
+/* ===== نماذج التصحيحات التسعة — الفصل الرابع =====
+   الزجزاج · الفلات المنتظم · الفلات الممتد · الفلات الجاري · المثلث المتقلص ·
+   المثلث المتسع · المثلث الحاجز · التركيب المزدوج W-X-Y · التركيب الثلاثي W-X-Y-X-Z
+
+   الحكم في النموذج هو شروط الصندوق (البنية + شرط B + شرط C + الفارق) من أرقام الشموع نفسها،
+   مش الشكل بالعين: نسب ارتداد B من A، وهل C عدّت نهاية A ولا وقفت قبلها، وهل الضلعين بيتقاربوا
+   ولا بيتباعدوا، وهل B و D على مستوى واحد. اللي شروطه مش متحققة مايتقالش عليه نموذج. */
+(function () {
+  'use strict';
+
+  var NAMES = {
+    zigzag: 'زجزاج',
+    flat_regular: 'فلات منتظم',
+    flat_expanded: 'فلات ممتد',
+    flat_running: 'فلات جاري',
+    triangle_contracting: 'مثلث متقلص',
+    triangle_expanding: 'مثلث متسع',
+    triangle_barrier: 'مثلث حاجز',
+    combo_double: 'تركيب مزدوج W-X-Y',
+    combo_triple: 'تركيب ثلاثي W-X-Y-X-Z'
+  };
+  var STRUCT = {
+    zigzag: '5-3-5', flat_regular: '3-3-5', flat_expanded: '3-3-5', flat_running: '3-3-5',
+    triangle_contracting: '3-3-3-3-3', triangle_expanding: '3-3-3-3-3', triangle_barrier: '3-3-3-3-3',
+    combo_double: '7 موجات', combo_triple: '11 موجة'
+  };
+  /* عتبات الشروط — كل رقم هنا من صندوق في الفصل الرابع */
+  var C = {
+    thr: 1.5,          // أدنى ارتداد يعمل قمة/قاع: 1.5 ATR
+    minPct: 0.012,     // أو 1.2% من السعر لو الـATR صغير
+    zzMaxB: 0.90,      // الزجزاج: B ترتد أقل من 90% من A (وعمرها ما تتجاوز بدايتها)
+    zzC: [0.60, 1.50], // الزجزاج: طول C النموذجي بالنسبة لـA (غالباً يساويها)
+    zzMaxC: 2.00,      // وأقصى طول معقول لـC في الزجزاج
+    frMinB: 0.90,      // الفلات المنتظم: B ترتد 90% من A على الأقل
+    frMaxB: 1.05,      // وفوق 105% تخرج من المنتظم للممتد أو الجاري
+    frC: [0.85, 1.65], // الفلات المنتظم: C عادة 100–165% من A
+    frMaxC: 2.00,      // وأقصى طول معقول لـC في الفلات (فوق كده الحركة دافعة مش تصحيح)
+    frShort: 0.12,     // المنتظم: C ممكن تقف قصيرة لحد 12% من A (زي مثال الكتاب 2002–2003)
+    exMinB: 1.05,      // الفلات الممتد: B تتجاوز بداية A (عملياً أكثر من 105%)
+    exMaxB: 1.65,      // وحتى 138% عادة
+    exBeyond: 0.10,    // الممتد: C تتجاوز نهاية A تجاوزاً واضحاً (10% من A)
+    exMaxC: 2.50,      // حد أقصى معقول لطول C في الفلات (فوق كده الحركة دافعة مش تصحيح)
+    runShort: 0.02,    // الجاري: C تقف قبل نهاية A
+    barTol: 0.04,      // الحاجز: B و D على مستوى واحد (4% من ارتفاع المثلث)
+    triNarrow: 0.85,   // المتقلص: عرض C-D أضيق من A-B (تقارب واضح)
+    triWiden: 1.15,    // المتسع: عرض C-D أوسع من A-B (تباعد واضح)
+    xRetr: [0.25, 1.15], // التركيب: X ترتد جزءاً معتبراً من W
+    minBars: 10,       // أقل عمر لنموذج بسيط
+    minBarsTri: 18,    // أقل عمر لمثلث/تركيب
+    minRange: 3.0,     // أقل ارتفاع للنموذج بالـATR (عشان ما نلقطش تذبذب أسبوع)
+    minRangeTri: 4.0,
+    subFrac: 0.12      // الموجة الفرعية المعتبرة = 12% من طول الموجة الأم
+  };
+
+  /* ---------- 1) القمم والقيعان ---------- */
+  function atrArr(bars, n) {
+    n = n || 14;
+    var out = new Array(bars.length), tr, pc = bars.length ? bars[0].close : 0, acc = 0;
+    for (var i = 0; i < bars.length; i++) {
+      var b = bars[i];
+      tr = Math.max(b.high - b.low, Math.abs(b.high - pc), Math.abs(b.low - pc));
+      pc = b.close;
+      if (i < n) { acc += tr; out[i] = acc / (i + 1); }
+      else out[i] = (out[i - 1] * (n - 1) + tr) / n;
+    }
+    return out;
+  }
+  function thrArr(bars, atr, k, pct) {
+    var out = new Array(bars.length);
+    for (var i = 0; i < bars.length; i++) out[i] = Math.max(k * (atr[i] || 0), pct * bars[i].close);
+    return out;
+  }
+  /* زجزاج: قمم وقيعان متبادلة، والانعكاس لازم يعدّي العتبة — مفيش نظرة للمستقبل */
+  function zigzag(bars, thr, i0, i1) {
+    var P = [], s = i0 == null ? 0 : i0, e = i1 == null ? bars.length - 1 : i1;
+    if (e - s < 2) return P;
+    var dir = 1, ext = bars[s].high, extI = s;
+    for (var i = s + 1; i <= e; i++) {
+      var b = bars[i], t = typeof thr === 'function' ? thr(i) : thr;
+      if (dir === 1) {
+        if (b.high >= ext) { ext = b.high; extI = i; }
+        if (ext - b.low >= t) { P.push({ i: extI, p: ext, k: 'H' }); dir = -1; ext = b.low; extI = i; }
+      } else {
+        if (b.low <= ext) { ext = b.low; extI = i; }
+        if (b.high - ext >= t) { P.push({ i: extI, p: ext, k: 'L' }); dir = 1; ext = b.high; extI = i; }
+      }
+    }
+    P.push({ i: extI, p: ext, k: dir === 1 ? 'H' : 'L', live: true });   // الطرف اللي لسه شغال
+    return P;
+  }
+
+  /* الموجات الفرعية بين نقطتين = عمود «البنية» (A خمس موجات ولا ثلاث).
+     بتتحسب بدرجة أدق (نص مقياس الموجة الأم)، فالموجة الداخلية لازم تكون معتبرة
+     بالنسبة للموجة الأم وللضوضاء اليومية مع بعض. */
+  function waves(ctx, i0, i1, k) {
+    var key = 'w' + i0 + ':' + i1 + ':' + k;
+    if (ctx.memo[key] != null) return ctx.memo[key];
+    var kk = k / 2;
+    var thr = function (i) { return Math.max(kk * ctx.atr[i], C.minPct * kk * ctx.bars[i].close); };
+    var P2 = zigzag(ctx.bars, thr, i0, i1), n = 0;
+    for (var j = 0; j < P2.length; j++) if (P2[j].i > i0 + 1 && P2[j].i < i1 - 1) n++;
+    ctx.memo[key] = n + 1;
+    return ctx.memo[key];
+  }
+
+  /* ---------- 2) التصحيح البسيط A-B-C ---------- */
+  function simple(P, a, ctx) {
+    if (a + 3 >= P.length) return null;
+    var p0 = P[a].p, p1 = P[a + 1].p, p2 = P[a + 2].p, p3 = P[a + 3].p;
+    var d = p1 > p0 ? 1 : (p1 < p0 ? -1 : 0);
+    if (!d) return null;
+    var A = Math.abs(p1 - p0), B = Math.abs(p2 - p1), Cc = Math.abs(p3 - p2);
+    if (!(A > 0 && B > 0 && Cc > 0)) return null;
+    var retrB = B / A;               // ارتداد B من A
+    var beyond = d * (p3 - p1);      // >0: C عدّت نهاية A
+    var rC = Cc / A;
+    /* الشروط الصارمة: ارتداد B، وهل C عدّت نهاية A ولا وقفت قبلها.
+       أطوال C النموذجية في الكتاب («غالباً») بتدخل في ترتيب النموذج مش في وجوده. */
+    var kind = null, why = '';
+    if (retrB < C.zzMaxB) {                                   // شرط B في الزجزاج: B جوه نطاق A
+      if (beyond > 0 && rC <= C.zzMaxC) kind = 'zigzag';
+      else why = 'الزجزاج لازم C تتجاوز نهاية A';
+    } else if (retrB <= C.frMaxB) {                            // الفلات المنتظم: B عند بداية A أو قريباً منها
+      if (beyond >= -C.frShort * A && rC <= C.frMaxC) kind = 'flat_regular';
+      else why = 'C بعيدة تحت نهاية A — مش فلات منتظم';
+    } else if (retrB <= C.exMaxB) {                            // ممتد أو جاري: B عدّت بداية A
+      if (beyond > C.exBeyond * A && rC <= C.exMaxC) kind = 'flat_expanded';
+      else if (beyond < -C.runShort * A) kind = 'flat_running';
+      else why = 'C عند نهاية A بالظبط — مش ممتد ولا جاري';
+    } else why = 'B أطول من 165% من A';
+
+    var k = ctx.k;
+    var wA = waves(ctx, P[a].i, P[a + 1].i, k);
+    var wB = waves(ctx, P[a + 1].i, P[a + 2].i, k);
+    var wC = waves(ctx, P[a + 2].i, P[a + 3].i, k);
+    var facts = { retrB: retrB, rC: rC, beyond: beyond / A, subA: wA, subB: wB, subC: wC };
+    if (!kind) return { rej: why, facts: facts };
+    /* البنية من الصندوق: الزجزاج A و C دافعين (5 موجات) و B تصحيح ثلاثي،
+       والفلات A ثلاثية و B ثلاثية و C خمس. الهامش ±1 لضجيج البيانات. */
+    var exact, near;
+    if (kind === 'zigzag') {
+      exact = (wA === 5 && wB === 3 && wC === 5);
+      near = (wA >= 4 && wA <= 6) && (wB >= 2 && wB <= 4) && (wC >= 4 && wC <= 6);
+    } else {
+      exact = (wA === 3 && wB === 3 && wC === 5);
+      near = (wA >= 2 && wA <= 4) && (wB >= 2 && wB <= 4) && (wC >= 4 && wC <= 6);
+    }
+    var lenOk = kind === 'zigzag' ? (rC >= C.zzC[0] && rC <= C.zzC[1]) : (rC >= C.frC[0] && rC <= C.frC[1]);
+    return { kind: kind, s: a, e: a + 3, facts: facts, structOk: exact,
+             quality: (exact ? 2 : (near ? 1 : 0)) + (lenOk ? 1 : 0) };
+  }
+
+  /* ---------- 3) المثلث A-B-C-D-E ---------- */
+  function triangle(P, a, ctx) {
+    if (a + 5 >= P.length) return null;
+    var q = [], j;
+    for (j = 0; j <= 5; j++) q.push(P[a + j].p);
+    var d = q[1] > q[0] ? 1 : (q[1] < q[0] ? -1 : 0);
+    if (!d) return null;
+    var hi = Math.max.apply(null, q), lo = Math.min.apply(null, q), rng = hi - lo;
+    if (!(rng > 0)) return null;
+    var cVsA = d * (q[3] - q[1]), dVsB = d * (q[4] - q[2]), eVsC = d * (q[5] - q[3]);
+    var contract = cVsA < 0 && dVsB > 0 && eVsC < 0;   // C لا تتجاوز نهاية A، D لا تتجاوز نهاية B، E لا تتجاوز نهاية C
+    var expand = cVsA > 0 && dVsB < 0 && eVsC > 0;     // كل موجة تتجاوز نهاية اللي قبلها في اتجاهها
+    var wAB = Math.abs(q[1] - q[2]), wCD = Math.abs(q[3] - q[4]);
+    var narrow = wAB > 0 ? wCD / wAB : 0;
+    var kind = null;
+    if (contract && narrow <= C.triNarrow) {
+      kind = Math.abs(q[2] - q[4]) <= C.barTol * rng ? 'triangle_barrier' : 'triangle_contracting';
+    } else if (expand && narrow >= C.triWiden) kind = 'triangle_expanding';
+    if (!kind) return null;
+    var subs5 = [], ok = 0, j2;
+    for (j2 = 1; j2 <= 5; j2++) {
+      var w = waves(ctx, P[a + j2 - 1].i, P[a + j2].i, ctx.k);
+      subs5.push(w);
+      if (w >= 2 && w <= 4) ok++;                 // 3-3-3-3-3: كل موجة ثلاثية
+    }
+    return {
+      kind: kind, s: a, e: a + 5, running: kind === 'triangle_contracting' && d * (q[2] - q[0]) < 0,
+      facts: { wAB: wAB, wCD: wCD, narrow: narrow, bOutside: d * (q[2] - q[0]) < 0, subs: subs5 },
+      structOk: ok === 5, quality: ok === 5 ? 2 : (ok >= 3 ? 1 : 0)
+    };
+  }
+
+  /* كل التصحيحات اللي تبدأ عند النقطة a (بسيط ينتهي عند a+3، مثلث ينتهي عند a+5) */
+  function slots(P, a, ctx) {
+    var out = [], s = simple(P, a, ctx), t = triangle(P, a, ctx);
+    if (s && s.kind) out.push(s);
+    if (t) out.push(t);
+    return out;
+  }
+
+  /* ---------- 4) التركيبات W-X-Y و W-X-Y-X-Z ----------
+     التركيب = تصحيحان بسيطان (أو ثلاثة) كل واحد متحقق بشروطه لوحده، بينهم ربط X تصحيح.
+     العدد اللي بيميّزه عن التصحيح البسيط: 7 موجات للمزدوج و11 للثلاثي (3 لكل تصحيح + الربط). */
+  function combos(P, ctx) {
+    var out = [], a, W, X, Y, X2, Z, wd, Wsz, rX, ys, zs, k5, zig, tri;
+    function simpleAt(b) { var r = simple(P, b, ctx); return r && r.kind ? r : null; }
+    for (a = 0; a + 9 < P.length; a++) {
+      W = simpleAt(a); if (!W) continue;
+      X = simpleAt(a + 3); if (!X) continue;
+      wd = P[a + 3].p > P[a].p ? 1 : -1;
+      if ((P[a + 6].p > P[a + 3].p ? 1 : -1) !== -wd) continue;          // X عكس W
+      Wsz = Math.abs(P[a + 3].p - P[a].p);
+      if (!(Wsz > 0)) continue;
+      rX = Math.abs(P[a + 6].p - P[a + 3].p) / Wsz;
+      if (rX < C.xRetr[0] || rX > C.xRetr[1]) continue;                  // X ترتد جزءاً معتبراً من W
+      ys = slots(P, a + 6, ctx);
+      for (var yi = 0; yi < ys.length; yi++) {
+        Y = ys[yi];
+        if ((P[Y.e].p > P[a + 6].p ? 1 : -1) !== wd) continue;           // Y في اتجاه W
+        k5 = [W.kind, X.kind, Y.kind];
+        zig = k5.filter(function (k) { return k === 'zigzag'; }).length;
+        if (zig > 1) continue;                                           // مفيش أكتر من زجزاج واحد
+        if (Y.kind.indexOf('triangle') === 0 && zig > 0) continue;        // والمثلث آخر التركيب
+        out.push({
+          kind: 'combo_double', s: a, e: Y.e,
+          parts: [W, X, Y],
+          facts: { xRetr: rX, kinds: k5, parts: k5.map(function (k) { return NAMES[k]; }) },
+          quality: 1 + [W, X, Y].filter(function (r) { return r.structOk; }).length
+        });
+        /* ثلاثي: W-X-Y-X-Z */
+        X2 = simpleAt(Y.e); if (!X2) continue;
+        if ((P[Y.e + 3].p > P[Y.e].p ? 1 : -1) !== -wd) continue;
+        var Ysz = Math.abs(P[Y.e].p - P[a + 6].p);
+        if (!(Ysz > 0)) continue;
+        var rX2 = Math.abs(P[Y.e + 3].p - P[Y.e].p) / Ysz;
+        if (rX2 < C.xRetr[0] || rX2 > C.xRetr[1]) continue;
+        zs = slots(P, Y.e + 3, ctx);
+        for (var zi = 0; zi < zs.length; zi++) {
+          Z = zs[zi];
+          if ((P[Z.e].p > P[Y.e + 3].p ? 1 : -1) !== wd) continue;
+          k5 = [W.kind, X.kind, Y.kind, X2.kind, Z.kind];
+          tri = k5.filter(function (k) { return k.indexOf('triangle') === 0; }).length;
+          if (tri > 1) continue;                                          // المثلث ما يتكررش
+          if (tri === 1 && Z.kind.indexOf('triangle') !== 0) continue;     // ولازم يقع آخراً
+          if (k5.filter(function (k) { return k === 'zigzag'; }).length > 1) continue;
+          out.push({
+            kind: 'combo_triple', s: a, e: Z.e, parts: [W, X, Y, X2, Z],
+            facts: { xRetr: rX, xRetr2: rX2, kinds: k5, parts: k5.map(function (k) { return NAMES[k]; }) },
+            quality: 1 + [W, X, Y, X2, Z].filter(function (r) { return r.structOk; }).length
+          });
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  /* ---------- 5) الكشف الكامل ---------- */
+  /* الدرجات: نفس الشروط بتتطبق على أكتر من مقياس للموجة (1.5 / 3 / 6 ATR).
+     الموجة في إليوت درجات — التصحيح الكبير على اليومي بيبان على المقياس الواسع،
+     والجزء الجوهري منه على المقياس الضيق. من غير كده هنلاقي الزجزاج الصغير بس. */
+  var DEGREES = [
+    { k: 1.5, label: 'درجة صغيرة' },
+    { k: 2.5, label: 'درجة صغيرة' },
+    { k: 3.5, label: 'درجة متوسطة' },
+    { k: 4.5, label: 'درجة متوسطة' },
+    { k: 6.0, label: 'درجة كبيرة' },
+    { k: 8.0, label: 'درجة كبيرة' }
+  ];
+
+  function detectOne(bars, atr, deg) {
+    var thr = thrArr(bars, atr, deg.k, C.minPct * (deg.k / C.thr));
+    var P = zigzag(bars, function (i) { return thr[i]; });
+    if (P.length < 4) return { patterns: [], pivots: P };
+    var ctx = { bars: bars, atr: atr, memo: {}, k: deg.k };
+    var res = [], a, s, t, i;
+
+    function push(r) {
+      var lo = Infinity, hi = -Infinity, j;
+      for (j = r.s; j <= r.e; j++) { lo = Math.min(lo, P[j].p); hi = Math.max(hi, P[j].p); }
+      r.rangeATR = (hi - lo) / (atr[P[r.s].i] || 1);
+      r.name = NAMES[r.kind]; r.structure = STRUCT[r.kind];
+      r.deg = deg.label; r.degK = deg.k;
+      r.i0 = P[r.s].i; r.i1 = P[r.e].i;
+      res.push(r);
+    }
+
+    for (a = 0; a + 3 < P.length; a++) {
+      s = simple(P, a, ctx);
+      if (s && s.kind && P[s.e].i - P[s.s].i >= C.minBars) push(s);
+      if (a + 5 < P.length) {
+        t = triangle(P, a, ctx);
+        if (t && P[t.e].i - P[t.s].i >= C.minBarsTri) push(t);
+      }
+    }
+    var cm = combos(P, ctx);
+    for (i = 0; i < cm.length; i++) if (P[cm[i].e].i - P[cm[i].s].i >= C.minBarsTri) push(cm[i]);
+
+    res = res.filter(function (r) {
+      var need = r.kind.indexOf('triangle') === 0 || r.kind.indexOf('combo') === 0 ? C.minRangeTri : C.minRange;
+      return r.rangeATR >= need;
+    });
+
+    /* الترقيم: A-B-C للبسيط، A-B-C-D-E للمثلث، W-X-Y و W-X-Y-X-Z للتركيب */
+    res.forEach(function (r) {
+      var pts = [], labels = [], j;
+      for (j = r.s; j <= r.e; j++) pts.push({ i: P[j].i, t: bars[P[j].i].time, p: P[j].p, k: P[j].k });
+      if (r.kind.indexOf('combo') === 0) {
+        var seq = r.kind === 'combo_double' ? ['W', 'X', 'Y'] : ['W', 'X', 'Y', 'X', 'Z'];
+        for (j = 0; j < r.parts.length; j++) labels.push({ k: seq[j], at: r.parts[j].e - r.s });
+      } else {
+        var abc = ['A', 'B', 'C', 'D', 'E'];
+        for (j = 1; j <= r.e - r.s; j++) labels.push({ k: abc[j - 1], at: j });
+      }
+      r.pts = pts; r.labels = labels;
+      r.start = bars[pts[0].i].time; r.end = bars[pts[pts.length - 1].i].time;
+      r.bars = pts[pts.length - 1].i - pts[0].i + 1;
+      r.live = !!P[r.e].live;
+      r.score = r.quality + Math.min(3, r.rangeATR / 4) + (r.live ? 0.5 : 0);
+    });
+    return { patterns: res, pivots: P };
+  }
+
+  function detect(bars, opt) {
+    opt = opt || {};
+    if (!bars || bars.length < 60) return { patterns: [], pivots: [], note: 'شموع قليلة' };
+    var atr = atrArr(bars, 14);
+    var degs = opt.degrees || DEGREES, all = [], piv = [], d, out;
+    for (d = 0; d < degs.length; d++) {
+      out = detectOne(bars, atr, degs[d]);
+      all = all.concat(out.patterns);
+      if (!piv.length) piv = out.pivots;      /* أضيق درجة هي اللي بترسم القمم والقيعان */
+    }
+    /* نفس النموذج على نفس الموجات ما يتكررش (الدرجات بتلتقي عند الموجات الكبيرة) */
+    var keep = [];
+    all.sort(function (x, y) { return y.score - x.score; });
+    all.forEach(function (r) {
+      for (var j = 0; j < keep.length; j++) {
+        var o = keep[j];
+        if (o.kind !== r.kind) continue;
+        var span = Math.max(4, r.i1 - r.i0);
+        /* نفس النموذج على نفس الموجات بالظبط (درجتين متقاربتين) — مش أي تداخل */
+        if (Math.abs(o.i0 - r.i0) <= 0.02 * span && Math.abs(o.i1 - r.i1) <= 0.02 * span) return;
+      }
+      keep.push(r);
+    });
+    keep.sort(function (x, y) { return y.i1 - x.i1 || y.score - x.score; });
+    return { patterns: keep, pivots: piv };
+  }
+
+  /* اختيار اللي يترسم: الأحدث والأقوى، ومن غير ما نموذجين يتشاركوا نفس الموجات */
+  function select(out, max) {
+    var arr = (out.patterns || []).slice().sort(function (a, b) { return b.i1 - a.i1 || b.score - a.score; });
+    var pick = [], used = [], i, j, clash;
+    for (i = 0; i < arr.length && pick.length < max; i++) {
+      clash = false;
+      for (j = 0; j < used.length; j++) if (!(arr[i].i1 < used[j][0] || arr[i].i0 > used[j][1])) { clash = true; break; }
+      if (clash) continue;
+      used.push([arr[i].i0, arr[i].i1]); pick.push(arr[i]);
+    }
+    return pick;
+  }
+
+  var API = { detect: detect, select: select, NAMES: NAMES, STRUCT: STRUCT, CFG: C };
+  API._int = { zigzag: zigzag, atrArr: atrArr, thrArr: thrArr, waves: waves, simple: simple, triangle: triangle, combos: combos, detectOne: detectOne };
+
+  /* في المتصفح: الرسم واللوحة والمفتاح. في الاختبار (node) بنصدّر الدوال بس. */
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    if (typeof module !== 'undefined' && module.exports) module.exports = API;
+    return;
+  }
+
+  /* ================= الرسم على الشارت ================= */
+  var COL = {
+    zigzag: '#ab47bc', flat_regular: '#7e57c2', flat_expanded: '#5c6bc0', flat_running: '#42a5f5',
+    triangle_contracting: '#ffa726', triangle_expanding: '#ff7043', triangle_barrier: '#ffca28',
+    combo_double: '#26a69a', combo_triple: '#26c6da'
+  };
+  var defCfg = { max: 2 };
+  var cfg = Object.assign({}, defCfg, (function () { try { return LS('egx_ell', {}) } catch (e) { return {} } })());
+  var save = function () { try { SV('egx_ell', cfg) } catch (e) {} };
+  var on = function () { try { return !!(S.tgl && S.tgl.ell) } catch (e) { return false } };
+  var cache = { key: '', out: null };
+
+  function keyOf() {
+    var B = S.bars || [];
+    return [S.sym, S.tf, B.length, B.length ? B[B.length - 1].time : 0].join('|');
+  }
+  function run() {
+    var k = keyOf();
+    if (cache.key === k && cache.out) return cache.out;
+    var out;
+    try { out = detect(S.bars || []); } catch (e) { out = { patterns: [], pivots: [], err: '' + e }; }
+    cache.key = k; cache.out = out;
+    return out;
+  }
+  function recent() {
+    var out = run(), B = S.bars || [], n = B.length;
+    if (!n) return [];
+    var arr = out.patterns.filter(function (p) { return p.i1 >= n - 400; });
+    return select({ patterns: arr }, Math.max(1, Math.min(3, cfg.max || 2)));
+  }
+
+  function Xof(i) { try { var b = S.bars[i]; if (!b) return null; return X(b.time); } catch (e) { return null; } }
+  function Yof(p) { try { var y = Y(p); return (y == null || !isFinite(y)) ? null : y; } catch (e) { return null; } }
+
+  function draw(c) {
+    if (!on() || !S.bars || !S.bars.length) return;
+    var list = recent();
+    if (!list.length) return;
+    var W = paneW(), H = paneH();
+    c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip(); c.direction = 'ltr';
+    list.forEach(function (p) {
+      var col = COL[p.kind] || '#ab47bc';
+      var xs = [], ys = [], ok = true, j;
+      for (j = 0; j < p.pts.length; j++) {
+        var x = Xof(p.pts[j].i), y = Yof(p.pts[j].p);
+        if (x == null || y == null) { ok = false; break; }
+        xs.push(x); ys.push(y);
+      }
+      if (!ok) return;
+      c.strokeStyle = col; c.lineWidth = 2; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(xs[0], ys[0]);
+      for (j = 1; j < xs.length; j++) c.lineTo(xs[j], ys[j]);
+      c.stroke();
+      for (j = 0; j < xs.length; j++) {
+        if (xs[j] < -20 || xs[j] > W + 20) continue;
+        c.fillStyle = '#131722'; c.strokeStyle = col; c.lineWidth = 1.6;
+        c.beginPath(); c.arc(xs[j], ys[j], 3, 0, 7); c.fill(); c.stroke();
+      }
+      /* خطوط متقطعة عند بداية A ونهايتها (زي أشكال الكتاب) */
+      if (p.kind.indexOf('triangle') !== 0 && p.kind.indexOf('combo') !== 0) {
+        [0, 1].forEach(function (k) {
+          var y = ys[k]; if (y == null) return;
+          c.save(); c.setLineDash([4, 4]); c.strokeStyle = col; c.globalAlpha = .45; c.lineWidth = 1;
+          c.beginPath(); c.moveTo(Math.max(0, xs[0] - 40), y); c.lineTo(Math.min(W, xs[xs.length - 1] + 40), y);
+          c.stroke(); c.restore();
+        });
+      }
+      c.font = 'bold 12px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      p.labels.forEach(function (L) {
+        var i = L.at, x = xs[i], y = ys[i];
+        if (x == null || x < -20 || x > W + 20) return;
+        var up = p.pts[i].k === 'H';
+        var ly = up ? y - 15 : y + 15, w = 16, h = 15;
+        c.fillStyle = col; c.globalAlpha = .92;
+        c.beginPath(); c.rect(x - w / 2, ly - h / 2, w, h); c.fill(); c.globalAlpha = 1;
+        c.fillStyle = '#0b0e14'; c.fillText(L.k, x, ly + 1);
+      });
+      /* اسم النموذج + أرقام الشروط اللي اتحققت */
+      var lx = xs[xs.length - 1], ly = ys[ys.length - 1];
+      var txt = p.name + (p.running ? ' (جاري)' : '') + ' · ' + p.structure;
+      var f = p.facts || {};
+      if (f.retrB != null) txt += ' · B ' + Math.round(f.retrB * 100) + '% من A · C ' + Math.round(f.rC * 100) + '%';
+      else if (f.narrow != null) txt += ' · عرض C-D ' + Math.round(f.narrow * 100) + '% من A-B';
+      else if (f.xRetr != null) txt += ' · X ' + Math.round(f.xRetr * 100) + '% من W';
+      c.font = 'bold 11px system-ui'; c.textAlign = 'left'; c.textBaseline = 'top';
+      var tw = c.measureText(txt).width + 12;
+      var bx = Math.min(Math.max(2, lx - tw / 2), W - tw - 2);
+      var by = Math.min(Math.max(2, ly - 30), H - 20);
+      c.globalAlpha = .9; c.fillStyle = '#1e222d'; c.fillRect(bx, by, tw, 17); c.globalAlpha = 1;
+      c.strokeStyle = col; c.lineWidth = 1; c.strokeRect(bx, by, tw, 17);
+      c.fillStyle = col; c.fillText(txt, bx + 6, by + 3);
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+    });
+    c.restore();
+  }
+
+  /* ---------- لوحة النماذج ---------- */
+  var css = document.createElement('style');
+  css.textContent = '#ellpanel{position:absolute;left:62px;top:30px;z-index:8;width:340px;background:#1e222dee;border:1px solid var(--line,#2a2e39);' +
+    'border-radius:8px;padding:9px;display:none;direction:rtl;font-size:12px;max-height:calc(100% - 60px);overflow:auto;color:#d1d4dc}' +
+    '#ellpanel .hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:6px}' +
+    '#ellpanel .it{border-top:1px solid #2a2e39;padding:5px 0}' +
+    '#ellpanel .nm{font-weight:700}' +
+    '#ellpanel .dt{color:#9aa4b2;font-size:11px}' +
+    '#ellpanel .fx{color:#787b86;font-size:11px;line-height:1.7}' +
+    '#ellpanel .x{background:#2a2e39;border:1px solid #363a45;color:#d1d4dc;border-radius:4px;width:22px;height:20px;cursor:pointer}' +
+    '#ellpanel select{background:#2a2e39;border:1px solid #363a45;color:#d1d4dc;border-radius:5px;font-size:12px;padding:1px 4px}';
+  document.head.appendChild(css);
+  var box = document.createElement('div');
+  box.id = 'ellpanel';
+  var cw = document.getElementById('chartwrap');
+  if (cw) cw.appendChild(box);
+
+  function dstr(t) { try { return new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: TZ }) } catch (e) { return '' } }
+
+  function renderPanel() {
+    if (!box) return;
+    var out = run();
+    var near = (out.patterns || []).filter(function (p) { return p.i1 >= (S.bars.length - 400); });
+    var arr = select({ patterns: near }, 8);
+    var h = '<div class="hd"><span>🌊 نماذج التصحيحات (الفصل الرابع)</span><button class="x" id="ellx">×</button></div>' +
+      '<div style="color:#9aa4b2;font-size:11px;margin-bottom:4px">' +
+      (arr.length ? (S.sym || '') + ' · ' + (TFL[S.tf] || S.tf) + ' — ' + arr.length + ' نموذج قريب من آخر الشموع' +
+        ' (من ' + (out.patterns || []).length + ' متحقق في التاريخ كله)' :
+        'مفيش نموذج بشروط الفصل الرابع متحققة على الشموع دي') + '</div>' +
+      '<div style="margin:4px 0 6px">يعرض على الشارت: <select id="ellmax">' +
+      [1, 2, 3].map(function (n) { return '<option value="' + n + '"' + ((cfg.max || 2) === n ? ' selected' : '') + '>' + n + '</option>' }).join('') +
+      '</select></div>';
+    arr.slice(0, 10).forEach(function (p) {
+      var f = p.facts || {}, fx = '';
+      if (f.retrB != null) fx = 'B ترتد ' + Math.round(f.retrB * 100) + '% من A · C = ' + Math.round(f.rC * 100) + '% من A · البنية ' +
+        f.subA + '-' + f.subB + '-' + f.subC + (p.structOk ? ' ✓' : '');
+      else if (f.narrow != null) fx = 'عرض A-B ← C-D = ' + Math.round(f.narrow * 100) + '%' + (f.bOutside ? ' · B عدّت بداية A' : '') +
+        ' · موجات ' + (f.subs || []).join('-');
+      else if (f.kinds) fx = 'W ' + (NAMES[f.kinds[0]] || '') + ' · X ' + (NAMES[f.kinds[1]] || '') +
+        ' · Y ' + (NAMES[f.kinds[2]] || '') + ' · X ترتد ' + Math.round(f.xRetr * 100) + '% من W';
+      h += '<div class="it"><div class="nm" style="color:' + (COL[p.kind] || '#ab47bc') + '">' + p.name +
+        (p.running ? ' (جاري)' : '') + ' · ' + p.structure + '</div>' +
+        '<div class="dt">' + dstr(p.start) + ' ← ' + dstr(p.end) + ' · ' + p.bars + ' شمعة · ' + (p.deg || '') + (p.live ? ' · آخر موجة لسه شغالة' : '') + '</div>' +
+        '<div class="fx">' + fx + '</div></div>';
+    });
+    box.innerHTML = h;
+    var x = document.getElementById('ellx'); if (x) x.onclick = function () { box.style.display = 'none'; };
+    var m = document.getElementById('ellmax');
+    if (m) m.onchange = function () { cfg.max = +m.value || 2; save(); renderPanel(); try { dirty = true } catch (e) {} };
+  }
+
+  /* ---------- المفتاح في لوحة المؤشرات ---------- */
+  function addToggle() {
+    var host = document.getElementById('ind'); if (!host) return;
+    if (host.querySelector('input[data-i="ell"]')) return;
+    var lab = document.createElement('label');
+    lab.innerHTML = '<input type="checkbox" data-i="ell"> 🌊 نماذج التصحيحات (إليوت) <button type="button" id="ellset" ' +
+      'title="قائمة النماذج المتعرَّف عليها وأرقامها" style="background:#2a2e39;border:1px solid #363a45;border-radius:5px;color:#d1d4dc;font-size:12px;padding:0 5px;margin-inline-start:4px;cursor:pointer">☰</button>';
+    host.appendChild(lab);
+    var inp = lab.querySelector('input');
+    inp.checked = on();
+    inp.onchange = function () {
+      S.tgl.ell = inp.checked; try { SV('egx_tgl', S.tgl) } catch (e) {}
+      try { dirty = true } catch (e) {}
+      if (inp.checked) { box.style.display = 'block'; renderPanel(); }
+    };
+    var g = lab.querySelector('#ellset');
+    if (g) g.onclick = function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      box.style.display = box.style.display === 'block' ? 'none' : 'block';
+      if (box.style.display === 'block') renderPanel();
+    };
+  }
+
+  var baseRender = render;
+  render = function () { baseRender(); try { draw(ctx) } catch (e) {} };
+  addToggle();
+  try {
+    window.__ell = {
+      detect: detect, recent: recent, select: select, cfg: cfg,
+      panel: function () { box.style.display = 'block'; renderPanel(); }
+    };
+  } catch (e) {}
+})();
