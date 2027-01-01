@@ -295,6 +295,7 @@
     var out = [], a, W, X, Y, X2, Z, wd, Wsz, rX, ys, zs, k5, zig, tri;
     function simpleAt(b) { var r = simple(P, b, ctx); return r && r.kind ? r : null; }
     for (a = 0; a + 9 < P.length; a++) {
+      if (!originOk(P, a)) continue;
       var d0 = P[a + 1].p > P[a].p ? 1 : -1;
       /* نفس شرط الأصل: W ونهاية الموجة اللي بعدها مايتجاوزوش نقطة الأصل */
       if (d0 * (P[a + 3].p - P[a].p) < 0) continue;
@@ -372,26 +373,22 @@
     { k: 8.0, label: 'درجة كبيرة' }
   ];
 
+  /* الأصل بيتحدد من السياق الأول، مش من ملاءمة الشكل:
+     الأصل = التحوّل اللي التصحيح بيبدأ منه، يعني طرف الدفعة اللي قبله. بنشترط إن نقطة
+     الأصل تكون أعلى/أدنى نقطة في آخر ٣ تحوّلات قبلها (طرف الترند اللي سبقها) — كده
+     مبنوسّعش النافذة لورا لحد ما شكل معيّن يتحقق، ومبنسمّيش حركة مالهاش أصل واضح. */
+  function originOk(P, a) {
+    if (a < 1) return false;
+    var d = P[a].p > P[a - 1].p ? 1 : -1, ext = P[a].p, j;
+    for (j = Math.max(0, a - 3); j < a; j++) {
+      if (d > 0 ? P[j].p >= ext : P[j].p <= ext) return false;
+    }
+    return true;
+  }
+
   function detectOne(bars, atr, deg) {
     var thr = thrArr(bars, atr, deg.k, C.minPct * (deg.k / C.thr));
     var P = zigzag(bars, function (i) { return thr[i]; });
-    /* الموجة اللي لسه شغالة: آخر نقطة حية في الزيج زاج هي طرف الحركة الحالية، والتحوّل
-       اللي بعدها لسه ما اتكوّنش. بنضيفه كنقطة «قيد التكوين» من أقصى/أدنى سعر بعدها،
-       بشرط إن الحركة عدّت 15% من عتبة الدرجة — كده المثلث الشغال بيظهر بـ ٠+A-B-C-D-E
-       وآخر نقطة معلّمة إنها لسه بتتكوّن، ومش بنخترع نقطة من ولا حاجة. */
-    var lp = P[P.length - 1];
-    if (lp && lp.live && lp.i < bars.length - 1) {
-      var want = lp.k === 'H' ? -1 : 1, ext = null, extI = -1, i2, b2;
-      for (i2 = lp.i + 1; i2 < bars.length; i2++) {
-        b2 = bars[i2];
-        if (want < 0 ? (ext === null || b2.low < ext) : (ext === null || b2.high > ext)) {
-          ext = want < 0 ? b2.low : b2.high; extI = i2;
-        }
-      }
-      if (extI > lp.i && Math.abs(ext - lp.p) >= 0.10 * thr[extI]) {
-        P.push({ i: extI, p: ext, k: want < 0 ? 'L' : 'H', live: true, forming: true });
-      }
-    }
     if (P.length < 4) return { patterns: [], pivots: P };
     var ctx = { bars: bars, atr: atr, memo: {}, k: deg.k };
     var res = [], a, s, t, i;
@@ -407,6 +404,7 @@
     }
 
     for (a = 0; a + 3 < P.length; a++) {
+      if (!originOk(P, a)) continue;
       s = simple(P, a, ctx);
       if (s && s.kind && P[s.e].i - P[s.s].i >= C.minBars) push(s);
       if (a + 5 < P.length) {
