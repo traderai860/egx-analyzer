@@ -251,6 +251,10 @@
     for (j = 0; j <= 5; j++) q.push(P[a + j].p);
     var d = q[1] > q[0] ? 1 : (q[1] < q[0] ? -1 : 0);
     if (!d) return null;
+    /* صلاحية الأصل: B مايتجاوزش نقطة الأصل. لو B عدّاها يبقى الأصل قبل كده، والموجة الأولى
+       جزء من الدفعة اللي قبله مش من التصحيح. بنرفض النموذج، والمسح بيلاقي الأصل الصح عند
+       التحوّل اللي بعده (نهاية الدفعة السابقة) بدل ما نرسم أصل غلط. */
+    if (d * (q[2] - q[0]) < 0) return null;
     var hi = Math.max.apply(null, q), lo = Math.min.apply(null, q), rng = hi - lo;
     if (!(rng > 0)) return null;
     var cVsA = d * (q[3] - q[1]), dVsB = d * (q[4] - q[2]), eVsC = d * (q[5] - q[3]);
@@ -291,6 +295,10 @@
     var out = [], a, W, X, Y, X2, Z, wd, Wsz, rX, ys, zs, k5, zig, tri;
     function simpleAt(b) { var r = simple(P, b, ctx); return r && r.kind ? r : null; }
     for (a = 0; a + 9 < P.length; a++) {
+      var d0 = P[a + 1].p > P[a].p ? 1 : -1;
+      /* نفس شرط الأصل: W ونهاية الموجة اللي بعدها مايتجاوزوش نقطة الأصل */
+      if (d0 * (P[a + 3].p - P[a].p) < 0) continue;
+      if (d0 * (P[a + 6].p - P[a].p) < 0) continue;
       W = simpleAt(a); if (!W) continue;
       X = simpleAt(a + 3); if (!X) continue;
       /* التركيب تصحيح: لازم المدى يكون جانبي، ومش دافع، ومش بينتهي عند أعلى/أدنى سعر في النطاق */
@@ -367,6 +375,23 @@
   function detectOne(bars, atr, deg) {
     var thr = thrArr(bars, atr, deg.k, C.minPct * (deg.k / C.thr));
     var P = zigzag(bars, function (i) { return thr[i]; });
+    /* الموجة اللي لسه شغالة: آخر نقطة حية في الزيج زاج هي طرف الحركة الحالية، والتحوّل
+       اللي بعدها لسه ما اتكوّنش. بنضيفه كنقطة «قيد التكوين» من أقصى/أدنى سعر بعدها،
+       بشرط إن الحركة عدّت 15% من عتبة الدرجة — كده المثلث الشغال بيظهر بـ ٠+A-B-C-D-E
+       وآخر نقطة معلّمة إنها لسه بتتكوّن، ومش بنخترع نقطة من ولا حاجة. */
+    var lp = P[P.length - 1];
+    if (lp && lp.live && lp.i < bars.length - 1) {
+      var want = lp.k === 'H' ? -1 : 1, ext = null, extI = -1, i2, b2;
+      for (i2 = lp.i + 1; i2 < bars.length; i2++) {
+        b2 = bars[i2];
+        if (want < 0 ? (ext === null || b2.low < ext) : (ext === null || b2.high > ext)) {
+          ext = want < 0 ? b2.low : b2.high; extI = i2;
+        }
+      }
+      if (extI > lp.i && Math.abs(ext - lp.p) >= 0.10 * thr[extI]) {
+        P.push({ i: extI, p: ext, k: want < 0 ? 'L' : 'H', live: true, forming: true });
+      }
+    }
     if (P.length < 4) return { patterns: [], pivots: P };
     var ctx = { bars: bars, atr: atr, memo: {}, k: deg.k };
     var res = [], a, s, t, i;
@@ -653,7 +678,7 @@
         (p.running ? ' (جاري)' : '') + ' · ' + p.structure + '</div>' +
         '<div class="dt">' + dstr(p.start) + ' ← ' + dstr(p.end) + ' · ' + p.bars + ' شمعة · ' + (p.deg || '') + (p.live ? ' · آخر موجة لسه شغالة' : '') + '</div>' +
         '<div class="fx">' + fx + '</div>' +
-        '<div class="fx" style="color:#9aa4b2">' + p.labels.map(function (L) {
+        '<div class="fx" dir="ltr" style="color:#9aa4b2;text-align:right">' + p.labels.map(function (L) {
           return L.k + ' ' + dstr(p.pts[L.at].t) + ' (' + (+p.pts[L.at].p).toFixed(2) + ')';
         }).join(' · ') + '</div></div>';
     });
