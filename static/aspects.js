@@ -72,7 +72,7 @@ const colOf=ai=>cfg.cols[ai]||ASPCOL[ai%ASPCOL.length];
 cfg.asp=Object.assign({},defCfg.asp,cfg.asp||{});
 Object.keys(cfg.asp).forEach(k=>{if(+k>12)delete cfg.asp[k]});  // older saves keyed by angle
 const save=()=>SV('egx_as',cfg);
-const on=()=>!!S.tgl.as;
+const on=()=>!!S.tgl.as&&!!S.tgl.astro;
 
 /* ---- longitude series over bars + future slots, cached ---- */
 let cache={key:'',T:null,LA:null,LB:null};
@@ -270,8 +270,7 @@ box.innerHTML=`<div class="hd"><span>🪐 فواصل زمنية بالكواكب
 <div id="asmm" style="margin:5px 0;padding:5px 6px;background:#2a2e39;border-radius:5px;font-size:11px;line-height:1.6"></div>
 <table id="astbl"></table>
 <div class="disc" style="margin-top:6px">الشكل: Planetary Aspect Lines [PyraTime] — tradingview.com/script/gJ0OAAxo<br>الفكرة والتوقيت: Planetary Aspects [BlueprintResearch] — tradingview.com/script/HNybyD8H<br>الكود والحساب بتاعنا (JPL)، مفيش كود منسوخ. العقدة عقدة متوسطة مش حقيقية. وسم صاعد/هابط عُرف فلكي قديم، والباك تست بتاعنا مالقيش فيه ميزة. معلومات للاطلاع مش توصية.</div></div>`;
-let _closed=false,_userOpen=false;
-const _narrow=()=>matchMedia('(max-width:600px)').matches;
+let _closed=true,_userOpen=false;
 $('chartwrap').appendChild(box);
 const selA=$('asA'),selB=$('asB');
 BODIES.forEach(b=>{selA.appendChild(new Option(b[1],b[0]));selB.appendChild(new Option(b[1],b[0]))});
@@ -284,7 +283,7 @@ function localStr(t){const d=new Date(t*1000);const p=n=>String(n).padStart(2,'0
 function aspChips(){
  $('asasp').innerHTML=ASP.map((a,i)=>`<div style="display:flex;align-items:center;gap:4px;margin:2px 0"><button class="ch${cfg.asp[i]?' on':''}" data-a="${i}" title="${a[2]} ${+a[1].toFixed(2)}°">${a[0]}</button><span style="width:78px;color:#9aa4b2">${a[2]}</span>أورب± <input type="number" class="aso" data-i="${i}" min="0.1" max="15" step="0.1" value="${orbOf(i)}" style="width:54px"> <input type="color" class="asc" data-i="${i}" value="${colOf(i)}" style="width:26px;height:20px;padding:0;border:0;background:none"></div>`).join('')}
 function syncUI(){
- box.style.display=(on()&&!_closed&&(!_narrow()||_userOpen))?'block':'none';
+ box.style.display=(on()&&!_closed&&_userOpen)?'block':'none';
  selA.value=cfg.A;selB.value=cfg.B;
  box.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('on',cfg.mode===b.dataset.mode));
  $('asgeo').classList.toggle('on',!!cfg.geo);$('ashel').classList.toggle('on',!cfg.geo);
@@ -445,7 +444,7 @@ $('asband').onchange=e=>{cfg.bands=e.target.checked;save();dirty=true};
 /* ---- menu + render hook ---- */
 const lab=document.createElement('label');lab.innerHTML='<input type="checkbox" data-i="as"> 🪐 فواصل زمنية بالكواكب';$('ind').appendChild(lab);
 const inp=lab.querySelector('input');inp.checked=on();
-inp.onchange=()=>{S.tgl.as=inp.checked;if(inp.checked){_closed=false;_userOpen=true}SV('egx_tgl',S.tgl);syncUI()};
+inp.onchange=()=>{S.tgl.as=inp.checked;if(inp.checked){S.tgl.astro=true;_closed=false;_userOpen=true;try{window.__astroBtn&&window.__astroBtn()}catch(e){}}SV('egx_tgl',S.tgl);syncUI()};
 const prevRender=render;
 render=function(){prevRender();if(on())draw(ctx)};
 let lastSym=null;setInterval(()=>{const k=S.sym+'|'+S.tf;if(k!==lastSym){lastSym=k;cache.key='';syncUI()}},400);
