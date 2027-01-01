@@ -45,6 +45,11 @@
     triNarrow: 0.85,   // المتقلص: عرض C-D أضيق من A-B (تقارب واضح)
     triWiden: 1.15,    // المتسع: عرض C-D أوسع من A-B (تباعد واضح)
     xRetr: [0.25, 1.15], // التركيب: X ترتد جزءاً معتبراً من W
+    netMax: 0.75,      // التصحيح لازم يكون جانبي: صافي الحركة ÷ مجموع أطوال الموجات ≤ 75%
+    impTol4: 0.10,     // هامش تداخل الموجة 4 مع قمة 1 في اختبار الدافع (10% من طول 3)
+    impTol3: 0.90,     // الموجة 3 تعتبر الأقصر لو أقصر من 90% من أقصر موجة دافعة
+    impMinWave: 0.08,  // أصغر موجة في الدافع لازم تكون 8% من أطول موجة على الأقل (موجة من نفس الدرجة)
+    extremeTol: 0.02,  // التركيب ما ينتهيش عند أعلى/أدنى سعر في النطاق (هامش 2%)
     minBars: 10,       // أقل عمر لنموذج بسيط
     minBarsTri: 18,    // أقل عمر لمثلث/تركيب
     minRange: 3.0,     // أقل ارتفاع للنموذج بالـATR (عشان ما نلقطش تذبذب أسبوع)
@@ -103,6 +108,91 @@
     return ctx.memo[key];
   }
 
+  /* ---------- 1.5) اختبار الدافع قبل أي تسمية تصحيحية ----------
+     الحركة اللي بتعدّي اختبار الدافع (خمس موجات بالقواعد الثلاث) ما تتسماش تصحيح
+     مهما كان شكلها الداخلي: الموجة 2 ما تتجاوزش بداية 1، والموجة 3 مش الأقصر،
+     والموجة 4 ما تتداخلش مع قمة 1 (بهامش 10% من طول الموجة 3 لضجيج البيانات). */
+  function impulseFit(ctx, i0, p0, i1, p5, k0) {
+    var key = 'imp' + i0 + ':' + i1;
+    if (ctx.memo[key] != null) return ctx.memo[key];
+    var d = p5 > p0 ? 1 : -1, res = false;
+    /* اختبار الدافع: بندور على الدرجة اللي المدى فيها خمس موجات بالظبط
+       (أربع نقاط تحوّل جوّه). عند الدرجة دي بنطبّق القواعد الثلاث.
+       لو مفيش درجة كده، يبقى مفيش قراءة دافعة — والنموذج يفضل تصحيح. */
+    /* من الأدق للأوسع: أول درجة يوصل فيها عدد نقاط التحوّل الداخلية 4 بالظبط
+       هي الدرجة اللي المدى فيها خمس موجات — عندها بنطبّق القواعد. */
+    var scales = [0.4, 0.55, 0.75, 1.0, 1.4, 2.0, 3.0, 5.0];
+    for (var si = 0; si < scales.length; si++) {
+      var kk = k0 * scales[si];
+      var thr = function (i) { return Math.max(kk * ctx.atr[i], C.minPct * kk * ctx.bars[i].close); };
+      var P2 = zigzag(ctx.bars, thr, i0, i1), inner = [];
+      for (var j = 0; j < P2.length; j++) if (P2[j].i > i0 + 1 && P2[j].i < i1 - 1) inner.push(P2[j]);
+      if (inner.length > 8) continue;                                  /* لسه مفصّل أوي — نوسّع */
+      if (inner.length < 4) break;                                     /* أوسع من كده: مفيش خمس موجات */
+      if (inner.length === 4) {
+        if (isImpulse([p0, inner[0].p, inner[1].p, inner[2].p, inner[3].p, p5], d)) { res = true; break; }
+        continue;
+      }
+      /* بين 5 و8 نقاط: بنجرّب كل تقسيم لأربع نقاط، بشرط إن مفيش قمة/قاع متجاهَل
+         يخرج بره النطاق السعري للجزء اللي هو فيه (يعني التقسيم بيغطي الحركة فعلاً). */
+      var n = inner.length, ok = false;
+      for (var b1 = 0; b1 < n - 3 && !ok; b1++)
+        for (var b2 = b1 + 1; b2 < n - 2 && !ok; b2++)
+          for (var b3 = b2 + 1; b3 < n - 1 && !ok; b3++)
+            for (var b4 = b3 + 1; b4 < n && !ok; b4++) {
+              var use = [b1, b2, b3, b4];
+              var qp = [p0, inner[b1].p, inner[b2].p, inner[b3].p, inner[b4].p, p5];
+              if (!isImpulse(qp, d)) continue;
+              var qi = [i0, inner[b1].i, inner[b2].i, inner[b3].i, inner[b4].i, i1];
+              var clean = true;
+              for (var seg = 0; seg < 5 && clean; seg++) {
+                var lo = Math.min(qp[seg], qp[seg + 1]), hi = Math.max(qp[seg], qp[seg + 1]);
+                var tol = 0.05 * Math.abs(qp[seg + 1] - qp[seg]);
+                for (var u = 0; u < n; u++) {
+                  if (use.indexOf(u) >= 0) continue;
+                  if (inner[u].i <= qi[seg] || inner[u].i >= qi[seg + 1]) continue;
+                  if (inner[u].p < lo - tol || inner[u].p > hi + tol) { clean = false; break; }
+                }
+              }
+              if (clean) ok = true;
+            }
+      if (ok) { res = true; break; }
+    }
+    ctx.memo[key] = res;
+    return res;
+  }
+  /* القواعد الثلاث على خمس نقاط موجية */
+  function isImpulse(q, d) {
+    var l = [q[1] - q[0], q[2] - q[1], q[3] - q[2], q[4] - q[3], q[5] - q[4]];
+    var sgn = [1, -1, 1, -1, 1];
+    for (var i = 0; i < 5; i++) if (d * l[i] * sgn[i] <= 0) return false;      // الاتجاهات متبادلة صح
+    if (d * (q[2] - q[0]) <= 0) return false;                                   // 2 ما تتجاوزش بداية 1
+    var a1 = Math.abs(l[0]), a3 = Math.abs(l[2]), a5 = Math.abs(l[4]);
+    if (a3 < C.impTol3 * Math.min(a1, a5)) return false;                        // 3 مش الأقصر
+    var overlap = d * (q[1] - q[4]);                                            // تداخل 4 مع قمة 1
+    if (overlap > C.impTol4 * a3) return false;
+    var mx = Math.max(a1, a3, a5, Math.abs(l[1]), Math.abs(l[3]));
+    var mn = Math.min(a1, a3, a5, Math.abs(l[1]), Math.abs(l[3]));
+    if (mn < C.impMinWave * mx) return false;                                   // موجة صغيرة أوي مش من نفس الدرجة
+    return true;
+  }
+  /* جانبية: صافي الحركة صغير بالنسبة لمجموع أطوال الموجات */
+  function netRatio(pts) {
+    var sum = 0;
+    for (var i = 1; i < pts.length; i++) sum += Math.abs(pts[i] - pts[i - 1]);
+    if (!(sum > 0)) return 1;
+    return Math.abs(pts[pts.length - 1] - pts[0]) / sum;
+  }
+  /* التركيب ما ينتهيش عند أعلى أو أدنى سعر في النطاق كله (ده نهاية ترند مش تصحيح) */
+  function atExtreme(ctx, i0, i1, pend) {
+    var hi = -Infinity, lo = Infinity;
+    for (var i = i0; i < ctx.bars.length; i++) {
+      if (ctx.bars[i].high > hi) hi = ctx.bars[i].high;
+      if (ctx.bars[i].low < lo) lo = ctx.bars[i].low;
+    }
+    return pend >= hi * (1 - C.extremeTol) || pend <= lo * (1 + C.extremeTol);
+  }
+
   /* ---------- 2) التصحيح البسيط A-B-C ---------- */
   function simple(P, a, ctx) {
     if (a + 3 >= P.length) return null;
@@ -145,6 +235,10 @@
       exact = (wA === 3 && wB === 3 && wC === 5);
       near = (wA >= 2 && wA <= 4) && (wB >= 2 && wB <= 4) && (wC >= 4 && wC <= 6);
     }
+    /* قبل التسمية: لو المدى نفسه دافع، أو الحركة ماشية في اتجاه واحد، مفيش تصحيح */
+    if (impulseFit(ctx, P[a].i, p0, P[a + 3].i, p3, ctx.k)) return { rej: 'المدى دافع (خمس موجات بالقواعد)' };
+    var nr = netRatio([p0, p1, p2, p3]);
+    if (nr > C.netMax) return { rej: 'الحركة مش جانبية: صافي/مجموع = ' + nr.toFixed(2) };
     var lenOk = kind === 'zigzag' ? (rC >= C.zzC[0] && rC <= C.zzC[1]) : (rC >= C.frC[0] && rC <= C.frC[1]);
     return { kind: kind, s: a, e: a + 3, facts: facts, structOk: exact,
              quality: (exact ? 2 : (near ? 1 : 0)) + (lenOk ? 1 : 0) };
@@ -199,6 +293,10 @@
     for (a = 0; a + 9 < P.length; a++) {
       W = simpleAt(a); if (!W) continue;
       X = simpleAt(a + 3); if (!X) continue;
+      /* التركيب تصحيح: لازم المدى يكون جانبي، ومش دافع، ومش بينتهي عند أعلى/أدنى سعر في النطاق */
+      if (impulseFit(ctx, P[a].i, P[a].p, P[a + 6].i, P[a + 6].p, ctx.k)) continue;
+      if (netRatio([P[a].p, P[a + 1].p, P[a + 2].p, P[a + 3].p, P[a + 4].p, P[a + 5].p, P[a + 6].p]) > C.netMax) continue;
+      if (atExtreme(ctx, P[a].i, P[a + 6].i, P[a + 6].p)) continue;
       wd = P[a + 3].p > P[a].p ? 1 : -1;
       if ((P[a + 6].p > P[a + 3].p ? 1 : -1) !== -wd) continue;          // X عكس W
       Wsz = Math.abs(P[a + 3].p - P[a].p);
@@ -209,6 +307,10 @@
       for (var yi = 0; yi < ys.length; yi++) {
         Y = ys[yi];
         if ((P[Y.e].p > P[a + 6].p ? 1 : -1) !== wd) continue;           // Y في اتجاه W
+        if (impulseFit(ctx, P[a].i, P[a].p, P[Y.e].i, P[Y.e].p, ctx.k)) continue;
+        if (netRatio([P[a].p, P[a + 1].p, P[a + 2].p, P[a + 3].p, P[a + 4].p, P[a + 5].p, P[a + 6].p,
+                      P[a + 7].p, P[a + 8].p, P[Y.e].p]) > C.netMax) continue;
+        if (atExtreme(ctx, P[a].i, P[Y.e].i, P[Y.e].p)) continue;        // مش نهاية ترند
         k5 = [W.kind, X.kind, Y.kind];
         zig = k5.filter(function (k) { return k === 'zigzag'; }).length;
         if (zig > 1) continue;                                           // مفيش أكتر من زجزاج واحد
@@ -230,6 +332,8 @@
         for (var zi = 0; zi < zs.length; zi++) {
           Z = zs[zi];
           if ((P[Z.e].p > P[Y.e + 3].p ? 1 : -1) !== wd) continue;
+          if (impulseFit(ctx, P[a].i, P[a].p, P[Z.e].i, P[Z.e].p, ctx.k)) continue;
+          if (atExtreme(ctx, P[a].i, P[Z.e].i, P[Z.e].p)) continue;
           k5 = [W.kind, X.kind, Y.kind, X2.kind, Z.kind];
           tri = k5.filter(function (k) { return k.indexOf('triangle') === 0; }).length;
           if (tri > 1) continue;                                          // المثلث ما يتكررش
@@ -354,7 +458,7 @@
   }
 
   var API = { detect: detect, select: select, NAMES: NAMES, STRUCT: STRUCT, CFG: C };
-  API._int = { zigzag: zigzag, atrArr: atrArr, thrArr: thrArr, waves: waves, simple: simple, triangle: triangle, combos: combos, detectOne: detectOne };
+  API._int = { zigzag: zigzag, atrArr: atrArr, thrArr: thrArr, waves: waves, simple: simple, triangle: triangle, combos: combos, detectOne: detectOne, impulseFit: impulseFit, isImpulse: isImpulse, netRatio: netRatio, atExtreme: atExtreme };
 
   /* في المتصفح: الرسم واللوحة والمفتاح. في الاختبار (node) بنصدّر الدوال بس. */
   if (typeof window === 'undefined' || typeof document === 'undefined') {
