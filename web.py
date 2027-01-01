@@ -32,6 +32,35 @@ def _clean(o):
 
 
 _df_cache = {}
+# إعادة تشغيل الشموع: بيانات يومية أطول للتحليل لحد تاريخ معيّن (تتحسب مرة لكل سهم)
+_rp_df_cache: dict = {}
+
+
+def _rp_df(sym: str):
+    """شموع يومية أطول من اللي التحليل العادي بيستخدمها، عشان إعادة التشغيل ترجع لورا أكتر."""
+    hit = _rp_df_cache.get(sym)
+    if hit is not None:
+        return hit
+    df = None
+    try:
+        df = bot._clean_ohlcv(tv_data.fetch_tv_history(sym.replace(".CA", ""), bars=1200))
+    except Exception:
+        df = None
+    if df is None or len(df) < 60:
+        df = bot.fetch_data(sym)
+    if df is not None:
+        _rp_df_cache[sym] = df
+    return df
+
+
+def _cut(df, to: str):
+    """قص البيانات على تاريخ (YYYY-MM-DD): الشموع لحد اليوم ده بس — التحليل على الشموع الظاهرة."""
+    if not to or df is None:
+        return df
+    try:
+        return df[[str(d)[:10] <= to for d in df.index]]
+    except Exception:
+        return df
 
 
 _tier_lock = __import__("threading").Lock()
@@ -79,14 +108,19 @@ def _tiers_ready(wait=20):
         time.sleep(0.5)
 
 
-def _analyze(sym: str):
+def _analyze(sym: str, to: str = ""):
     sym = sym.upper().replace(".CA", "") + ".CA"
-    hit = _cache.get(sym)
-    if hit and time.time() - hit[0] < TTL:
-        return hit[1]
-    df = bot.fetch_data(sym)
+    if not to:
+        hit = _cache.get(sym)
+        if hit and time.time() - hit[0] < TTL:
+            return hit[1]
+    df = _rp_df(sym) if to else bot.fetch_data(sym)
     if df is None:
         raise HTTPException(404, f"لا توجد بيانات لـ {sym}")
+    if to:
+        df = _cut(df, to)
+        if df is None or len(df) < 60:
+            raise HTTPException(400, "مفيش شموع كفاية قبل التاريخ ده للتحليل")
     _warm_tiers()
     ind = bot.calculate_indicators(df)
     kl = bot.find_key_levels(df)
@@ -96,8 +130,9 @@ def _analyze(sym: str):
                for d, r in df.tail(250).iterrows()]
     out = _clean({"symbol": sym.replace(".CA", ""), "name": bot.EGYPTIAN_STOCKS.get(sym, sym),
                   "indicators": ind, "levels": kl, "recommendation": rec, "candles": candles})
-    _cache[sym] = (time.time(), out)
-    _df_cache[sym] = df
+    if not to:  # إعادة التشغيل بتتحسب كل مرة على القص، مش بتتخزن في كاش التحليل العادي
+        _cache[sym] = (time.time(), out)
+        _df_cache[sym] = df
     return out
 
 
@@ -143,8 +178,9 @@ def _stocks_build():
 
 
 @app.get("/api/analyze/{symbol}")
-async def analyze(symbol: str):
-    return await asyncio.to_thread(_analyze, symbol)
+async def analyze(symbol: str, to: str = ""):
+    # to=YYYY-MM-DD: إعادة تشغيل الشموع — التحليل على الشموع لحد اليوم ده بس
+    return await asyncio.to_thread(_analyze, symbol, to)
 
 
 @app.get("/api/ai-diag")
@@ -236,11 +272,15 @@ async def snapshot():
 
 
 @app.get("/api/time/{symbol}")
-async def time_api(symbol: str):
+async def time_api(symbol: str, to: str = ""):
     sym = symbol.upper().replace(".CA", "") + ".CA"
-    df = await asyncio.to_thread(bot.fetch_data, sym)
+    df = await asyncio.to_thread(_rp_df, sym) if to else await asyncio.to_thread(bot.fetch_data, sym)
     if df is None:
         raise HTTPException(404, f"لا توجد بيانات لـ {sym}")
+    if to:
+        df = _cut(df, to)
+        if df is None or len(df) < 60:
+            raise HTTPException(400, "مفيش شموع كفاية قبل التاريخ ده للتحليل الزمني")
     return _clean(await asyncio.to_thread(time_analysis.analyze, df))
 
 
