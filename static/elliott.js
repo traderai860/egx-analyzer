@@ -401,6 +401,9 @@
     res.forEach(function (r) {
       var pts = [], labels = [], j;
       for (j = r.s; j <= r.e; j++) pts.push({ i: P[j].i, t: bars[P[j].i].time, p: P[j].p, k: P[j].k });
+      /* نقطة البداية بتتعلم ٠ زي أشكال الفصل الرابع، والموجات على نهاياتها:
+         A-B-C للبسيط، A-B-C-D-E للمثلث، W-X-Y و W-X-Y-X-Z للتركيب. */
+      labels.push({ k: '0', at: 0 });
       if (r.kind.indexOf('combo') === 0) {
         var seq = r.kind === 'combo_double' ? ['W', 'X', 'Y'] : ['W', 'X', 'Y', 'X', 'Z'];
         for (j = 0; j < r.parts.length; j++) labels.push({ k: seq[j], at: r.parts[j].e - r.s });
