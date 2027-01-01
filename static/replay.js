@@ -39,7 +39,10 @@
     '#rpbar button:disabled{opacity:.35;cursor:default}' +
     '#rpms .sp{display:inline-block;animation:rpsp .9s linear infinite}' +
     '@keyframes rpsp{to{transform:rotate(360deg)}}' +
-    'body.rp-pick #chartwrap{cursor:crosshair}';
+    'body.rp-pick #chartwrap{cursor:crosshair}' +
+    /* وضع الإعادة: قائمة المتابعة بالرموز بس — السعر والتغير% بيكشفوا اللي جاي */
+    'body.rp-mode #wh span:nth-child(2),body.rp-mode #wh span:nth-child(3),' +
+    'body.rp-mode .wl .p,body.rp-mode .wl .c{visibility:hidden}';
   document.head.appendChild(style);
 
   var bar = document.createElement('div');
@@ -109,6 +112,7 @@
     bar.querySelectorAll('.rps').forEach(function (x) { x.classList.toggle('on', x.dataset.sp === '1'); });
     RP.pick = true;
     document.body.classList.add('rp-pick');
+    document.body.classList.add('rp-mode');
     btn.classList.add('on');
     hint.style.display = 'block';
     el('status').textContent = '⏪ إعادة التشغيل: اختار شمعة البداية';
@@ -145,6 +149,7 @@
     bar.style.display = 'none';
     hint.style.display = 'none';
     document.body.classList.remove('rp-pick');
+    document.body.classList.remove('rp-mode');
     btn.classList.remove('on');
     RP.stash = null;
     dirty = true;
