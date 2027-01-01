@@ -22,9 +22,11 @@
   btn.title = 'إعادة تشغيل الشموع: اختار شمعة بداية وكل اللي بعدها يختفي — للتدريب';
   btn.textContent = '⏪ إعادة التشغيل';
   (function () {
-    var top = el('top'), undo = el('undobtn');
+    /* في أول الشريط جنب أزرار الفريمات: الشريط بيتزحلق أفقياً على الشاشات الضيقة،
+       وده المكان اللي بيفضل ظاهر على أي عرض */
+    var top = el('top'), ind = el('indbtn');
     if (!top) return;
-    if (undo && undo.parentNode === top) top.insertBefore(btn, undo); else top.appendChild(btn);
+    if (ind && ind.parentNode === top) top.insertBefore(btn, ind); else top.appendChild(btn);
   })();
   btn.onclick = function () { (RP.on || RP.pick) ? rpExit() : rpEnter(); };
 
