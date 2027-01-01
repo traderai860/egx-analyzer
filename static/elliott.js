@@ -400,17 +400,48 @@
     if (!on() || !S.bars || !S.bars.length) return;
     var list = recent();
     if (!list.length) return;
-    var W = paneW(), H = paneH();
+    var W = paneW(), H = paneH(), j;
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip(); c.direction = 'ltr';
+
+    /* مرحلة أولى: نحسب مكان كل علامة في كل النماذج قبل الرسم، عشان اسم نموذج
+       ما يغطّيش علامة في نموذج تاني مرسوم على نفس الشارت. */
+    function freeBox(bx, by, bw, bh, list2) {
+      for (var q = 0; q < list2.length; q++) {
+        var o = list2[q];
+        if (bx < o[0] + o[2] && bx + bw > o[0] && by < o[1] + o[3] && by + bh > o[1]) return false;
+      }
+      return true;
+    }
+    var geo = [], allLabels = [];
     list.forEach(function (p) {
-      var col = COL[p.kind] || '#ab47bc';
-      var xs = [], ys = [], ok = true, j;
+      var xs = [], ys = [], ok = true;
       for (j = 0; j < p.pts.length; j++) {
         var x = Xof(p.pts[j].i), y = Yof(p.pts[j].p);
         if (x == null || y == null) { ok = false; break; }
         xs.push(x); ys.push(y);
       }
-      if (!ok) return;
+      if (!ok) { geo.push(null); return; }
+      var boxes = [];
+      p.labels.forEach(function (L) {
+        var i = L.at, x = xs[i], y = ys[i];
+        if (x == null || x < -20 || x > W + 20) { boxes.push(null); return; }
+        var up = p.pts[i].k === 'H', w = 16, h = 15;
+        var bx = Math.min(Math.max(2, x - w / 2), W - w - 2);
+        var by = Math.min(Math.max(2, (up ? y - 15 : y + 15) - h / 2), H - h - 2);
+        for (var t = 0; t < 8 && !freeBox(bx, by, w, h, allLabels); t++) {
+          by += (up ? -1 : 1) * (h + 3);                       /* زحزحة رأسية لو العلامة واقعة على غيرها */
+          by = Math.min(Math.max(2, by), H - h - 2);
+        }
+        var b = [bx, by, w, h];
+        boxes.push(b); allLabels.push(b);
+      });
+      geo.push({ xs: xs, ys: ys, boxes: boxes });
+    });
+
+    var nameBoxes = [];
+    list.forEach(function (p, pi) {
+      var g = geo[pi]; if (!g) return;
+      var xs = g.xs, ys = g.ys, col = COL[p.kind] || '#ab47bc';
       c.strokeStyle = col; c.lineWidth = 2; c.lineJoin = 'round';
       c.beginPath(); c.moveTo(xs[0], ys[0]);
       for (j = 1; j < xs.length; j++) c.lineTo(xs[j], ys[j]);
@@ -429,31 +460,44 @@
           c.stroke(); c.restore();
         });
       }
+      /* الترقيم */
       c.font = 'bold 12px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      p.labels.forEach(function (L) {
-        var i = L.at, x = xs[i], y = ys[i];
-        if (x == null || x < -20 || x > W + 20) return;
-        var up = p.pts[i].k === 'H';
-        var ly = up ? y - 15 : y + 15, w = 16, h = 15;
+      p.labels.forEach(function (L, li) {
+        var b = g.boxes[li]; if (!b) return;
         c.fillStyle = col; c.globalAlpha = .92;
-        c.beginPath(); c.rect(x - w / 2, ly - h / 2, w, h); c.fill(); c.globalAlpha = 1;
-        c.fillStyle = '#0b0e14'; c.fillText(L.k, x, ly + 1);
+        c.beginPath(); c.rect(b[0], b[1], b[2], b[3]); c.fill(); c.globalAlpha = 1;
+        c.fillStyle = '#0b0e14'; c.fillText(L.k, b[0] + b[2] / 2, b[1] + b[3] / 2 + 1);
       });
-      /* اسم النموذج + أرقام الشروط اللي اتحققت */
-      var lx = xs[xs.length - 1], ly = ys[ys.length - 1];
+      /* اسم النموذج + أرقام الشروط في أول مكان فاضي حوالين النموذج */
       var txt = p.name + (p.running ? ' (جاري)' : '') + ' · ' + p.structure;
       var f = p.facts || {};
       if (f.retrB != null) txt += ' · B ' + Math.round(f.retrB * 100) + '% من A · C ' + Math.round(f.rC * 100) + '%';
       else if (f.narrow != null) txt += ' · عرض C-D ' + Math.round(f.narrow * 100) + '% من A-B';
       else if (f.xRetr != null) txt += ' · X ' + Math.round(f.xRetr * 100) + '% من W';
       c.font = 'bold 11px system-ui'; c.textAlign = 'left'; c.textBaseline = 'top';
-      var tw = c.measureText(txt).width + 12;
-      var bx = Math.min(Math.max(2, lx - tw / 2), W - tw - 2);
-      var by = Math.min(Math.max(2, ly - 30), H - 20);
-      c.globalAlpha = .9; c.fillStyle = '#1e222d'; c.fillRect(bx, by, tw, 17); c.globalAlpha = 1;
-      c.strokeStyle = col; c.lineWidth = 1; c.strokeRect(bx, by, tw, 17);
+      var tw = c.measureText(txt).width + 12, th = 17;
+      var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+      var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+      var cx = (minX + maxX) / 2;
+      var cands = [
+        [cx - tw / 2, minY - th - 9],                                  /* فوق أعلى نقطة */
+        [cx - tw / 2, maxY + 11],                                      /* تحت أقل نقطة */
+        [maxX + 14, ys[ys.length - 1] - th / 2],                       /* يمين آخر نقطة */
+        [minX - tw - 14, ys[0] - th / 2],                              /* شمال أول نقطة */
+        [cx - tw / 2, minY - 2 * th - 16],
+        [cx - tw / 2, maxY + th + 18]
+      ];
+      var bx = 2, by = 2, placed = false;
+      for (var ci = 0; ci < cands.length && !placed; ci++) {
+        var qx = Math.min(Math.max(2, cands[ci][0]), Math.max(2, W - tw - 2));
+        var qy = Math.min(Math.max(2, cands[ci][1]), Math.max(2, H - th - 2));
+        if (freeBox(qx, qy, tw, th, allLabels) && freeBox(qx, qy, tw, th, nameBoxes)) { bx = qx; by = qy; placed = true; }
+      }
+      if (!placed) { bx = Math.min(Math.max(2, cx - tw / 2), Math.max(2, W - tw - 2)); by = Math.min(Math.max(2, minY - th - 9), Math.max(2, H - th - 2)); }
+      nameBoxes.push([bx, by, tw, th]);
+      c.globalAlpha = .9; c.fillStyle = '#1e222d'; c.fillRect(bx, by, tw, th); c.globalAlpha = 1;
+      c.strokeStyle = col; c.lineWidth = 1; c.strokeRect(bx, by, tw, th);
       c.fillStyle = col; c.fillText(txt, bx + 6, by + 3);
-      c.textAlign = 'center'; c.textBaseline = 'middle';
     });
     c.restore();
   }
@@ -501,7 +545,10 @@
       h += '<div class="it"><div class="nm" style="color:' + (COL[p.kind] || '#ab47bc') + '">' + p.name +
         (p.running ? ' (جاري)' : '') + ' · ' + p.structure + '</div>' +
         '<div class="dt">' + dstr(p.start) + ' ← ' + dstr(p.end) + ' · ' + p.bars + ' شمعة · ' + (p.deg || '') + (p.live ? ' · آخر موجة لسه شغالة' : '') + '</div>' +
-        '<div class="fx">' + fx + '</div></div>';
+        '<div class="fx">' + fx + '</div>' +
+        '<div class="fx" style="color:#9aa4b2">' + p.labels.map(function (L) {
+          return L.k + ' ' + dstr(p.pts[L.at].t) + ' (' + (+p.pts[L.at].p).toFixed(2) + ')';
+        }).join(' · ') + '</div></div>';
     });
     box.innerHTML = h;
     var x = document.getElementById('ellx'); if (x) x.onclick = function () { box.style.display = 'none'; };
