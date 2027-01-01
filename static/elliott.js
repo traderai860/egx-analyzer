@@ -556,6 +556,23 @@
     if (m) m.onchange = function () { cfg.max = +m.value || 2; save(); renderPanel(); try { dirty = true } catch (e) {} };
   }
 
+  /* ---------- مفتاح واحد للحالتين: لوحة المؤشرات + أيقونة Elliott wave ----------
+     نفس المفتاح «نماذج التصحيحات» في المكانين، والحالة بتتخزن في localStorage
+     زي باقي إعدادات الموقع (egx_tgl)، فأي واحد فيهم بيشغّل التاني. */
+  function setOn(v) {
+    v = !!v;
+    try { S.tgl.ell = v; } catch (e) {}
+    try { SV('egx_tgl', S.tgl); } catch (e) {}
+    var cb = document.querySelector('#ind input[data-i="ell"]');
+    if (cb) cb.checked = v;
+    var row = document.querySelector('#flyout [data-ell]');
+    if (row) flyRow(row);
+    try { dirty = true; } catch (e) {}
+    if (v && box && box.style.display !== 'block') { /* اللوحة تفتح بس من زرار ☰ */ }
+    return v;
+  }
+  function isOn() { try { return !!(S.tgl && S.tgl.ell); } catch (e) { return false } }
+
   /* ---------- المفتاح في لوحة المؤشرات ---------- */
   function addToggle() {
     var host = document.getElementById('ind'); if (!host) return;
@@ -565,12 +582,8 @@
       'title="قائمة النماذج المتعرَّف عليها وأرقامها" style="background:#2a2e39;border:1px solid #363a45;border-radius:5px;color:#d1d4dc;font-size:12px;padding:0 5px;margin-inline-start:4px;cursor:pointer">☰</button>';
     host.appendChild(lab);
     var inp = lab.querySelector('input');
-    inp.checked = on();
-    inp.onchange = function () {
-      S.tgl.ell = inp.checked; try { SV('egx_tgl', S.tgl) } catch (e) {}
-      try { dirty = true } catch (e) {}
-      if (inp.checked) { box.style.display = 'block'; renderPanel(); }
-    };
+    inp.checked = isOn();
+    inp.onchange = function () { setOn(inp.checked); if (inp.checked) { box.style.display = 'block'; renderPanel(); } };
     var g = lab.querySelector('#ellset');
     if (g) g.onclick = function (ev) {
       ev.preventDefault(); ev.stopPropagation();
@@ -579,12 +592,51 @@
     };
   }
 
+  /* ---------- نفس المفتاح جوه أيقونة Elliott wave في شريط الأدوات ----------
+     بنحقن سطر في قائمة الأيقونة وقت ما تفتح، من غير ما نلمس tools.js نفسه. */
+  function flyRow(node) {
+    var on = isOn();
+    if (node && node.dataset && node.dataset.on === String(on)) return node;
+    var d = node || document.createElement('div');
+    if (!node) {
+      d.className = 'it'; d.setAttribute('data-ell', '1');
+      d.title = 'نماذج التصحيحات التسعة (الفصل الرابع) على الشارت';
+      d.style.cssText = 'border-top:1px solid #2a2e39;margin-top:4px;padding-top:8px';
+    }
+    d.dataset.on = String(on);
+    d.innerHTML = '<span style="width:22px;text-align:center;font-size:15px;flex:none">🌊</span>' +
+      '<div class="nm">نماذج التصحيحات (إليوت)<small>' + (on ? 'مفتوح — النماذج على الشارت' : 'مقفول') + '</small></div>' +
+      '<span class="st' + (on ? ' f' : '') + '" style="font-size:13px">' + (on ? '✓' : '○') + '</span>';
+    return d;
+  }
+  (function hookToolbar() {
+    /* السطر بيتحقن في قائمة أيقونة Elliott wave وقت ما تكون مفتوحة.
+       فحص خفيف كل نص ثانية بدل ما نعتمد على مراقب DOM (كان بيلف على نفسه). */
+    function sync() {
+      var fly = document.getElementById('flyout');
+      if (!fly || fly.style.display !== 'block' || fly.dataset.g !== 'ell') return;
+      var old = fly.querySelector('[data-ell]');
+      if (old) flyRow(old); else fly.appendChild(flyRow(null));
+    }
+    setInterval(sync, 350);
+    /* النقرة على السطر بتقلّب الحالة وما تقفلش القائمة وما تختارش أداة رسم */
+    document.addEventListener('click', function (e) {
+      var it = e.target && e.target.closest ? e.target.closest('#flyout [data-ell]') : null;
+      if (!it) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      setOn(!isOn());
+      flyRow(it);
+    }, true);
+  })();
+
   var baseRender = render;
   render = function () { baseRender(); try { draw(ctx) } catch (e) {} };
   addToggle();
   try {
     window.__ell = {
       detect: detect, recent: recent, select: select, cfg: cfg,
+      set: setOn, isOn: isOn,
       panel: function () { box.style.display = 'block'; renderPanel(); }
     };
   } catch (e) {}
